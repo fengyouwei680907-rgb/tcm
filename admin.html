@@ -526,7 +526,7 @@
 
       <div class="card" id="report-card">
         <h2>统计分析 · Reports</h2>
-        <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">仿 ClinicSense 的报表：只看正式预约（不含待上线暂存）。预约金额是应收口径（按折后价合计），不是实收；HST 与核销目前都是 $0，原因见各表下方说明。</p>
+        <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">仿 ClinicSense 的报表：只看正式预约（不含待上线暂存）。预约金额是应收口径（按折后价合计），不是实收；实收收入见下面的“实收收入”表（按实际收到的钱算，分诊所、分医生，含中药与 HST）；核销目前是 $0。</p>
         <div class="report-filters">
           <button type="button" class="range-btn" data-range="today">今天</button>
           <button type="button" class="range-btn" data-range="yesterday">昨天</button>
@@ -535,6 +535,11 @@
           <input type="date" id="report-start" aria-label="开始日期" />
           <span>至</span>
           <input type="date" id="report-end" aria-label="结束日期" />
+          <select id="report-granularity" aria-label="实收收入表的时间维度">
+            <option value="month">实收按月</option>
+            <option value="year">实收按年</option>
+            <option value="custom">实收自选时间段</option>
+          </select>
           <select id="report-clinic" aria-label="选择诊所">
             <option value="">全部诊所</option>
           </select>
@@ -683,7 +688,7 @@
           <li>病人管理：个别病人可禁止网上预约、设为需预付（先充余额、约上时自动扣费，取消或爽约按取消费规则退回）；</li>
           <li>取消费：24 小时内取消或爽约收这次费用的一半（按折后价），后台取消时自动算、爽约在后台标记；紧急情况或生病可豁免；病人网上只能在 24 小时以外改期或取消；</li>
           <li>每条预约可从后台取消（取消后时段重新可约）；</li>
-          <li>统计分析：按日期、诊所、医生、服务看汇总、收入、预约、付款、应收、优惠码六张表，另加年度对比一张表（ClinicSense 2021 年起历年数据 + 新系统实时数据，每年一行），每张表能下载 CSV；每条预约可标记已付（现金 / 借记 / e-Transfer / 信用卡 / 保险）或撤销；</li>
+          <li>统计分析：按日期、诊所、医生、服务看汇总、收入、实收收入、预约、付款、应收、优惠码七张表，另加年度对比一张表（ClinicSense 2021 年起历年数据 + 新系统实时数据，每年一行），每张表能下载 CSV；实收收入按实际收到的钱算，分诊所、分医生，可按月、按年或自选时间段看，含中药与 HST（HST 代收代缴）；每条预约可标记已付（现金 / 借记 / e-Transfer / 信用卡 / 保险）或撤销，标记已付时可填中药金额（HST 按 13% 自动算）；</li>
           <li>给订通讯的病人群发邮件，先演练看人数，确认后再正式发送；</li>
           <li>收费、保险直付、正式病历不走这里，维持现在的做法不变。</li>
         </ul>
@@ -1693,7 +1698,10 @@
               if (b.payStatus === "已付") {
                 var done = document.createElement("span");
                 done.className = "pay-done";
-                done.textContent = "已付 · " + (b.payMethod || "未注明方式");
+                /* v27：已付时如有中药金额一并显示（中药 + HST 13%）。 */
+                var herbShown = Number(b.herbAmount) || 0;
+                done.textContent = "已付 · " + (b.payMethod || "未注明方式") +
+                  (herbShown > 0 ? " · 中药 $" + herbShown.toFixed(2) + "（HST $" + (Math.round(herbShown * 13) / 100).toFixed(2) + "）" : "");
                 payRow.appendChild(done);
                 var undo = document.createElement("button");
                 undo.type = "button";
@@ -1763,6 +1771,17 @@
                   amt.addEventListener("input", updatePaySummary);
                   payForm.appendChild(row);
                 });
+                /* v27：中药金额——收款时手动填本次实际收的金额（中药无固定价目；没有中药就留空；HST 按 13% 自动算）。 */
+                var herbRow = document.createElement("label");
+                herbRow.className = "pay-opt";
+                var herbInput = document.createElement("input");
+                herbInput.type = "number"; herbInput.min = "0"; herbInput.step = "0.01"; herbInput.placeholder = "0.00";
+                herbInput.setAttribute("aria-label", "中药金额");
+                herbRow.appendChild(document.createTextNode("中药金额 $"));
+                herbRow.appendChild(herbInput);
+                herbRow.appendChild(document.createTextNode("（没有中药就留空；HST 按 13% 自动算）"));
+                herbInput.addEventListener("input", updatePaySummary);
+                payForm.appendChild(herbRow);
                 var sumLine = document.createElement("div");
                 sumLine.className = "pay-sum";
                 function updatePaySummary() {
@@ -1772,7 +1791,10 @@
                   });
                   total = Math.round(total * 100) / 100;
                   var disc = Math.round((price - total) * 100) / 100;
-                  sumLine.textContent = "应付 $" + price.toFixed(2) + " · 实收 $" + total.toFixed(2) + (disc > 0 ? " · 折扣 $" + disc.toFixed(2) : "");
+                  var herb = Math.max(0, Number(herbInput.value) || 0);
+                  var hst = Math.round(herb * 13) / 100;
+                  sumLine.textContent = "应付 $" + price.toFixed(2) + " · 实收 $" + total.toFixed(2) + (disc > 0 ? " · 折扣 $" + disc.toFixed(2) : "") +
+                    (herb > 0 ? " · 中药 $" + herb.toFixed(2) + " · HST $" + hst.toFixed(2) : "");
                 }
                 updatePaySummary();
                 payForm.appendChild(sumLine);
@@ -1789,8 +1811,12 @@
                     }
                   });
                   if (!payments.length) { showError("请至少勾选一种付款方式并填写金额。"); return; }
+                  /* v27：中药金额随收款一起提交（> 0 才传；留空/0 表示没有中药）。 */
+                  var herbAmt = Math.max(0, Number(herbInput.value) || 0);
+                  var payBody = { action: "markPaid", bookingId: b.bookingId, payments: payments, sessionToken: getSession() };
+                  if (herbAmt > 0) payBody.herbAmount = Math.round(herbAmt * 100) / 100;
                   mark.disabled = true;
-                  apiPost({ action: "markPaid", bookingId: b.bookingId, payments: payments, sessionToken: getSession() })
+                  apiPost(payBody)
                     .then(function (res) {
                       if (res && res.ok === true) { loadAdmin(); }
                       else { mark.disabled = false; handleAdminError(res, "标记已付失败"); }
@@ -3736,9 +3762,11 @@
         function reportParams() {
           var st = $("report-appt-status");
           var ct = $("report-appt-type");
+          var gr = $("report-granularity");
           return {
             start: $("report-start").value,
             end: $("report-end").value,
+            granularity: gr ? gr.value : "month",
             clinic: $("report-clinic").value,
             doctor: $("report-doctor").value,
             service: $("report-service").value,
@@ -3794,12 +3822,14 @@
           $("report-status").textContent = "正在生成报表…";
           $("report-results").innerHTML = "";
           /* v15：年度对比不按日期范围筛，后端忽略 start/end 与筛选条件。 */
-          var types = ["summary", "revenue", "appointments", "payments", "receivables", "promo", "yearly"];
+          var types = ["summary", "revenue", "actualRevenue", "appointments", "payments", "receivables", "promo", "yearly"];
           Promise.all(types.map(function (t) {
             var q = { type: t, start: p.start, end: p.end, sessionToken: p.sessionToken };
             if (p.clinic) q.clinic = p.clinic;
             if (p.doctor) q.doctor = p.doctor;
             if (p.service) q.service = p.service;
+            /* v27：实收收入表按时间维度分组（按月 / 按年 / 自选时间段按月拆行）。 */
+            if (t === "actualRevenue") q.granularity = p.granularity || "month";
             if (t === "appointments") { q.status = p.status; q.clientType = p.clientType; }
             return apiGet("report", q).catch(function () { return { ok: false, type: t, error: "network" }; });
           })).then(function (results) {
@@ -3859,6 +3889,7 @@
           box.innerHTML =
             renderSummary(byType.summary) +
             renderRevenue(byType.revenue) +
+            renderActualRevenue(byType.actualRevenue) +
             renderReportAppointments(byType.appointments, p.status, p.clientType) +
             renderReportPayments(byType.payments) +
             renderReceivables(byType.receivables) +
@@ -3908,6 +3939,21 @@
           });
           h += '<tr class="total"><td>合计</td><td class="num">' + r.totals.units + '</td><td class="num">' + fmtMoney(r.totals.subtotal) + '</td><td class="num">' + fmtMoney(r.totals.discount) + '</td><td class="num">' + fmtMoney(r.totals.total) + '</td><td class="num">' + fmtMoney(r.totals.actual || 0) + "</td></tr>";
           h += "</tbody></table></div>";
+          return h;
+        }
+
+        /* v27：实收收入 Actual revenue——按实收算，分诊所 × 医生 × 时间段；中药与 HST 单独列（HST 代收代缴，不计入诊所收入）。 */
+        function renderActualRevenue(r) {
+          var h = '<div class="report-sec" id="report-sec-actualRevenue"><h3>实收收入 Actual revenue <button type="button" class="csv-btn" data-csv="actualRevenue">下载 CSV</button></h3>';
+          if (!r || !r.rows || !r.rows.length) { return h + '<p class="report-note">这段时间没有预约。</p></div>'; }
+          h += '<table class="report-table"><thead><tr><th>时间段</th><th>诊所</th><th>医生</th><th class="num">针灸实收</th><th class="num">中药</th><th class="num">HST 代收</th><th class="num">合计实收</th><th class="num">诊所收入</th><th class="num">预约数</th><th class="num">到诊数</th></tr></thead><tbody>';
+          r.rows.forEach(function (row) {
+            h += "<tr><td>" + escHtml(row.period) + "</td><td>" + escHtml(row.clinic) + "</td><td>" + escHtml(row.doctor) + '</td><td class="num">' + fmtMoney(row.acupuncture) + '</td><td class="num">' + fmtMoney(row.herb || 0) + '</td><td class="num">' + fmtMoney(row.hst || 0) + '</td><td class="num">' + fmtMoney(row.totalCollected) + '</td><td class="num">' + fmtMoney(row.clinicRevenue) + "</td><td class=\"num\">" + row.appointments + "</td><td class=\"num\">" + row.attended + "</td></tr>";
+          });
+          var t = r.totals || {};
+          h += '<tr class="total"><td colspan="3">合计</td><td class="num">' + fmtMoney(t.acupuncture || 0) + '</td><td class="num">' + fmtMoney(t.herb || 0) + '</td><td class="num">' + fmtMoney(t.hst || 0) + '</td><td class="num">' + fmtMoney(t.totalCollected || 0) + '</td><td class="num">' + fmtMoney(t.clinicRevenue || 0) + '</td><td class="num">' + (t.appointments || 0) + '</td><td class="num">' + (t.attended || 0) + "</td></tr>";
+          h += "</tbody></table>";
+          h += '<p class="report-note">' + escHtml(r.note || "") + "</p></div>";
           return h;
         }
 
@@ -4014,6 +4060,11 @@
             downloadCsv("revenue" + suffix + ".csv", ["服务", "次数", "原价小计", "折扣", "合计", "实收"],
               r.rows.map(function (x) { return [x.service, x.units, m2(x.subtotal), m2(x.discount), m2(x.total), m2(x.actual || 0)]; })
                 .concat([["合计", r.totals.units, m2(r.totals.subtotal), m2(r.totals.discount), m2(r.totals.total), m2(r.totals.actual || 0)]]));
+          } else if (key === "actualRevenue") {
+            /* v27：实收收入表——时间段、诊所、医生、针灸实收、中药、HST 代收、合计实收、诊所收入、预约数、到诊数。 */
+            downloadCsv("actual-revenue" + suffix + ".csv", ["时间段", "诊所", "医生", "针灸实收", "中药", "HST代收", "合计实收", "诊所收入", "预约数", "到诊数"],
+              r.rows.map(function (x) { return [x.period, x.clinic, x.doctor, m2(x.acupuncture), m2(x.herb || 0), m2(x.hst || 0), m2(x.totalCollected), m2(x.clinicRevenue), x.appointments, x.attended]; })
+                .concat([["合计", "", "", m2((r.totals || {}).acupuncture || 0), m2((r.totals || {}).herb || 0), m2((r.totals || {}).hst || 0), m2((r.totals || {}).totalCollected || 0), m2((r.totals || {}).clinicRevenue || 0), (r.totals || {}).appointments || 0, (r.totals || {}).attended || 0]]));
           } else if (key === "appointments") {
             downloadCsv("appointments" + suffix + ".csv", ["日期", "姓名", "诊所", "医生", "服务", "状态", "取消类型", "取消费", "取消费状态", "折后价"],
               r.rows.map(function (x) { return [x.date, x.name, x.clinic, x.doctor, x.service, x.status, x.cancelType || "", m2(x.cancelFee || 0), x.cancelFeeStatus || "", m2(x.finalPrice)]; }));
