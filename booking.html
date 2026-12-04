@@ -245,6 +245,7 @@
             </div>
             <p class="slot-note" id="first-visit-note"></p>
           </div>
+          <p class="slot-note" id="service-pick-first">Please answer the question above first — we'll show the services for you.</p>
           <h3 class="group-title" id="service-initial-title">Initial visit</h3>
           <div class="choice-grid" id="service-initial"></div>
           <h3 class="group-title" id="service-follow-title">Follow-up</h3>
@@ -617,9 +618,11 @@
             showError("Services are not configured yet. Please call the clinic to book.");
             return;
           }
-          /* v20：新/老病人服务分流——首次来诊只显示初诊类，老病人只显示复诊类；未选时两组都显示 */
+          /* v24：新/老病人服务分流——未选是否首次来诊时两组都隐藏（须先选）；选新病人只显示初诊类，选老病人只显示复诊类，另一类自动隐藏 */
           var visible = state.isFirstVisit === true ? ["initial"]
-            : state.isFirstVisit === false ? ["follow"] : ["initial", "follow"];
+            : state.isFirstVisit === false ? ["follow"] : [];
+          var pickFirst = $("service-pick-first");
+          if (pickFirst) pickFirst.style.display = visible.length === 0 ? "" : "none";
           groups.forEach(function (g) {
             var show = visible.indexOf(g.key) >= 0;
             g.grid.style.display = show ? "" : "none";
