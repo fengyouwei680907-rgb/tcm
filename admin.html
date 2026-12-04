@@ -2638,6 +2638,16 @@
           });
           sel.value = cur || "";
         }
+        /* v43：代客预约默认服务改为第一个复诊服务（Acupuncture Follow-up，$100/50 分钟）；
+         * 大多数电话约的都是老病人，默认复诊省一次选择；新病人仍可手动改回初诊。
+         * 没有复诊服务时回落到第一项；prefill.service 指定时优先用指定的。 */
+        function defaultAdminBookService() {
+          var name = "";
+          state.services.forEach(function (s) {
+            if (!name && s.category === "follow") name = s.name;
+          });
+          return name || ($("ab-service").options[0] ? $("ab-service").options[0].value : "");
+        }
         function openAdminBook(prefill) {
           prefill = prefill || {};
           fillAdminBookSelects();
@@ -2648,8 +2658,7 @@
           $("ab-doctor").value = doctor;
           $("ab-date").value = prefill.date || $("admin-date").value;
           fillAdminBookStartTimes(prefill.start || "");
-          $("ab-service").value = prefill.service ||
-            ($("ab-service").options[0] ? $("ab-service").options[0].value : "");
+          $("ab-service").value = prefill.service || defaultAdminBookService();
           $("ab-name").value = prefill.name || "";
           $("ab-phone").value = prefill.phone || "";
           $("ab-email").value = prefill.email || "";
