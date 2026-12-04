@@ -103,6 +103,8 @@
       .appt .tag.cancel { background: var(--danger-bg); color: var(--danger); }
       /* v14：已付角标（绿色 PAID，仿 ClinicSense 日历预约块上的 PAID 标记） */
       .appt .paid-badge { font-size: 11px; font-weight: 800; background: #15803d; color: #fff; border-radius: 4px; padding: 2px 7px; letter-spacing: .5px; }
+      /* v28：已确认角标（蓝色 Confirmed，与 PAID 角标同款小徽章） */
+      .appt .confirmed-badge { font-size: 11px; font-weight: 800; background: #1d4ed8; color: #fff; border-radius: 4px; padding: 2px 7px; letter-spacing: .5px; flex: none; }
       /* 折叠列表（ClinicSense 式）：收起时只显示时间和病人名；点病人名展开看详情 */
       .appt-head {
         display: flex; align-items: baseline; gap: 6px 12px; width: 100%;
@@ -150,8 +152,10 @@
       .cal-colsep { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); }
       .cal-block { position: absolute; overflow: hidden; border-radius: 8px; padding: 4px 6px; text-align: left; cursor: pointer; border: 1px solid rgba(0,0,0,.08); font: inherit; line-height: 1.3; }
       .cal-block .nm { display: block; font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .cal-block .sv, .cal-block .tm, .cal-block .pd { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .cal-block .sv, .cal-block .tm, .cal-block .pd, .cal-block .cf { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .cal-block .pd { font-weight: 800; letter-spacing: .4px; }
+      /* v28：日历块上的已确认标记（✓ Confirmed，与 PAID 同款小字） */
+      .cal-block .cf { font-weight: 800; letter-spacing: .4px; }
       .cal-block .new-tag { font-size: 10px; font-weight: 800; background: rgba(0,0,0,.22); border-radius: 3px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
       /* 日历块颜色按服务区分（SERVICE_COLORS，见脚本）；已取消/未到诊用灰色 */
       .cal-cancelled { background: #e5e7eb; color: #6b7280; opacity: .7; }
@@ -1629,6 +1633,13 @@
               pd.textContent = "PAID";
               block.appendChild(pd);
             }
+            /* v28：已确认的预约，色块上在病人名后加 ✓ Confirmed（已取消/未到诊的不显示） */
+            if (b.confirmed && !cancelled) {
+              var cf = document.createElement("span");
+              cf.className = "cf";
+              cf.textContent = "✓ Confirmed";
+              block.appendChild(cf);
+            }
             if (cancelled) {
               var cx = document.createElement("span");
               cx.className = "pd";
@@ -1814,9 +1825,11 @@
             div.dataset.bookingId = b.bookingId || b.id || "";
             var time = (b.start || "") + (b.end ? " – " + b.end : "");
             /* 折叠列表：收起时只显示时间和病人名；点病人名（整行）展开看详情 */
+            /* v28：已确认的预约，病人名后显示蓝色 Confirmed 角标（已取消/未到诊的不显示，确认已失效） */
+            var confirmedBadge = (b.confirmed && !cancelled && !noshow) ? '<span class="confirmed-badge">✓ Confirmed</span>' : "";
             div.innerHTML =
               '<button type="button" class="appt-head" aria-expanded="false">' +
-              '<span class="time"></span><span class="name"></span>' +
+              '<span class="time"></span><span class="name"></span>' + confirmedBadge +
               '<span class="chev" aria-hidden="true">▸</span></button>' +
               '<div class="appt-detail hidden">' +
               '<div class="top">' +

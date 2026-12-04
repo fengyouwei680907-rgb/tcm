@@ -157,6 +157,13 @@
           <p style="font-size:14px;color:var(--ink-soft);" id="change-rule-note" class="hidden"></p>
         </div>
 
+        <div class="card hidden" id="confirm-card">
+          <h2>Confirm your appointment</h2>
+          <p style="font-size:14.5px;">Please let us know you are coming. Tap the button below to confirm this appointment.</p>
+          <button type="button" class="submit-btn" id="confirm-btn">Confirm appointment</button>
+          <p class="loading-note" id="confirm-ok" style="color:var(--accent);display:none;"></p>
+        </div>
+
         <div class="card hidden" id="forms-card">
           <h2>Patient forms</h2>
           <p style="font-size:14px;color:var(--ink-soft);margin-top:0;">Please complete your intake and consent forms before your visit. Each form only needs to be done once.</p>
@@ -271,6 +278,7 @@
             }
             booking = res.booking;
             renderDetail();
+            renderConfirm();
             $("manage-view").classList.remove("hidden");
             /* v7: patient forms status + entry (forms.html shares this page's token) */
             $("forms-link").href = "forms.html?token=" + encodeURIComponent(token);
@@ -366,6 +374,45 @@
           var scope = $("reschedule-scope");
           if (scope) scope.textContent = "Practitioner and location stay the same (" + (b.doctor || "") + " · " + info.label + "). Only the date and time change.";
         }
+
+        /* ---------- v28：确认会来（病人自己点；已取消的不显示；距就诊不足 24 小时也能确认） ---------- */
+        function renderConfirm() {
+          var card = $("confirm-card");
+          var btn = $("confirm-btn");
+          var ok = $("confirm-ok");
+          if (!booking || isCancelled(booking)) { card.classList.add("hidden"); return; }
+          card.classList.remove("hidden");
+          if (booking.confirmed) {
+            btn.disabled = true;
+            btn.textContent = "✓ Confirmed";
+            ok.style.display = "block";
+            ok.textContent = "✓ Confirmed" + (booking.confirmed ? " on " + booking.confirmed : "") + ". We look forward to seeing you.";
+          } else {
+            btn.disabled = false;
+            btn.textContent = "Confirm appointment";
+            ok.style.display = "none";
+          }
+        }
+        $("confirm-btn").addEventListener("click", function () {
+          var btn = $("confirm-btn");
+          hideError();
+          btn.disabled = true;
+          btn.textContent = "Confirming…";
+          apiPost({ action: "confirm", token: token }).then(function (res) {
+            if (!res || res.ok !== true) {
+              btn.disabled = false;
+              btn.textContent = "Confirm appointment";
+              showError("Confirmation failed: " + (res && res.error ? res.error : "please try again later, or call the clinic."));
+              return;
+            }
+            booking.confirmed = (res && res.confirmed) || booking.confirmed || "";
+            renderConfirm();
+          }).catch(function () {
+            btn.disabled = false;
+            btn.textContent = "Confirm appointment";
+            showError("Network error. Your confirmation was not submitted. Please try again.");
+          });
+        });
 
         /* ---------- reschedule: dates + slots（复用 booking 页的逻辑） ---------- */
         var dateRow = $("date-row");
@@ -562,6 +609,7 @@
             }
             booking.status = "已取消";
             renderDetail();
+            renderConfirm();
             $("reschedule-card").classList.add("hidden");
             $("cancel-card").classList.add("hidden");
             window.scrollTo({ top: 0, behavior: "smooth" });
