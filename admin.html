@@ -218,6 +218,15 @@
       }
       .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
       @media (max-width: 560px) { .two-col { grid-template-columns: 1fr; } }
+      /* v32：代客预约姓名/电话自动补全下拉（贴在输入框下方，最多 10 条） */
+      .ab-suggest-field { position: relative; }
+      .ab-suggest { position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 30; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); max-height: 220px; overflow-y: auto; display: none; }
+      .ab-suggest.show { display: block; }
+      .ab-suggest button { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 9px 12px; cursor: pointer; font: inherit; color: var(--ink); }
+      .ab-suggest button:last-child { border-bottom: 0; }
+      .ab-suggest button:hover, .ab-suggest button:focus-visible { background: var(--accent-soft); outline: none; }
+      .ab-suggest .s-meta { display: block; font-size: 12.5px; color: var(--ink-soft); margin-top: 2px; }
+      .ab-suggest .s-none { padding: 9px 12px; font-size: 13.5px; color: var(--ink-soft); }
       .err { color: var(--danger); font-size: 13.5px; margin-top: 4px; display: none; }
       .err.show { display: block; }
       .submit-btn {
@@ -922,13 +931,15 @@
             <select id="ab-service"></select>
           </div>
           <div class="two-col">
-            <div class="field">
+            <div class="field ab-suggest-field">
               <label for="ab-name">病人姓名 Name *</label>
-              <input type="text" id="ab-name" placeholder="例：张三" />
+              <input type="text" id="ab-name" placeholder="例：张三" autocomplete="off" />
+              <div class="ab-suggest" id="ab-name-suggest"></div>
             </div>
-            <div class="field">
+            <div class="field ab-suggest-field">
               <label for="ab-phone">电话 Phone *</label>
-              <input type="tel" id="ab-phone" placeholder="例：519-555-0100" />
+              <input type="tel" id="ab-phone" placeholder="例：519-555-0100" autocomplete="off" />
+              <div class="ab-suggest" id="ab-phone-suggest"></div>
             </div>
           </div>
           <div class="field">
@@ -2341,12 +2352,80 @@
           $("ab-complaint").value = prefill.complaint || "";
           $("ab-err").classList.remove("show");
           $("ab-ok").classList.remove("show");
+          $("ab-ok").textContent = "已预约 ✓";
+          abHideSuggest();
           $("admin-book-modal").classList.add("show");
           $("ab-name").focus();
         }
         function closeAdminBook() {
+          abHideSuggest();
           $("admin-book-modal").classList.remove("show");
         }
+        /* v32：代客预约姓名/电话自动补全——输老病人名字（≥2 字）或电话（≥3 位数字），
+         * 下拉列出匹配的病人，点选后姓名、电话、邮箱自动填上；搜不到可继续手动填。 */
+        var abSuggestSeq = 0;
+        var abNameTimer = null;
+        var abPhoneTimer = null;
+        function abHideSuggest() {
+          $("ab-name-suggest").classList.remove("show");
+          $("ab-phone-suggest").classList.remove("show");
+        }
+        function abRenderSuggest(box, patients) {
+          box.innerHTML = "";
+          if (!patients.length) {
+            var none = document.createElement("div");
+            none.className = "s-none";
+            none.textContent = "没找到这个病人，可以继续手动填。";
+            box.appendChild(none);
+          } else {
+            patients.forEach(function (pt) {
+              var b = document.createElement("button");
+              b.type = "button";
+              var nm = document.createElement("b");
+              nm.textContent = pt.name || "(无姓名)";
+              b.appendChild(nm);
+              var meta = document.createElement("span");
+              meta.className = "s-meta";
+              meta.textContent = [pt.phone || "", pt.email || ""].filter(Boolean).join(" · ");
+              b.appendChild(meta);
+              b.addEventListener("click", function () {
+                $("ab-name").value = pt.name || "";
+                $("ab-phone").value = pt.phone || "";
+                $("ab-email").value = pt.email || "";
+                abHideSuggest();
+              });
+              box.appendChild(b);
+            });
+          }
+          box.classList.add("show");
+        }
+        function abLookupSuggest(inputEl, box) {
+          var q = inputEl.value.trim();
+          var digits = q.replace(/\D/g, "");
+          /* 姓名搜：≥2 字且含非数字字符；电话搜：数字 ≥3 位；两者都不满足不发请求 */
+          var byName = q.length >= 2 && /[^\d\s\-()+]/.test(q);
+          var byPhone = digits.length >= 3;
+          if (!byName && !byPhone) { abHideSuggest(); return; }
+          var seq = ++abSuggestSeq;
+          apiGet("patientLookup", { q: q, sessionToken: getSession() }).then(function (res) {
+            if (seq !== abSuggestSeq) return; /* 只认最新一次请求的结果 */
+            if (!res || res.ok !== true) { abHideSuggest(); return; }
+            abRenderSuggest(box, res.patients || []);
+          }).catch(function () { if (seq === abSuggestSeq) abHideSuggest(); });
+        }
+        $("ab-name").addEventListener("input", function () {
+          clearTimeout(abNameTimer);
+          abNameTimer = setTimeout(function () { abLookupSuggest($("ab-name"), $("ab-name-suggest")); }, 200);
+        });
+        $("ab-phone").addEventListener("input", function () {
+          clearTimeout(abPhoneTimer);
+          abPhoneTimer = setTimeout(function () { abLookupSuggest($("ab-phone"), $("ab-phone-suggest")); }, 200);
+        });
+        document.addEventListener("click", function (ev) {
+          var t = ev.target;
+          if (t && t.closest && (t.closest("#ab-name-suggest") || t.closest("#ab-phone-suggest") || t.id === "ab-name" || t.id === "ab-phone")) return;
+          abHideSuggest();
+        });
         /* 换诊所/日期时重算开始时间档位，尽量保留已选的时间 */
         $("ab-clinic").addEventListener("change", function () { fillAdminBookStartTimes($("ab-start").value); });
         $("ab-date").addEventListener("change", function () { fillAdminBookStartTimes($("ab-start").value); });
@@ -2378,6 +2457,9 @@
             btn.disabled = false;
             btn.textContent = "创建预约";
             if (res && res.ok === true) {
+              /* v32：后端按病人提醒偏好发确认（短信或邮件，只发一次），这里告诉工作人员发了哪种 */
+              $("ab-ok").textContent = res.confirmChannel === "sms" ? "已预约 ✓（确认短信已发）" :
+                res.confirmChannel === "email" ? "已预约 ✓（确认邮件已发）" : "已预约 ✓";
               $("ab-ok").classList.add("show");
               loadAdmin();
               setTimeout(closeAdminBook, 800);
