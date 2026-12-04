@@ -53,7 +53,8 @@
         line-height: 1.55;
         -webkit-font-smoothing: antialiased;
       }
-      .wrap { max-width: 880px; margin: 0 auto; padding: 20px 16px 64px; }
+      /* v30：预约表全页显示（周视图 7 列要横屏宽度），整站容器放宽 */
+      .wrap { max-width: 1240px; margin: 0 auto; padding: 20px 16px 64px; }
 
       .brand { text-align: center; padding: 18px 0 6px; }
       .brand .cn { font-size: 15px; letter-spacing: .35em; color: var(--ink-soft); }
@@ -340,6 +341,55 @@
       .form-view-dl { margin: 0; }
       .form-view-dl dt { font-weight: 700; font-size: 13.5px; margin-top: 10px; }
       .form-view-dl dd { margin: 2px 0 0; font-size: 14.5px; white-space: pre-wrap; word-break: break-word; }
+      /* v30：周视图（横屏：一周 7 天作列、时间作行，每 30 分钟一档 9:00–19:00） */
+      .page-toggle { margin-bottom: 14px; }
+      .week-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+      .week-nav .week-label { font-size: 15px; font-weight: 700; margin: 0 4px; }
+      .week-nav .view-toggle { margin-bottom: 0; margin-left: auto; }
+      .week-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--line); border-right: 1px solid var(--line); }
+      .week-grid { display: flex; min-width: 0; }
+      .week-gutter { flex: none; width: 54px; position: relative; }
+      .week-gutter .week-time { position: absolute; right: 6px; transform: translateY(-50%); font-size: 11px; color: var(--ink-soft); white-space: nowrap; }
+      .week-daycol { flex: 1 1 0; min-width: 118px; border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+      .week-dayhead { padding: 8px 6px; text-align: center; font-size: 13px; font-weight: 700; border-bottom: 1px solid var(--line); background: var(--surface-2); line-height: 1.35; }
+      .week-dayhead .wd { display: block; font-size: 11px; font-weight: 400; color: var(--ink-soft); }
+      .week-dayhead.today { color: var(--accent); }
+      .week-dayhead.sel { background: var(--accent-soft); color: var(--accent); }
+      .week-daybody { position: relative; flex: none; }
+      .week-cell { height: 45px; border-top: 1px solid var(--line); cursor: pointer; }
+      .week-cell:hover { background: var(--surface-2); }
+      .week-cell.blocked-cell { cursor: default; }
+      .week-cell.blocked-cell:hover { background: transparent; }
+      .week-appt { position: absolute; overflow: hidden; border-radius: 8px; padding: 4px 6px; text-align: left; cursor: pointer; border: 1px solid rgba(0,0,0,.08); font: inherit; line-height: 1.3; z-index: 2; }
+      .week-appt .nm { display: block; font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .week-appt .sv, .week-appt .tm, .week-appt .pd, .week-appt .cf { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .week-appt .pd, .week-appt .cf { font-weight: 800; letter-spacing: .4px; }
+      .week-appt .new-tag { font-size: 10px; font-weight: 800; background: rgba(0,0,0,.22); border-radius: 3px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
+      .week-appt.cal-cancelled { cursor: default; }
+      .week-blocked { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(45deg, #e5e7eb, #e5e7eb 8px, #d1d5db 8px, #d1d5db 16px); color: #6b7280; font-size: 11px; font-weight: 700; padding: 4px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; z-index: 1; }
+      /* v30：病历编辑器横屏双栏（宽屏 ≥900px 时 .note-wide 由 JS 按窗口宽挂上） */
+      .note-modal.note-wide { max-width: 960px; }
+      .note-cols { display: block; }
+      .note-modal.note-wide .note-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+      .note-cols .note-col { min-width: 0; }
+      /* v30：病历打印/下载区同步横屏两栏 */
+      #note-print-area .np-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
+      #note-print-area .np-col { min-width: 0; }
+      /* v30：手机版自适应（≤600px） */
+      @media (max-width: 600px) {
+        .wrap { padding: 12px 10px 48px; }
+        .brand h1 { font-size: 24px; }
+        .card { overflow-x: hidden; padding: 16px 12px; }
+        .admin-head { gap: 8px; }
+        .week-strip { flex: 1 1 100%; }
+        .appt-head { flex-wrap: wrap; }
+        .modal-backdrop { padding: 8px; align-items: center; }
+        .modal-backdrop .modal { max-width: calc(100vw - 16px); width: calc(100vw - 16px); }
+        .modal-backdrop .modal .submit-btn, .modal-backdrop .modal .day-btn { min-height: 44px; }
+        .week-daycol { min-width: 132px; }
+        .week-gutter { width: 44px; }
+        .field input, .field select, .field textarea { max-width: 100%; }
+      }
       /* v23：病历打印——平时隐藏，打印时只印病历本体 */
       #note-print-area { display: none; font-family: Arial, Helvetica, sans-serif; color: #222; }
       #note-print-area h1 { font-size: 20px; margin: 0 0 4px; }
@@ -369,6 +419,12 @@
         </div>
       </header>
 
+      <!-- v30：页面切换——默认预约表全页显示，其他板块（报表、封时段、营业时间、病人管理、服务项目、后台账号、群发等）收进「设置」 -->
+      <div class="view-toggle page-toggle" role="group" aria-label="页面切换">
+        <button type="button" id="page-toggle-appt" class="active">预约表</button>
+        <button type="button" id="page-toggle-settings">设置</button>
+      </div>
+
       <div class="card" id="appointments-card">
         <div class="admin-head">
           <h2>预约列表</h2>
@@ -391,14 +447,31 @@
         <div class="view-toggle" role="group" aria-label="预约显示方式">
           <button type="button" id="view-toggle-list" class="active">列表</button>
           <button type="button" id="view-toggle-cal">日历</button>
+          <button type="button" id="view-toggle-week">周视图</button>
         </div>
         <div id="appt-list"></div>
         <div id="appt-cal" class="hidden"></div>
+        <!-- v30：周视图（横屏：一周 7 天作列 / 一天 1 列，时间作行） -->
+        <div id="appt-week" class="hidden">
+          <div class="week-nav">
+            <button type="button" class="day-btn" id="week-prev" aria-label="上一个">‹</button>
+            <span class="week-label" id="week-label"></span>
+            <button type="button" class="day-btn" id="week-next" aria-label="下一个">›</button>
+            <button type="button" class="day-btn" id="week-today">本周</button>
+            <div class="view-toggle" role="group" aria-label="周视图范围">
+              <button type="button" id="week-mode-day">一天</button>
+              <button type="button" id="week-mode-week" class="active">一周</button>
+            </div>
+          </div>
+          <div class="week-scroll"><div class="week-grid" id="week-grid"></div></div>
+        </div>
         <div class="empty hidden" id="appt-empty">这一天还没有预约。</div>
         <p class="ok-note" id="cancel-waitlist-hint" style="font-size:14px;"></p>
         <p class="loading-note" id="list-note" style="font-size:13.5px;color:var(--ink-soft);"></p>
       </div>
 
+      <!-- v30：设置页——预约表以外的全部板块收在这里，默认隐藏；标题与顺序原样不动 -->
+      <div id="settings-page" class="hidden">
       <div class="card" id="waitlist-card">
         <h2>候补名单 · Waitlist</h2>
         <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">约满时先登记：诊所、医生、日期、时间段；有人取消空出时段时，在下面点“通知”发邮件给病人。只做后台登记 + 手动通知，不做病人自助加入、不做取消时自动发信。</p>
@@ -698,6 +771,7 @@
           <li>收费、保险直付、正式病历不走这里，维持现在的做法不变。</li>
         </ul>
       </div>
+      </div><!-- /#settings-page -->
 
       <footer>
         Harmony TCM Wellness · London: 279 Wharncliffe Rd N #220 · Goderich: 62A West St<br />
@@ -871,6 +945,76 @@
       </div>
     </div>
 
+    <!-- v30：周视图点预约色块 → 改时间（只改日期与开始时间，不改诊所/服务） -->
+    <div class="modal-backdrop" id="week-resched-modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="week-resched-title">
+        <h2 id="week-resched-title">改时间</h2>
+        <p id="week-resched-info"></p>
+        <form id="week-resched-form" novalidate>
+          <div class="two-col">
+            <div class="field">
+              <label for="wr-date">日期 Date *</label>
+              <select id="wr-date"></select>
+            </div>
+            <div class="field">
+              <label for="wr-start">开始时间 Start *</label>
+              <select id="wr-start"></select>
+            </div>
+          </div>
+          <p class="err" id="wr-err"></p>
+          <p class="ok-note" id="wr-ok">已改好 ✓</p>
+          <div style="display:flex;gap:8px;">
+            <button type="submit" class="submit-btn" id="wr-save" style="flex:1;">保存</button>
+            <button type="button" class="submit-btn" id="wr-cancel" style="flex:1;background:#888;">取消</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- v30：周视图点空白格 → 封时间（开始/结束时间可自由改，自定义时间段） -->
+    <div class="modal-backdrop" id="week-block-modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="week-block-title">
+        <h2 id="week-block-title">封时间</h2>
+        <p>这段时段封掉后，病人端不再可约。开始与结束时间可以自由改。</p>
+        <form id="week-block-form" novalidate>
+          <div class="two-col">
+            <div class="field">
+              <label for="wb-clinic">诊所 Clinic *</label>
+              <select id="wb-clinic"></select>
+            </div>
+            <div class="field">
+              <label for="wb-doctor">医生 Doctor *</label>
+              <select id="wb-doctor"></select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="wb-date">日期 Date *</label>
+            <input type="date" id="wb-date" />
+          </div>
+          <div class="two-col">
+            <div class="field">
+              <label for="wb-start">开始 Start *</label>
+              <input type="time" id="wb-start" />
+            </div>
+            <div class="field">
+              <label for="wb-end">结束 End *</label>
+              <input type="time" id="wb-end" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="wb-reason">原因 Reason</label>
+            <input type="text" id="wb-reason" placeholder="例：休假、临时关店" />
+          </div>
+          <p class="err" id="wb-err"></p>
+          <p class="ok-note" id="wb-ok">已封好，病人端这段时段不再可约。</p>
+          <div style="display:flex;gap:8px;">
+            <button type="submit" class="submit-btn" id="wb-save" style="flex:1;">封掉这段时段</button>
+            <button type="button" class="submit-btn" id="wb-cancel" style="flex:1;background:#888;">取消</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <script>
       (function () {
         "use strict";
@@ -882,7 +1026,7 @@
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
         var CLINIC_LABEL = { London: "伦敦 London", Goderich: "Goderich" };
 
-        var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, complaintOptions: null, noteOptions: null, formTypes: [], reportData: {}, waitlist: [], servicesAll: [], hours: [], adminLoaded: false };
+        var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, complaintOptions: null, noteOptions: null, formTypes: [], reportData: {}, waitlist: [], servicesAll: [], hours: [], adminLoaded: false, weekBookings: [], weekBlocks: [] };
         /* 封时段日期默认跟随当前查看的预约日期：用户没手动改过封时段日期时，切日期就自动同步；一旦手动改过，就尊重用户自己的选择，不再自动改（2026-12-04：用户本想封 12 月 6 日，表单却默认停在今天 12 月 4 日，封错了日子）。 */
         var blockDateTouched = false;
         function syncBlockDate() {
@@ -957,7 +1101,7 @@
           var r = state.role;
           if (r === "管理者") return true;
           if (perm === "note" || perm === "patients") return r === "医生";
-          if (perm === "pay" || perm === "block" || perm === "waitlist") return r === "前台";
+          if (perm === "pay" || perm === "block" || perm === "waitlist" || perm === "reschedule") return r === "前台"; /* v30：改时间也是管理者+前台，医生只能看 */
           if (perm === "hours") return r === "管理者" || r === "医生" || r === "前台"; /* v26：营业时间三个角色都能改 */
           return false; /* services / reports / bulkmail / accounts：仅管理者 */
         }
@@ -978,6 +1122,18 @@
           if (who) who.textContent = (state.userName || "") + (state.role ? " · " + state.role : "");
           setVisible("login-bar", !!state.role);
         }
+
+        /* v30：页面切换——默认预约表全页显示；设置页收起预约表以外的全部板块 */
+        var adminPage = "appt"; /* appt | settings */
+        function setPage(p) {
+          adminPage = p;
+          $("page-toggle-appt").classList.toggle("active", p === "appt");
+          $("page-toggle-settings").classList.toggle("active", p === "settings");
+          $("appointments-card").classList.toggle("hidden", p !== "appt");
+          $("settings-page").classList.toggle("hidden", p !== "settings");
+        }
+        $("page-toggle-appt").addEventListener("click", function () { setPage("appt"); });
+        $("page-toggle-settings").addEventListener("click", function () { setPage("settings"); });
 
         /* ---------- v22：登录弹窗（账号+密码；首次设管理者密码走 setup 模式） ---------- */
         var loginMode = "login"; /* login | setup */
@@ -1184,9 +1340,10 @@
         $("admin-clinic").addEventListener("change", loadAdmin);
         $("admin-doctor").addEventListener("change", loadAdmin);
         $("refresh-btn").addEventListener("click", loadAdmin);
-        /* 日历视图切换：列表 / 日历 */
+        /* 日历视图切换：列表 / 日历 / 周视图 */
         $("view-toggle-list").addEventListener("click", function () { setView("list"); });
         $("view-toggle-cal").addEventListener("click", function () { setView("cal"); });
+        $("view-toggle-week").addEventListener("click", function () { setView("week"); });
         /* ---------- 日期周条 + 月份展开（2026-12-04：date 显示 1 周，点击展开可到下个月，最多两个月） ----------
            admin-date（隐藏 input）仍是唯一日期数据源：列表/日历/统计都读它；周条与月份面板只负责改它再调 loadAdmin。 */
         var WEEKDAY_SHORT = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
@@ -1351,23 +1508,42 @@
              只显示“正在加载…”；renderBookings/renderBlocks 会按新数据重新填表并决定显隐 */
           $("appt-list").innerHTML = "";
           $("appt-cal").innerHTML = "";
+          var wg = $("week-grid");
+          if (wg) wg.innerHTML = "";
           $("block-list").innerHTML = "";
           $("appt-empty").classList.add("hidden");
           $("block-empty").classList.add("hidden");
           $("list-note").textContent = "正在加载…";
-          apiGet("admin", {
-            date: $("admin-date").value,
+          /* v30：周视图一次拉整周（后端 admin 支持 dateFrom/dateTo）；列表/日历仍拉单日 */
+          var adminParams = {
             clinic: $("admin-clinic").value,
             doctor: $("admin-doctor").value,
             sessionToken: getSession()
-          }).then(function (res) {
+          };
+          if (apptView === "week") {
+            var mon = weekMonday($("admin-date").value);
+            adminParams.dateFrom = mon;
+            adminParams.dateTo = shiftDate(mon, 6);
+          } else {
+            adminParams.date = $("admin-date").value;
+          }
+          apiGet("admin", adminParams).then(function (res) {
             $("list-note").textContent = "";
             if (!res || res.ok !== true) {
               handleAdminError(res, "加载预约列表失败");
               return;
             }
-            state.bookings = res.bookings || [];
-            state.blocks = res.blocks || [];
+            if (apptView === "week") {
+              state.weekBookings = res.bookings || [];
+              state.weekBlocks = res.blocks || [];
+              /* 列表/日历与封时段列表仍按当天显示：从整周数据里切出当天那份 */
+              var sel = $("admin-date").value;
+              state.bookings = state.weekBookings.filter(function (b) { return b.date === sel; });
+              state.blocks = state.weekBlocks.filter(function (bl) { return bl.date === sel; });
+            } else {
+              state.bookings = res.bookings || [];
+              state.blocks = res.blocks || [];
+            }
             state.adminLoaded = true;
             renderCurrentView();
             renderBlocks();
@@ -1410,18 +1586,26 @@
         };
         var CAL_PX_MIN = 1.5; /* 日历每分钟高度（30 分钟一行 = 45px） */
         var CAL_GUTTER = 54; /* 左侧时间轴宽度 px */
-        var apptView = "list"; /* list | cal，默认列表 */
+        var apptView = "list"; /* list | cal | week，默认列表 */
         function setView(v) {
+          var old = apptView;
           apptView = v;
           $("view-toggle-list").classList.toggle("active", v === "list");
           $("view-toggle-cal").classList.toggle("active", v === "cal");
-          renderCurrentView();
+          $("view-toggle-week").classList.toggle("active", v === "week");
+          /* 周视图拉的是整周数据，列表/日历拉的是单日：进出周视图时重新拉一次，其他切换直接渲染 */
+          if (v === "week" || old === "week") loadAdmin();
+          else renderCurrentView();
         }
         function renderCurrentView() {
           var isCal = apptView === "cal";
-          $("appt-list").classList.toggle("hidden", isCal);
+          var isWeek = apptView === "week";
+          $("appt-list").classList.toggle("hidden", isCal || isWeek);
           $("appt-cal").classList.toggle("hidden", !isCal);
-          if (isCal) renderCalendar(); else renderBookings();
+          $("appt-week").classList.toggle("hidden", !isWeek);
+          if (isCal) renderCalendar();
+          else if (isWeek) renderWeek();
+          else renderBookings();
         }
         function toMin(hhmm) {
           var p = String(hhmm || "").split(":");
@@ -1660,6 +1844,401 @@
           });
           cal.appendChild(grid);
         }
+
+        /* ---------- v30：周视图（横屏：一周 7 天作列 / 一天 1 列，时间作行） ---------- */
+        var WEEK_START_MIN = 9 * 60; /* 9:00 */
+        var WEEK_END_MIN = 19 * 60; /* 19:00 */
+        var WEEK_PX_MIN = 1.5; /* 与日历视图同高：30 分钟一行 = 45px */
+        var weekMode = "week"; /* week | day */
+        /* 周视图点色块回列表时用：列表是异步重拉的，渲染完再滚动到那一行 */
+        var weekJumpToBookingId = null;
+        var WEEK_RESCHED_ERR = {
+          slot_taken: "这个时间段已被约满，请换个时间。",
+          invalid_slot: "这个开始时间不在营业时间或不在 30 分钟档位上。",
+          invalid_date: "日期格式不对。",
+          date_in_past: "不能改到过去的日期。",
+          invalid_start: "开始时间格式不对。",
+          missing_bookingId: "找不到这条预约。",
+          not_found: "找不到这条预约。",
+          already_cancelled: "这条预约已经取消了。",
+          already_noshow: "这条预约已经标记未到诊了。",
+          closed: "这天不营业。",
+          busy_retry: "系统正忙，请再试一次。"
+        };
+        var WEEK_BLOCK_ERR = {
+          invalid_range: "结束时间要晚于开始时间。",
+          invalid_time: "开始或结束时间格式不对。",
+          invalid_date: "日期格式不对。",
+          invalid_clinic: "诊所不对。",
+          missing_doctor: "请选择医生。",
+          busy_retry: "系统正忙，请再试一次。"
+        };
+        /* 周视图当前显示的几天：一天模式只显示所选那天，一周模式显示所选那天所在周一到周日 */
+        function weekSevenDays() {
+          var mon = weekMonday($("admin-date").value || todayToronto());
+          var days = [];
+          for (var i = 0; i < 7; i++) days.push(shiftDate(mon, i));
+          return days;
+        }
+        function weekViewDays() {
+          if (weekMode === "day") return [$("admin-date").value || todayToronto()];
+          return weekSevenDays();
+        }
+        function setWeekMode(m) {
+          weekMode = m;
+          $("week-mode-day").classList.toggle("active", m === "day");
+          $("week-mode-week").classList.toggle("active", m === "week");
+          renderWeek();
+        }
+        /* 那天开门的是哪家诊所（按营业时间表；两家都不开时默认 Goderich） */
+        function weekClinicForDay(iso) {
+          var wd = weekdayCn(iso);
+          if ((HOURS_BY_CLINIC.London || {})[wd]) return "London";
+          if ((HOURS_BY_CLINIC.Goderich || {})[wd]) return "Goderich";
+          return "Goderich";
+        }
+        function weekDayLabel(iso) {
+          return (+iso.slice(5, 7)) + "月" + (+iso.slice(8, 10)) + "日";
+        }
+        function renderWeek() {
+          var grid = $("week-grid");
+          if (!grid) return;
+          grid.innerHTML = "";
+          var days = weekViewDays();
+          var sel = $("admin-date").value || todayToronto();
+          var today = todayToronto();
+          var limit = forwardLimit();
+          /* 导航：一天模式按天翻，一周模式按周翻；「本周/今天」回到今天 */
+          $("week-prev").disabled = false;
+          $("week-next").disabled = weekMode === "day"
+            ? shiftDate(sel, 1) > limit
+            : shiftDate(sel, 7) > limit;
+          $("week-today").textContent = weekMode === "day" ? "今天" : "本周";
+          $("week-label").textContent = weekMode === "day"
+            ? weekDayLabel(sel) + " " + weekdayCn(sel)
+            : weekDayLabel(days[0]) + " – " + weekDayLabel(days[days.length - 1]);
+          var clinicF = $("admin-clinic").value;
+          var doctorF = $("admin-doctor").value;
+          var gridH = Math.round((WEEK_END_MIN - WEEK_START_MIN) * WEEK_PX_MIN);
+          grid.style.minWidth = (54 + days.length * 132) + "px";
+          /* 左侧时间轴：头上放一个与日期头等高的占位格，时间刻度才对得齐 */
+          var gutter = document.createElement("div");
+          gutter.className = "week-gutter";
+          var gHead = document.createElement("div");
+          gHead.className = "week-dayhead";
+          gHead.style.visibility = "hidden";
+          var gWd = document.createElement("span"); gWd.className = "wd"; gWd.textContent = "占位";
+          var gDn = document.createElement("span"); gDn.textContent = "占位";
+          gHead.appendChild(gWd); gHead.appendChild(gDn);
+          gutter.appendChild(gHead);
+          var rail = document.createElement("div");
+          rail.style.position = "relative";
+          rail.style.height = gridH + "px";
+          for (var t = WEEK_START_MIN; t <= WEEK_END_MIN; t += 30) {
+            var lab = document.createElement("div");
+            lab.className = "week-time";
+            lab.style.top = Math.round((t - WEEK_START_MIN) * WEEK_PX_MIN) + "px";
+            if (t === WEEK_START_MIN) lab.style.transform = "none";
+            else if (t === WEEK_END_MIN) lab.style.transform = "translateY(-100%)";
+            lab.textContent = fmt12(toHHMM(t));
+            rail.appendChild(lab);
+          }
+          gutter.appendChild(rail);
+          grid.appendChild(gutter);
+          days.forEach(function (iso) {
+            var col = document.createElement("div");
+            col.className = "week-daycol";
+            col.dataset.date = iso;
+            var head = document.createElement("div");
+            head.className = "week-dayhead" + (iso === today ? " today" : "") + (iso === sel ? " sel" : "");
+            var wd = document.createElement("span"); wd.className = "wd";
+            wd.textContent = weekdayCn(iso) + " · " + (clinicF || weekClinicForDay(iso));
+            var dn = document.createElement("span");
+            dn.textContent = weekDayLabel(iso);
+            head.appendChild(wd); head.appendChild(dn);
+            col.appendChild(head);
+            var body = document.createElement("div");
+            body.className = "week-daybody";
+            body.style.height = gridH + "px";
+            /* 空白格：每 30 分钟一格，点格封时间（医生看不到入口） */
+            for (var m = WEEK_START_MIN; m < WEEK_END_MIN; m += 30) {
+              (function (startMin) {
+                var cell = document.createElement("div");
+                cell.className = "week-cell";
+                cell.dataset.date = iso;
+                cell.dataset.start = toHHMM(startMin);
+                cell.addEventListener("click", function () {
+                  if (!canDo("block")) return;
+                  openWeekBlock(clinicF || weekClinicForDay(iso), iso, toHHMM(startMin));
+                });
+                body.appendChild(cell);
+              })(m);
+            }
+            /* 已封时段：灰显；被封住的格子标成不可点 */
+            state.weekBlocks.forEach(function (bl) {
+              if (bl.date !== iso) return;
+              if (clinicF && bl.clinic !== clinicF) return;
+              if (doctorF && bl.doctor !== "全部" && bl.doctor !== doctorF) return;
+              var bs = toMin(bl.start), be = toMin(bl.end);
+              if (bs === null || be === null) return;
+              var ov = document.createElement("div");
+              ov.className = "week-blocked";
+              ov.style.top = Math.max(Math.round((bs - WEEK_START_MIN) * WEEK_PX_MIN), 0) + "px";
+              ov.style.height = Math.max(Math.round((be - bs) * WEEK_PX_MIN) - 1, 20) + "px";
+              ov.textContent = "已封" + (bl.reason ? " · " + bl.reason : "");
+              ov.title = (bl.clinic || "") + " " + bl.start + "–" + bl.end + (bl.reason ? " " + bl.reason : "");
+              body.appendChild(ov);
+              var cells = body.querySelectorAll(".week-cell");
+              cells.forEach(function (c) {
+                var cs = toMin(c.dataset.start);
+                if (cs !== null && cs >= bs && cs < be) c.classList.add("blocked-cell");
+              });
+            });
+            /* 预约色块：与日历视图同色、同角标；重叠的按治疗室分列 */
+            var rows = state.weekBookings.filter(function (b) {
+              if (b.date !== iso) return false;
+              if (clinicF && b.clinic !== clinicF) return false;
+              if (doctorF && b.doctor !== doctorF) return false;
+              return true;
+            }).sort(function (a, b) { return (a.start || "") < (b.start || "") ? -1 : 1; });
+            var rooms = ROOMS_BY_CLINIC[weekClinicForDay(iso)] || 2;
+            var placed = assignCalColumns(rows, rooms);
+            rows.forEach(function (b) {
+              var p = placed[b.bookingId || b.id || ""];
+              if (!p) return;
+              var cancelled = isCancelledAppt(b);
+              var block = document.createElement("button");
+              block.type = "button";
+              block.className = "week-appt" + (cancelled ? " cal-cancelled" : "");
+              block.dataset.bookingId = b.bookingId || b.id || "";
+              if (!cancelled) {
+                var sc = SERVICE_COLORS[b.type] || SERVICE_COLOR_DEFAULT;
+                block.style.background = sc.bg;
+                block.style.color = sc.fg;
+              }
+              var btop = Math.round((p.start - WEEK_START_MIN) * WEEK_PX_MIN) + 1;
+              var bh = Math.max(Math.round((p.end - p.start) * WEEK_PX_MIN) - 2, 20);
+              block.style.top = Math.max(btop, 1) + "px";
+              block.style.height = bh + "px";
+              block.style.left = "calc(100% * " + p.col + " / " + rooms + " + 100% / " + rooms + " * " + p.share + " / " + p.shareTotal + " + 2px)";
+              block.style.width = "calc(100% / " + rooms + " / " + p.shareTotal + " - 4px)";
+              var nm = document.createElement("span");
+              nm.className = "nm";
+              nm.textContent = b.name || "";
+              if (!cancelled && isInitialAppt(b)) {
+                var nw = document.createElement("span");
+                nw.className = "new-tag";
+                nw.textContent = "NEW";
+                nm.appendChild(nw);
+              }
+              block.appendChild(nm);
+              var sv = document.createElement("span");
+              sv.className = "sv";
+              sv.textContent = typeLabel(b.type);
+              block.appendChild(sv);
+              var tm = document.createElement("span");
+              tm.className = "tm";
+              tm.textContent = fmt12(b.start) + " – " + fmt12(b.end);
+              block.appendChild(tm);
+              if (b.payStatus === "已付") {
+                var pd = document.createElement("span");
+                pd.className = "pd";
+                pd.textContent = "PAID";
+                block.appendChild(pd);
+              }
+              /* v28：已确认的预约，色块上加 ✓ Confirmed（已取消/未到诊的不显示） */
+              if (b.confirmed && !cancelled) {
+                var cf = document.createElement("span");
+                cf.className = "cf";
+                cf.textContent = "✓ Confirmed";
+                block.appendChild(cf);
+              }
+              if (cancelled) {
+                var cx = document.createElement("span");
+                cx.className = "pd";
+                cx.textContent = (b.status || "") === "未到诊" ? "未到诊" : "已取消";
+                block.appendChild(cx);
+              }
+              block.addEventListener("click", function () {
+                if (!canDo("reschedule") || cancelled) {
+                  /* 医生或已取消/未到诊：没有改时间入口，回列表视图展开详情（与日历视图一致） */
+                  var id = b.bookingId || b.id || "";
+                  expandedBookingId = id;
+                  weekJumpToBookingId = id;
+                  setView("list");
+                  return;
+                }
+                openWeekResched(b);
+              });
+              body.appendChild(block);
+            });
+            col.appendChild(body);
+            grid.appendChild(col);
+          });
+        }
+        /* 周视图导航：一天模式按天翻，一周模式按周翻；「本周/今天」回到今天 */
+        $("week-prev").addEventListener("click", function () {
+          setAdminDate(shiftDate($("admin-date").value, weekMode === "day" ? -1 : -7));
+        });
+        $("week-next").addEventListener("click", function () {
+          var next = shiftDate($("admin-date").value, weekMode === "day" ? 1 : 7);
+          if (next <= forwardLimit()) setAdminDate(next);
+        });
+        $("week-today").addEventListener("click", function () { setAdminDate(todayToronto()); });
+        $("week-mode-day").addEventListener("click", function () { setWeekMode("day"); });
+        $("week-mode-week").addEventListener("click", function () { setWeekMode("week"); });
+
+        /* ---------- v30：周视图改时间（点预约色块） ---------- */
+        var weekReschedBooking = null;
+        /* 改时间框的开始时间档位：该诊所当天营业段内每 30 分钟一档；当天不营业时给 9:00–19:00；
+           当前开始时间不在档位里时也保留为一个选项（最终以后端校验为准） */
+        function weekReschedStartOptions(clinic, date, keep) {
+          var wd = weekdayCn(date);
+          var segs = (HOURS_BY_CLINIC[clinic] || {})[wd] || [];
+          var opts = [];
+          segs.forEach(function (sg) {
+            var a = toMin(sg[0]), b = toMin(sg[1]);
+            if (a === null || b === null) return;
+            for (var t = a; t < b; t += 30) opts.push(toHHMM(t));
+          });
+          if (!opts.length) {
+            for (var t2 = WEEK_START_MIN; t2 < WEEK_END_MIN; t2 += 30) opts.push(toHHMM(t2));
+          }
+          if (keep && opts.indexOf(keep) < 0) opts = [keep].concat(opts);
+          return opts;
+        }
+        function fillWeekReschedStarts() {
+          var sel = $("wr-start");
+          var cur = sel.value;
+          sel.innerHTML = "";
+          var b = weekReschedBooking;
+          if (!b) return;
+          weekReschedStartOptions(b.clinic, $("wr-date").value, cur || b.start).forEach(function (t) {
+            var o = document.createElement("option"); o.value = t; o.textContent = t;
+            sel.appendChild(o);
+          });
+          sel.value = cur || b.start;
+          if (!sel.value && sel.options.length) sel.value = sel.options[0].value;
+        }
+        function openWeekResched(b) {
+          weekReschedBooking = b;
+          var days = weekSevenDays();
+          var dateSel = $("wr-date");
+          dateSel.innerHTML = "";
+          days.forEach(function (iso) {
+            var o = document.createElement("option");
+            o.value = iso;
+            o.textContent = weekDayLabel(iso) + " " + weekdayCn(iso);
+            dateSel.appendChild(o);
+          });
+          dateSel.value = days.indexOf(b.date) >= 0 ? b.date : days[0];
+          $("week-resched-info").textContent = (b.name || "") + " · " + (b.type || "") + " · " +
+            (CLINIC_LABEL[b.clinic] || b.clinic || "") + " · 现在：" + (b.date || "") + " " + (b.start || "") + "–" + (b.end || "");
+          $("wr-err").classList.remove("show");
+          $("wr-ok").classList.remove("show");
+          fillWeekReschedStarts();
+          $("week-resched-modal").classList.add("show");
+        }
+        function closeWeekResched() { $("week-resched-modal").classList.remove("show"); }
+        $("wr-date").addEventListener("change", fillWeekReschedStarts);
+        $("wr-cancel").addEventListener("click", closeWeekResched);
+        $("week-resched-form").addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          var b = weekReschedBooking;
+          if (!b) return;
+          var err = $("wr-err");
+          function fail(msg) { err.textContent = msg; err.classList.add("show"); }
+          var btn = $("wr-save");
+          btn.disabled = true;
+          btn.textContent = "正在保存…";
+          apiPost({
+            action: "adminReschedule", sessionToken: getSession(),
+            bookingId: b.bookingId, date: $("wr-date").value, start: $("wr-start").value
+          }).then(function (res) {
+            btn.disabled = false;
+            btn.textContent = "保存";
+            if (res && res.ok === true) {
+              $("wr-ok").classList.add("show");
+              loadAdmin();
+              setTimeout(closeWeekResched, 800);
+            } else if (res && (isSessionError(res) || res.error === "forbidden")) {
+              handleAdminError(res, "改时间失败");
+            } else {
+              fail(WEEK_RESCHED_ERR[(res && res.error) || ""] ||
+                ("改时间失败" + (res && res.error ? "：" + res.error : "，请再试一次。")));
+            }
+          }).catch(function () {
+            btn.disabled = false;
+            btn.textContent = "保存";
+            fail("网络异常，请再试一次。");
+          });
+        });
+
+        /* ---------- v30：周视图封时间（点空白格） ---------- */
+        function fillWeekBlockSelects() {
+          var clinicSel = $("wb-clinic"), doctorSel = $("wb-doctor");
+          clinicSel.innerHTML = "";
+          state.clinics.forEach(function (c) {
+            var o = document.createElement("option"); o.value = c; o.textContent = CLINIC_LABEL[c] || c;
+            clinicSel.appendChild(o);
+          });
+          doctorSel.innerHTML = "";
+          var all = document.createElement("option"); all.value = "全部"; all.textContent = "全部医生";
+          doctorSel.appendChild(all);
+          state.doctors.forEach(function (d) {
+            var o = document.createElement("option"); o.value = d.name; o.textContent = d.name;
+            doctorSel.appendChild(o);
+          });
+        }
+        function openWeekBlock(clinic, date, start) {
+          fillWeekBlockSelects();
+          $("wb-clinic").value = clinic;
+          $("wb-doctor").value = "全部";
+          $("wb-date").value = date;
+          $("wb-start").value = start;
+          $("wb-end").value = toHHMM(Math.min(toMin(start) + 30, WEEK_END_MIN));
+          $("wb-reason").value = "";
+          $("wb-err").classList.remove("show");
+          $("wb-ok").classList.remove("show");
+          $("week-block-modal").classList.add("show");
+        }
+        function closeWeekBlock() { $("week-block-modal").classList.remove("show"); }
+        $("wb-cancel").addEventListener("click", closeWeekBlock);
+        $("week-block-form").addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          var err = $("wb-err");
+          function fail(msg) { err.textContent = msg; err.classList.add("show"); }
+          var clinic = $("wb-clinic").value;
+          var doctor = $("wb-doctor").value;
+          var date = $("wb-date").value;
+          var start = $("wb-start").value;
+          var end = $("wb-end").value;
+          if (!clinic || !date || !start || !end) return fail("请把诊所、日期、开始和结束时间都填好。");
+          if (end <= start) return fail("结束时间要晚于开始时间。");
+          var btn = $("wb-save");
+          btn.disabled = true;
+          apiPost({
+            action: "block", doctor: doctor, clinic: clinic,
+            date: date, start: start, end: end, reason: $("wb-reason").value.trim(),
+            sessionToken: getSession()
+          }).then(function (res) {
+            btn.disabled = false;
+            if (res && res.ok === true) {
+              $("wb-ok").classList.add("show");
+              loadAdmin();
+              setTimeout(closeWeekBlock, 800);
+            } else if (res && (isSessionError(res) || res.error === "forbidden")) {
+              handleAdminError(res, "封时段失败");
+            } else {
+              fail(WEEK_BLOCK_ERR[(res && res.error) || ""] ||
+                ("封时段失败" + (res && res.error ? "：" + res.error : "，请再试一次。")));
+            }
+          }).catch(function () {
+            btn.disabled = false;
+            fail("网络异常，封时段没有成功，请再试一次。");
+          });
+        });
+
         /* ---------- v29：后台代客预约（管理者 / 医生 / 前台都能用） ---------- */
         /* 就诊原因下拉：优先用 config 回来的列表；拿不到时用与病人端相同的 7 个选项兜底 */
         var COMPLAINT_OPTIONS_FALLBACK = [
@@ -2204,6 +2783,18 @@
           });
           /* 重新渲染后恢复之前展开的那一行（有则展开，无则全收起） */
           applyExpansion();
+          /* v30：周视图点色块回列表时，渲染完再滚动到那一行 */
+          if (weekJumpToBookingId) {
+            var targetId = weekJumpToBookingId;
+            weekJumpToBookingId = null;
+            var listRows = document.querySelectorAll("#appt-list .appt");
+            for (var i = 0; i < listRows.length; i++) {
+              if (listRows[i].dataset.bookingId === targetId) {
+                listRows[i].scrollIntoView({ block: "nearest" });
+                break;
+              }
+            }
+          }
         }
 
         function renderBlocks() {
@@ -3492,61 +4083,75 @@
           return h + "</div>";
         }
 
+        /* v30：宽屏（≥900px）病历弹窗变宽、编辑器双栏；窄屏回单栏。窗口改尺寸时实时切换。 */
+        function updateNoteWide() {
+          var wide = window.innerWidth >= 900;
+          var dlg = document.querySelector("#note-modal .note-modal");
+          if (dlg) dlg.classList.toggle("note-wide", wide);
+        }
+        window.addEventListener("resize", updateNoteWide);
+
         function renderNoteForm() {
           var d = displayDraft();
           var o = state.noteOptions;
           var toggles = document.querySelectorAll("#note-type-toggle button");
           toggles.forEach(function (btn) { btn.classList.toggle("on", btn.dataset.type === noteState.type); });
+          /* v30：病历编辑器横屏双栏——表头通栏，左栏主诉/现病史/既往史/月经生育史，
+             右栏查体/辨证治疗方案/知情同意书（编辑器里没有知情同意书字段，同意书只在下载/打印件里）；
+             保存/下载/打印按钮行已在编辑器外通栏放底部。窄屏回单栏由 updateNoteWide() 决定。 */
           var h = "";
           h += notePatientHeaderHtml();
+          var left = "", right = "";
           if (noteState.type === "initial") {
-            h += '<div class="note-sec">' + escHtml(noteLabel("subjective")) + '</div>';
-            h += areaHtml("nf-complaint", noteLabel("complaint"), d.complaint, "Patient's main concern…", 3);
-            h += areaHtml("nf-hpi", noteLabel("hpi"), d.hpi, "Onset, cause, triggers, severity…", 4);
-            h += areaHtml("nf-past-history", noteLabel("pastHistory"), d.pastHistory, "Medications, allergies, surgeries, conditions, family history…", 4);
+            left += '<div class="note-sec">' + escHtml(noteLabel("subjective")) + '</div>';
+            left += areaHtml("nf-complaint", noteLabel("complaint"), d.complaint, "Patient's main concern…", 3);
+            left += areaHtml("nf-hpi", noteLabel("hpi"), d.hpi, "Onset, cause, triggers, severity…", 4);
+            left += areaHtml("nf-past-history", noteLabel("pastHistory"), d.pastHistory, "Medications, allergies, surgeries, conditions, family history…", 4);
             if (noteState.includeMenstrual || d.menstrualHistory) {
-              h += areaHtml("nf-menstrual-history", noteLabel("menstrualHistory"), d.menstrualHistory, "Pregnancy, menopause, menstruation, children, births…", 3);
+              left += areaHtml("nf-menstrual-history", noteLabel("menstrualHistory"), d.menstrualHistory, "Pregnancy, menopause, menstruation, children, births…", 3);
             }
-            h += '<div class="note-sec">' + escHtml(noteLabel("objective")) + '</div>';
-            h += checkGroupHtml("tongueBody", noteLabel("tongueBody"), o.tongueBody, d.tongueBody);
-            h += checkGroupHtml("tongueCoating", noteLabel("tongueCoating"), o.tongueCoating, d.tongueCoating);
-            h += selectHtml("nf-sublingual", noteLabel("sublingual"), o.sublingualVeins, d.sublingual, "— Select —");
-            h += checkGroupHtml("pulse", noteLabel("pulse"), o.pulse, d.pulse);
-            h += textHtml("nf-pulse-note", noteLabel("pulseNote"), d.pulseNote, "e.g. left cun floating, right guan wiry");
-            h += '<div class="note-sec">' + escHtml(noteLabel("assessment")) + '</div>';
-            h += checkGroupHtml("pattern", noteLabel("pattern"), o.pattern, d.pattern);
-            h += selectHtml("nf-principle", noteLabel("principle"), o.treatmentPrinciples, d.principle, "— Select —");
-            h += treatmentBlockHtml(d);
-            h += '<div class="note-sec">' + escHtml(noteLabel("plan")) + '</div>';
-            h += areaHtml("nf-plan", noteLabel("treatmentPlan"), d.plan, "e.g. twice a week for 4 weeks; reassess at follow-up…", 3);
+            right += '<div class="note-sec">' + escHtml(noteLabel("objective")) + '</div>';
+            right += checkGroupHtml("tongueBody", noteLabel("tongueBody"), o.tongueBody, d.tongueBody);
+            right += checkGroupHtml("tongueCoating", noteLabel("tongueCoating"), o.tongueCoating, d.tongueCoating);
+            right += selectHtml("nf-sublingual", noteLabel("sublingual"), o.sublingualVeins, d.sublingual, "— Select —");
+            right += checkGroupHtml("pulse", noteLabel("pulse"), o.pulse, d.pulse);
+            right += textHtml("nf-pulse-note", noteLabel("pulseNote"), d.pulseNote, "e.g. left cun floating, right guan wiry");
+            right += '<div class="note-sec">' + escHtml(noteLabel("assessment")) + '</div>';
+            right += checkGroupHtml("pattern", noteLabel("pattern"), o.pattern, d.pattern);
+            right += selectHtml("nf-principle", noteLabel("principle"), o.treatmentPrinciples, d.principle, "— Select —");
+            right += treatmentBlockHtml(d);
+            right += '<div class="note-sec">' + escHtml(noteLabel("plan")) + '</div>';
+            right += areaHtml("nf-plan", noteLabel("treatmentPlan"), d.plan, "e.g. twice a week for 4 weeks; reassess at follow-up…", 3);
           } else {
-            h += '<div class="note-sec">' + escHtml(noteLabel("followup")) + '</div>';
-            h += selectHtml("nf-change", noteLabel("change"), o.changeOptions, d.change, "— Select —");
-            h += areaHtml("nf-change-detail", noteLabel("changeDetail"), d.changeDetail, "Changes in symptoms, new problems…", 3);
-            h += areaHtml("nf-hpi", noteLabel("hpi"), d.hpi, "Onset, cause, triggers, severity…", 4);
-            h += areaHtml("nf-past-history", noteLabel("pastHistory"), d.pastHistory, "Medications, allergies, surgeries, conditions, family history…", 4);
+            left += '<div class="note-sec">' + escHtml(noteLabel("followup")) + '</div>';
+            left += selectHtml("nf-change", noteLabel("change"), o.changeOptions, d.change, "— Select —");
+            left += areaHtml("nf-change-detail", noteLabel("changeDetail"), d.changeDetail, "Changes in symptoms, new problems…", 3);
+            left += areaHtml("nf-hpi", noteLabel("hpi"), d.hpi, "Onset, cause, triggers, severity…", 4);
+            left += areaHtml("nf-past-history", noteLabel("pastHistory"), d.pastHistory, "Medications, allergies, surgeries, conditions, family history…", 4);
             if (noteState.includeMenstrual || d.menstrualHistory) {
-              h += areaHtml("nf-menstrual-history", noteLabel("menstrualHistory"), d.menstrualHistory, "Pregnancy, menopause, menstruation, children, births…", 3);
+              left += areaHtml("nf-menstrual-history", noteLabel("menstrualHistory"), d.menstrualHistory, "Pregnancy, menopause, menstruation, children, births…", 3);
             }
-            h += '<div class="note-sec">' + escHtml(noteLabel("objectiveToday")) + '</div>';
-            h += checkGroupHtml("tongueBody", noteLabel("tongueBody"), o.tongueBody, d.tongueBody);
-            h += checkGroupHtml("tongueCoating", noteLabel("tongueCoating"), o.tongueCoating, d.tongueCoating);
-            h += selectHtml("nf-sublingual", noteLabel("sublingual"), o.sublingualVeins, d.sublingual, "— Select —");
-            h += checkGroupHtml("pulse", noteLabel("pulse"), o.pulse, d.pulse);
-            h += textHtml("nf-pulse-note", noteLabel("pulseNote"), d.pulseNote, "e.g. left cun floating, right guan wiry");
-            h += areaHtml("nf-findings", noteLabel("findings"), d.findings, "New findings from today's examination…", 2);
-            h += treatmentBlockHtml(d);
-            h += '<div class="note-sec">' + escHtml(noteLabel("assessmentProgress")) + '</div>';
-            h += checkGroupHtml("pattern", noteLabel("pattern"), o.patternFollow, d.pattern);
-            h += selectHtml("nf-progress", noteLabel("progress"), o.progressOptions, d.progress, "— Select —");
-            h += areaHtml("nf-function", noteLabel("functionStatus"), d.functionStatus, "Activity, sleep, work…", 2);
-            h += areaHtml("nf-concerns", noteLabel("concerns"), d.concerns, "", 2);
-            h += '<div class="note-sec">' + escHtml(noteLabel("plan")) + '</div>';
-            h += areaHtml("nf-plan", noteLabel("planChanges"), d.plan, "Adjustments for next visit…", 3);
+            right += '<div class="note-sec">' + escHtml(noteLabel("objectiveToday")) + '</div>';
+            right += checkGroupHtml("tongueBody", noteLabel("tongueBody"), o.tongueBody, d.tongueBody);
+            right += checkGroupHtml("tongueCoating", noteLabel("tongueCoating"), o.tongueCoating, d.tongueCoating);
+            right += selectHtml("nf-sublingual", noteLabel("sublingual"), o.sublingualVeins, d.sublingual, "— Select —");
+            right += checkGroupHtml("pulse", noteLabel("pulse"), o.pulse, d.pulse);
+            right += textHtml("nf-pulse-note", noteLabel("pulseNote"), d.pulseNote, "e.g. left cun floating, right guan wiry");
+            right += areaHtml("nf-findings", noteLabel("findings"), d.findings, "New findings from today's examination…", 2);
+            right += treatmentBlockHtml(d);
+            right += '<div class="note-sec">' + escHtml(noteLabel("assessmentProgress")) + '</div>';
+            right += checkGroupHtml("pattern", noteLabel("pattern"), o.patternFollow, d.pattern);
+            right += selectHtml("nf-progress", noteLabel("progress"), o.progressOptions, d.progress, "— Select —");
+            right += areaHtml("nf-function", noteLabel("functionStatus"), d.functionStatus, "Activity, sleep, work…", 2);
+            right += areaHtml("nf-concerns", noteLabel("concerns"), d.concerns, "", 2);
+            right += '<div class="note-sec">' + escHtml(noteLabel("plan")) + '</div>';
+            right += areaHtml("nf-plan", noteLabel("planChanges"), d.plan, "Adjustments for next visit…", 3);
           }
-          h += checkGroupHtml("selfCare", noteLabel("selfCare"), o.selfCare, d.selfCare);
-          h += textHtml("nf-signature", noteLabel("signature"), d.signature, "Type your name");
+          right += checkGroupHtml("selfCare", noteLabel("selfCare"), o.selfCare, d.selfCare);
+          right += textHtml("nf-signature", noteLabel("signature"), d.signature, "Type your name");
+          h += '<div class="note-cols"><div class="note-col">' + left + '</div><div class="note-col">' + right + '</div></div>';
           $("note-form").innerHTML = h;
+          updateNoteWide();
           var pg = $("nf-point-group");
           if (pg) pg.addEventListener("change", function () {
             noteState.draft.pointGroup = pg.value;
@@ -3809,17 +4414,19 @@
             if (d.findings) cparts.push(noteLabel("findingsLine") + ": " + d.findings);
             complaint = cparts.join("\n");
           }
-          h += noteSectionHtml(noteLabel("complaint"), complaint);
-          h += noteSectionHtml(noteLabel("hpi"), d.hpi);
-          h += noteSectionHtml(noteLabel("pastHistory"), d.pastHistory);
-          h += noteSectionHtml(noteLabel("menstrualHistory"), d.menstrualHistory);
+          /* v30：打印/下载区同步横屏双栏——左栏主诉/现病史/既往史/月经生育史，
+             右栏查体/辨证治疗方案/知情同意书；表头与签名行通栏。 */
+          var left = noteSectionHtml(noteLabel("complaint"), complaint);
+          left += noteSectionHtml(noteLabel("hpi"), d.hpi);
+          left += noteSectionHtml(noteLabel("pastHistory"), d.pastHistory);
+          left += noteSectionHtml(noteLabel("menstrualHistory"), d.menstrualHistory);
           var exam = [];
           var tongue = d.tongueBody.concat(d.tongueCoating);
           if (tongue.length) exam.push(noteLabel("tongue") + ": " + tongue.join("; "));
           if (d.sublingual) exam.push(noteLabel("sublingual") + ": " + d.sublingual);
           if (d.pulse.length) exam.push(noteLabel("pulse") + ": " + d.pulse.join("; "));
           if (d.pulseNote) exam.push(noteLabel("pulseLeftRight") + ": " + d.pulseNote);
-          h += noteSectionHtml(noteLabel("exam"), exam.join("\n"));
+          var right = noteSectionHtml(noteLabel("exam"), exam.join("\n"));
           var plan = [];
           if (d.pattern.length) plan.push(noteLabel("pattern") + ": " + d.pattern.join("; "));
           if (d.principle) plan.push(noteLabel("principle") + ": " + d.principle);
@@ -3841,9 +4448,10 @@
             if (d.concerns) plan.push(noteLabel("concerns") + ": " + d.concerns);
           }
           if (d.selfCare.length) plan.push(noteLabel("selfCare") + ": " + d.selfCare.join("; "));
-          h += noteSectionHtml(noteLabel("planSection"), plan.join("\n"));
+          right += noteSectionHtml(noteLabel("planSection"), plan.join("\n"));
           var consentText = noteState.viewLang === "zh" ? (noteState.translatedConsent || noteState.consent) : noteState.consent;
-          h += noteSectionHtml(noteLabel("consentSection"), consentText || "");
+          right += noteSectionHtml(noteLabel("consentSection"), consentText || "");
+          h += '<div class="np-cols"><div class="np-col">' + left + '</div><div class="np-col">' + right + '</div></div>';
           if (d.signature) h += '<p style="margin-top:20px;">' + escHtml(noteLabel("signatureLine")) + ': ' + escHtml(d.signature) + '</p>';
           return h;
         }
@@ -3856,6 +4464,7 @@
             'h3{font-size:15px;margin:18px 0 6px;border-bottom:1px solid #999;padding-bottom:4px}' +
             'p{font-size:14px;line-height:1.6;white-space:pre-wrap;margin:0 0 10px}' +
             '.meta{font-size:13px;color:#555;line-height:1.6;margin-bottom:12px}' +
+            '.np-cols{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}.np-col{min-width:0}' +
             '@media print{body{padding:0}}</style></head><body>' + inner + '</body></html>';
           var b = noteState.booking || {};
           var safeName = String(b.name || "patient").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
