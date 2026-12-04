@@ -1081,6 +1081,21 @@
       </div>
     </div>
 
+    <!-- v37：点空白时间二选一：预约 / 封时间（医生只看到“预约”） -->
+    <div class="modal-backdrop" id="blank-choice-modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="blank-choice-title">
+        <h2 id="blank-choice-title">这段时间做什么？</h2>
+        <p id="blank-choice-sub"></p>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="submit-btn" id="bc-book" style="flex:1;">预约</button>
+          <button type="button" class="submit-btn" id="bc-block" style="flex:1;">封时间</button>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button type="button" class="submit-btn" id="bc-cancel" style="flex:1;background:#888;">取消</button>
+        </div>
+      </div>
+    </div>
+
     <script>
       (function () {
         "use strict";
@@ -1882,7 +1897,7 @@
           var grid = document.createElement("div");
           grid.className = "cal-grid";
           grid.style.height = Math.round((gmax - gmin) * CAL_PX_MIN) + "px";
-          /* v29：点日历空白时间段 → 打开代客预约表单，诊所/日期/开始时间按点的格子预填；
+          /* v37：点日历空白时间段 → 先弹二选一（预约 / 封时间），再按选择开对应表单；
              点到预约色块上时不触发（色块自己有点击处理，回列表展开详情）。 */
           grid.addEventListener("click", function (ev) {
             if (ev.target && ev.target.closest && ev.target.closest(".cal-block")) return;
@@ -1892,7 +1907,7 @@
             var row = Math.floor(y / (30 * CAL_PX_MIN));
             var startMin = gmin + row * 30;
             if (startMin < gmin || startMin >= gmax) return;
-            openAdminBook({ clinic: clinic, date: $("admin-date").value, start: toHHMM(startMin) });
+            openBlankChoice(clinic, $("admin-date").value, toHHMM(startMin));
           });
           /* 时间轴刻度与横线（每 30 分钟一行） */
           for (var t = gmin; t <= gmax; t += 30) {
@@ -2003,7 +2018,7 @@
         var weekJumpToBookingId = null;
         var WEEK_RESCHED_ERR = {
           slot_taken: "这个时间段已被约满，请换个时间。",
-          invalid_slot: "这个开始时间不在营业时间或不在 30 分钟档位上。",
+          invalid_slot: "这个开始时间不在 30 分钟档位上。",
           invalid_date: "日期格式不对。",
           date_in_past: "不能改到过去的日期。",
           invalid_start: "开始时间格式不对。",
@@ -2109,7 +2124,8 @@
             var body = document.createElement("div");
             body.className = "week-daybody";
             body.style.height = gridH + "px";
-            /* 空白格：每 30 分钟一格，点格封时间（医生看不到入口） */
+            /* v37：空白格：每 30 分钟一格，点格先弹二选一（预约 / 封时间）；
+               已封格子（.blocked-cell）仍不可点；医生点空白格只看到“预约”（封时间限管理者+前台） */
             for (var m = WEEK_START_MIN; m < WEEK_END_MIN; m += 30) {
               (function (startMin) {
                 var cell = document.createElement("div");
@@ -2117,8 +2133,8 @@
                 cell.dataset.date = iso;
                 cell.dataset.start = toHHMM(startMin);
                 cell.addEventListener("click", function () {
-                  if (!canDo("block")) return;
-                  openWeekBlock(clinicF || weekClinicForDay(iso), iso, toHHMM(startMin));
+                  if (cell.classList.contains("blocked-cell")) return;
+                  openBlankChoice(clinicF || weekClinicForDay(iso), iso, toHHMM(startMin));
                 });
                 body.appendChild(cell);
               })(m);
@@ -2396,6 +2412,40 @@
           });
         });
 
+        /* ---------- v37：点空白时间二选一（预约 / 封时间） ---------- */
+        /* 日历版与周视图点任何空白格（开放空白格与关闭斜线格都算）先弹这个小选择框；
+         * 选“预约”开代客预约表单、选“封时间”开封时间表单，诊所/日期/开始时间都按点的格子预填；
+         * 封时间只限管理者+前台，医生只看到“预约”；点空白处或取消什么都不开；
+         * 已封格子仍不可点（周视图的 blocked-cell 在点击处理里拦住）；点到预约色块上不触发
+         * （色块自己有点击处理，v36 留在日历行为不变）。 */
+        var blankChoiceCtx = null;
+        function openBlankChoice(clinic, date, start) {
+          blankChoiceCtx = { clinic: clinic, date: date, start: start };
+          $("blank-choice-sub").textContent = clinic + " · " + date + " " + weekdayCn(date) + " · " + fmt12(start);
+          $("bc-block").style.display = canDo("block") ? "" : "none";
+          $("blank-choice-modal").classList.add("show");
+        }
+        function closeBlankChoice() {
+          $("blank-choice-modal").classList.remove("show");
+          blankChoiceCtx = null;
+        }
+        $("bc-book").addEventListener("click", function () {
+          if (!blankChoiceCtx) return;
+          var c = blankChoiceCtx;
+          closeBlankChoice();
+          openAdminBook({ clinic: c.clinic, date: c.date, start: c.start });
+        });
+        $("bc-block").addEventListener("click", function () {
+          if (!blankChoiceCtx || !canDo("block")) return;
+          var c = blankChoiceCtx;
+          closeBlankChoice();
+          openWeekBlock(c.clinic, c.date, c.start);
+        });
+        $("bc-cancel").addEventListener("click", closeBlankChoice);
+        $("blank-choice-modal").addEventListener("click", function (ev) {
+          if (ev.target === $("blank-choice-modal")) closeBlankChoice();
+        });
+
         /* ---------- v29：后台代客预约（管理者 / 医生 / 前台都能用） ---------- */
         /* 就诊原因下拉：优先用 config 回来的列表；拿不到时用与病人端相同的 7 个选项兜底 */
         var COMPLAINT_OPTIONS_FALLBACK = [
@@ -2404,7 +2454,7 @@
         ];
         var ADMIN_BOOK_ERR = {
           slot_taken: "这个时间段已被约满，请换个时间。",
-          invalid_slot: "这个开始时间不在营业时间或不在 30 分钟档位上。",
+          invalid_slot: "这个开始时间不在 30 分钟档位上。",
           invalid_service: "服务不存在或已停用。",
           invalid_date: "日期格式不对。",
           date_in_past: "不能约过去的日期。",
