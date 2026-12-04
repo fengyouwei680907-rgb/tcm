@@ -1,0 +1,1024 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>Book an Appointment · Harmony TCM Wellness</title>
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+
+      :root {
+        --bg: #f6f4ef;
+        --surface: #ffffff;
+        --surface-2: #efeae0;
+        --ink: #22302b;
+        --ink-soft: #5a6a63;
+        --line: #ddd6c8;
+        --accent: #1f6f5c;
+        --accent-ink: #ffffff;
+        --accent-soft: #e2efe9;
+        --warn-bg: #fdf3e0;
+        --warn-ink: #7a5a12;
+        --danger: #b3402e;
+        --danger-bg: #fdecea;
+        --radius: 14px;
+        --shadow: 0 2px 14px rgba(34, 48, 43, .08);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #141a17;
+          --surface: #1e2622;
+          --surface-2: #262f2a;
+          --ink: #e8ece9;
+          --ink-soft: #a7b3ac;
+          --line: #39443e;
+          --accent: #4cb696;
+          --accent-ink: #0e1a15;
+          --accent-soft: #23352d;
+          --warn-bg: #3a2f16;
+          --warn-ink: #e8c97a;
+          --danger: #e07a63;
+          --danger-bg: #3a201b;
+          --shadow: 0 2px 14px rgba(0,0,0,.35);
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap { max-width: 880px; margin: 0 auto; padding: 20px 16px 64px; }
+
+      /* ---------- header ---------- */
+      .brand { text-align: center; padding: 18px 0 6px; }
+      .brand h1 { margin: 4px 0 2px; font-size: 30px; font-weight: 700; letter-spacing: .02em; }
+      .brand h1 .paren { font-size: 16px; font-weight: 600; color: var(--ink-soft); letter-spacing: .02em; }
+      .brand .en { font-size: 13px; color: var(--ink-soft); letter-spacing: .08em; }
+      .brand .sub { margin-top: 10px; font-size: 14px; color: var(--ink-soft); }
+      .brand .sub b { color: var(--accent); font-weight: 600; }
+
+      .err-banner {
+        margin: 18px auto 0; max-width: 640px;
+        background: var(--danger-bg); color: var(--danger);
+        border: 1px solid var(--line); border-radius: var(--radius);
+        padding: 10px 14px; font-size: 14px; text-align: center;
+        display: none;
+      }
+      .err-banner.show { display: block; }
+
+      /* ---------- cards & steps ---------- */
+      .card {
+        background: var(--surface); border: 1px solid var(--line);
+        border-radius: var(--radius); box-shadow: var(--shadow);
+        padding: 20px; margin-bottom: 16px;
+      }
+      .step-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+      .step-num {
+        flex: none; width: 26px; height: 26px; border-radius: 50%;
+        background: var(--accent); color: var(--accent-ink);
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: 14px; font-weight: 700; transform: translateY(4px);
+      }
+      .step-head h2 { margin: 0; font-size: 18px; }
+      .step-head .hint { margin-left: auto; font-size: 13px; color: var(--ink-soft); }
+      .group-title { font-size: 15px; color: var(--ink-soft); margin: 2px 0 10px; }
+      .group-title + .choice-grid { margin-bottom: 16px; }
+
+      .choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      @media (max-width: 560px) { .choice-grid { grid-template-columns: 1fr; } }
+      .choice {
+        text-align: left; border: 1.5px solid var(--line); background: var(--surface);
+        border-radius: var(--radius); padding: 14px 16px; cursor: pointer; color: var(--ink);
+        font: inherit; width: 100%;
+      }
+      .choice .t { font-size: 16.5px; font-weight: 700; display: block; }
+      .choice .d { font-size: 13.5px; color: var(--ink-soft); display: block; margin-top: 2px; }
+      .choice[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+
+      /* dates */
+      .date-row { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 2px; }
+      .date-chip {
+        flex: none; width: 64px; padding: 8px 0 6px; text-align: center;
+        border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface);
+        color: var(--ink); cursor: pointer; font: inherit;
+      }
+      .date-chip .wd { font-size: 12px; color: var(--ink-soft); display: block; }
+      .date-chip .dm { font-size: 18px; font-weight: 700; display: block; line-height: 1.25; }
+      .date-chip .mo { font-size: 11.5px; color: var(--ink-soft); display: block; }
+      .date-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+      .date-chip:disabled { opacity: .38; cursor: not-allowed; }
+
+      /* slots */
+      .slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 14px; }
+      .slot {
+        padding: 9px 4px; border: 1.5px solid var(--line); border-radius: 10px;
+        background: var(--surface); color: var(--ink); cursor: pointer; font: inherit;
+        font-size: 15px; font-weight: 600; text-align: center;
+      }
+      .slot[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+      .slot:disabled { background: var(--surface-2); color: var(--ink-soft); text-decoration: line-through; cursor: not-allowed; font-weight: 400; }
+      .slot-note { font-size: 13px; color: var(--ink-soft); margin-top: 10px; }
+      .loading-note { font-size: 13.5px; color: var(--ink-soft); margin: 6px 0 0; }
+
+      /* form */
+      .field { margin-bottom: 14px; }
+      .field label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 5px; }
+      .field label .opt { font-weight: 400; color: var(--ink-soft); font-size: 12.5px; }
+      .field input, .field textarea, .field select {
+        width: 100%; padding: 10px 12px; border: 1.5px solid var(--line);
+        border-radius: 10px; background: var(--surface); color: var(--ink);
+        font: inherit; font-size: 15.5px;
+      }
+      .field textarea { min-height: 76px; resize: vertical; }
+      .field input:focus, .field textarea:focus, .field select:focus, .choice:focus-visible, .slot:focus-visible, .date-chip:focus-visible {
+        outline: 2px solid var(--accent); outline-offset: 2px;
+      }
+      .sub-head { font-size: 14px; font-weight: 700; margin: 18px 0 10px; }
+      .check-list { display: grid; gap: 8px; }
+      .check-item {
+        display: flex; align-items: center; gap: 8px; padding: 9px 12px;
+        border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 15px;
+      }
+      label.check-item { cursor: pointer; }
+      .check-item input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+      .check-item .check-label { display: flex; align-items: center; gap: 8px; cursor: pointer; flex: none; }
+      .check-item input[type="text"] {
+        flex: 1; min-width: 0; border: none; padding: 0;
+        font: inherit; background: transparent; color: var(--ink);
+      }
+      .check-item input[type="text"]:focus { outline: none; }
+      .check-item:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      @media (max-width: 560px) { .two-col { grid-template-columns: 1fr; } }
+      .err { color: var(--danger); font-size: 13.5px; margin-top: 4px; display: none; }
+      .err.show { display: block; }
+      .promo-row { display: flex; gap: 8px; }
+      .promo-row input { flex: 1; min-width: 0; }
+      .promo-row .ghost-btn { flex: none; }
+      .promo-msg { font-size: 13.5px; margin: 6px 0 0; min-height: 18px; }
+      .promo-msg.ok { color: var(--accent); }
+      .promo-msg.bad { color: var(--danger); }
+
+      /* v11：预约前知情同意（正文浓缩自 04 号知情同意书） */
+      .consent-box {
+        max-height: 180px; overflow-y: auto;
+        border: 1.5px solid var(--line); border-radius: 10px;
+        background: var(--surface-2); padding: 12px 14px;
+        font-size: 14px; line-height: 1.55;
+      }
+      .consent-box p { margin: 0 0 8px; }
+      .consent-box p:last-child { margin-bottom: 0; }
+
+      .submit-btn {
+        width: 100%; padding: 14px; border: none; border-radius: var(--radius);
+        background: var(--accent); color: var(--accent-ink);
+        font-size: 17px; font-weight: 700; cursor: pointer; min-height: 52px;
+      }
+      .submit-btn:disabled { opacity: .45; cursor: not-allowed; }
+      .summary-line { font-size: 14.5px; text-align: center; color: var(--ink-soft); margin: 0 0 12px; }
+      .summary-line b { color: var(--ink); }
+
+      /* confirmation */
+      .confirm { display: none; }
+      .confirm.show { display: block; }
+      .confirm .ok-badge {
+        display: inline-flex; align-items: center; gap: 8px;
+        background: var(--accent-soft); color: var(--accent);
+        border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 15px;
+      }
+      .confirm h2 { margin: 14px 0 6px; font-size: 22px; }
+      .detail-table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 15px; }
+      .detail-table th { text-align: left; color: var(--ink-soft); font-weight: 500; padding: 7px 10px 7px 0; width: 96px; vertical-align: top; }
+      .detail-table td { padding: 7px 0; font-weight: 600; word-break: break-word; }
+      .mail-preview {
+        background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px;
+        padding: 14px 16px; font-size: 14px; margin-top: 10px; white-space: pre-wrap; word-break: break-word;
+      }
+      .mail-preview .mh { font-weight: 700; margin-bottom: 6px; }
+      .flow-list { margin: 8px 0 0; padding-left: 20px; font-size: 14.5px; }
+      .flow-list li { margin-bottom: 6px; }
+      .ghost-btn {
+        padding: 10px 18px; border-radius: 999px; border: 1.5px solid var(--accent);
+        background: transparent; color: var(--accent); font-weight: 700; cursor: pointer; font-size: 15px;
+      }
+
+      footer { text-align: center; color: var(--ink-soft); font-size: 13px; margin-top: 30px; }
+      .hidden { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+
+      <header class="brand">
+        <h1>Harmony TCM Wellness <span class="paren">(Youwei Feng Acupuncture &amp; TCM Clinic)</span></h1>
+        <p class="sub">Book online — acupuncture &amp; TCM care</p>
+        <div class="err-banner" id="err-banner" role="alert"></div>
+      </header>
+
+      <div id="booking-flow">
+        <!-- Step 1: practitioner (hidden by JS when only one practitioner is enabled) -->
+        <div class="card" id="step-doctor">
+          <div class="step-head"><span class="step-num"></span><h2>Practitioner</h2></div>
+          <div class="choice-grid" id="doctor-grid"></div>
+          <p class="loading-note" id="doctor-note">Loading practitioners…</p>
+        </div>
+
+        <div class="card" id="step-clinic">
+          <div class="step-head"><span class="step-num"></span><h2>Location</h2></div>
+          <div class="choice-grid" id="loc-grid"></div>
+          <p class="loading-note" id="loc-note">Loading locations…</p>
+        </div>
+
+        <div class="card" id="step-service">
+          <div class="step-head"><span class="step-num"></span><h2>Choose a service</h2></div>
+          <h3 class="group-title">Initial visit</h3>
+          <div class="choice-grid" id="service-initial"></div>
+          <h3 class="group-title">Follow-up</h3>
+          <div class="choice-grid" id="service-follow"></div>
+        </div>
+
+        <div class="card" id="step-datetime">
+          <div class="step-head"><span class="step-num"></span><h2>Date &amp; time</h2><span class="hint">Greyed-out times are taken</span></div>
+          <div class="date-row" id="date-row" aria-label="Choose a date"></div>
+          <div class="slot-grid" id="slot-grid" aria-label="Choose a time"></div>
+          <p class="slot-note" id="slot-note"></p>
+        </div>
+
+        <div class="card" id="step-form">
+          <div class="step-head"><span class="step-num"></span><h2>Your details</h2></div>
+          <form id="book-form" novalidate>
+            <div class="two-col">
+              <div class="field">
+                <label for="f-name">Full name *</label>
+                <input id="f-name" type="text" autocomplete="name" placeholder="e.g. Jane Smith" />
+                <div class="err" id="e-name">Please enter your name</div>
+              </div>
+              <div class="field">
+                <label for="f-phone">Phone *</label>
+                <input id="f-phone" type="tel" autocomplete="tel" placeholder="519-555-0123" />
+                <div class="err" id="e-phone">Please enter your phone number — text reminders go here</div>
+              </div>
+            </div>
+            <div class="field">
+              <label for="f-email">Email *</label>
+              <input id="f-email" type="email" autocomplete="email" placeholder="you@example.com" />
+              <div class="err" id="e-email">Please enter a valid email — confirmations and reminders go here</div>
+            </div>
+            <div class="field">
+              <label>What brings you in? <span class="opt">Select all that apply</span></label>
+              <div class="check-list" id="complaint-list"></div>
+              <div class="check-item" style="margin-top:8px;">
+                <label class="check-label" for="f-complaint-other"><input type="checkbox" id="f-complaint-other" /> <span>Other</span></label>
+                <input type="text" id="f-complaint-other-text" placeholder="Please describe" disabled />
+              </div>
+            </div>
+            <p class="sub-head">A few more details (optional)</p>
+            <div class="field">
+              <label for="f-cause">Cause</label>
+              <input id="f-cause" type="text" placeholder="e.g. lifting something heavy" />
+            </div>
+            <div class="field">
+              <label for="f-onset">When did it start? How long has it lasted?</label>
+              <input id="f-onset" type="text" placeholder="e.g. 3 weeks ago" />
+            </div>
+            <div class="field">
+              <label for="f-triggers">What makes it worse? (triggers)</label>
+              <input id="f-triggers" type="text" placeholder="e.g. sitting too long" />
+            </div>
+            <div class="two-col">
+              <div class="field">
+                <label for="f-severity">Severity</label>
+                <select id="f-severity">
+                  <option value="">Select severity</option>
+                  <option>Mild</option>
+                  <option>Moderate</option>
+                  <option>Severe</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-nature">What does it feel like?</label>
+                <input id="f-nature" type="text" placeholder="e.g. sharp, dull, aching" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="f-relieving">What makes it better?</label>
+              <input id="f-relieving" type="text" placeholder="e.g. heat, rest" />
+            </div>
+            <div class="field">
+              <label for="f-medications">Current medications</label>
+              <input id="f-medications" type="text" placeholder="e.g. none, or list them" />
+            </div>
+            <div class="field">
+              <label for="f-surgery">Past surgeries or accidents</label>
+              <input id="f-surgery" type="text" placeholder="e.g. none, or describe" />
+            </div>
+            <div class="field">
+              <label for="f-treatment">Previous treatments for this problem</label>
+              <input id="f-treatment" type="text" placeholder="e.g. physiotherapy in 2024" />
+            </div>
+            <div class="field">
+              <label for="f-promo">Promo code <span class="opt">(optional)</span></label>
+              <div class="promo-row">
+                <input id="f-promo" type="text" placeholder="e.g. HARMONY-AB20261201" autocomplete="off" />
+                <button type="button" class="ghost-btn" id="promo-apply">Apply</button>
+              </div>
+              <p class="promo-msg" id="promo-msg" aria-live="polite"></p>
+            </div>
+            <!-- v11：预约前知情同意（正文浓缩自 04 号知情同意书；正式签字同意书仍在 forms.html，约后照常填） -->
+            <div class="field" id="consent-field">
+              <label>Informed Consent *</label>
+              <div class="consent-box" id="consent-box" tabindex="0">
+                <p><b>Informed Consent — Acupuncture Treatment</b></p>
+                <p>Please read before booking. You will also be asked to complete and sign the full consent form in your patient forms before your visit.</p>
+                <p><b>What the treatment involves.</b> Acupuncture uses sterile, single-use needles placed at specific points on the body. Depending on your condition, treatment may also include electro-acupuncture (a mild electric current through the needles), ear acupuncture, cupping, moxibustion (warming therapy), and TuiNa (therapeutic massage). Treatment may require touching parts of your body or removing some clothing; you may ask for a drape or a support person at any time. Your practitioner is Youwei Feng, a Registered Acupuncturist (R.Ac.) registered with the College of Traditional Chinese Medicine Practitioners and Acupuncturists of Ontario (CTCMPAO). Your practitioner is not a medical doctor and does not diagnose or treat Western medical diseases.</p>
+                <p><b>Possible benefits.</b> Acupuncture may help relieve pain, tension, stress, and anxiety, and may help improve sleep, mood, mobility, and quality of life. Benefits vary from person to person, and more than one session is often needed.</p>
+                <p><b>Common risks (usually mild).</b> Soreness or pain where the needle is placed; bruising; minor bleeding; feeling light-headed or fainting, especially at the first visit; skin irritation, redness, or mild burns from moxibustion or cupping. Cupping may leave round marks on the skin that usually fade within a few days.</p>
+                <p><b>Rare but serious risks.</b> Infection; nerve injury; and very rarely, puncture of an organ (for example, the lung). Sterile, single-use needles and safe technique are used to keep these risks very low. Please tell your practitioner right away if you feel unwell during or after treatment. Please also tell your practitioner if you have HIV, tuberculosis (TB), hepatitis, or any other infectious disease.</p>
+                <p><b>No guarantee.</b> No result can be guaranteed. Some people feel better right away; others improve gradually. Symptoms may feel worse before they feel better.</p>
+                <p><b>Fees and cancellation.</b> You pay at the clinic. OHIP does not cover acupuncture; your extended health benefits may cover it, and direct billing is available. If you need to change or cancel, please give at least 24 hours' notice. Cancellations or missed appointments within 24 hours may be charged 50% of the appointment fee.</p>
+                <p><b>Privacy.</b> Your information is kept confidential and protected under Ontario's Personal Health Information Protection Act (PHIPA). It may be shared within your care team when needed for your care, and will not be disclosed to anyone else without your consent, except as required by law.</p>
+                <p><b>Voluntary.</b> You agree of your own free will. You may withdraw your consent at any time, including during treatment, and your care will not be affected.</p>
+              </div>
+              <label class="check-item" for="f-consent" style="margin-top:8px;">
+                <input type="checkbox" id="f-consent" />
+                <span>I have read the informed consent and I agree to acupuncture treatment</span>
+              </label>
+              <div class="err" id="e-consent">Please read the informed consent and check the box to continue</div>
+            </div>
+            <p class="summary-line" id="summary-line">Please choose a date and time above</p>
+            <button type="submit" class="submit-btn" id="submit-btn" disabled>Confirm booking</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- confirmation -->
+      <div class="card confirm" id="confirm-card" aria-live="polite">
+        <span class="ok-badge">✓ Booking confirmed</span>
+        <h2 id="confirm-title"></h2>
+        <table class="detail-table"><tbody id="confirm-rows"></tbody></table>
+        <p style="font-size:14.5px;">Need to reschedule or cancel? <a id="manage-link" href="#" target="_blank" rel="noopener">Manage my booking</a><br />
+        <span style="color:var(--ink-soft);font-size:13px;">Or call the clinic.</span></p>
+        <p id="forms-line" class="hidden" style="font-size:14.5px;">Before your visit, please complete your <a id="forms-link" href="#" target="_blank" rel="noopener">patient forms (intake &amp; consent)</a> — each form only needs to be done once.</p>
+
+        <h3 style="margin:18px 0 4px;font-size:16px;">What happens next:</h3>
+        <ol class="flow-list">
+          <li><b>Right away</b>, we email you a confirmation and notify the clinic;</li>
+          <li><b>Right away</b>, your appointment is added to the clinic calendar;</li>
+          <li><b>24 hours before</b>, you get a reminder email; <b>2 hours before</b>, a text reminder;</li>
+          <li>Use the link in the confirmation email to reschedule or cancel — no need to call.</li>
+          <li><b>Before your visit</b>, complete your intake and consent forms using the link above — each form only needs to be done once.</li>
+        </ol>
+
+        <h3 style="margin:18px 0 4px;font-size:16px;">Confirmation email you will receive</h3>
+        <div class="mail-preview" id="mail-patient"></div>
+
+        <p style="margin-top:18px;">
+          <button type="button" class="ghost-btn" id="again-btn">Book another appointment</button>
+        </p>
+      </div>
+
+      <footer>
+        Harmony TCM Wellness · London: 279 Wharncliffe Rd N #220 · Goderich: 62A West St<br />
+        Payment and insurance direct billing are handled in the clinic, not through online booking.
+      </footer>
+    </div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        /* 部署时把下面换成 Web app 的真实 URL */
+        var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
+
+        /* 诊所展示信息（公开地址；可约诊所名单以后端 config 为准） */
+        var CLINIC_INFO = {
+          London:   { label: "London",     addr: "279 Wharncliffe Rd N, Unit 220, London" },
+          Goderich: { label: "Goderich",   addr: "62A West St, Goderich" }
+        };
+        var WD_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+        var MO_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+        var state = {
+          config: null,
+          doctors: [],          // 启用医生 [{name, enabled, order, clinics:["London", ...]}]
+          settings: {},
+          clinics: [],          // 该医生有出诊日的诊所
+          doctor: null, clinic: null, service: null,  // service 为服务 id
+          days: [],             // dates 接口返回 [{date, weekday, closed}]
+          dateISO: null, dateLabel: "",
+          slot: null,
+          promo: null           // 已验证通过的优惠码 {code, originalPrice, finalPrice}，否则 null
+        };
+
+        var $ = function (id) { return document.getElementById(id); };
+
+        /* ---------- helpers ---------- */
+        function todayToronto() {
+          return new Intl.DateTimeFormat("en-CA", {
+            timeZone: "America/Toronto", year: "numeric", month: "2-digit", day: "2-digit"
+          }).format(new Date());
+        }
+        function addMinutes(hhmm, mins) {
+          var p = hhmm.split(":");
+          var t = (+p[0]) * 60 + (+p[1]) + mins;
+          return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
+        }
+        function wdShort(iso) {
+          var p = iso.split("-");
+          return WD_EN[new Date(+p[0], +p[1] - 1, +p[2]).getDay()];
+        }
+        function moShort(iso) { return MO_EN[+iso.split("-")[1] - 1]; }
+        function fmtDateEn(iso) {
+          var p = iso.split("-");
+          return wdShort(iso) + ", " + MO_EN[+p[1] - 1] + " " + (+p[2]) + ", " + (+p[0]);
+        }
+        function showError(msg) {
+          var b = $("err-banner");
+          b.textContent = msg;
+          b.classList.add("show");
+        }
+        function hideError() { $("err-banner").classList.remove("show"); }
+
+        function apiGet(action, params) {
+          var q = Object.keys(params || {}).map(function (k) {
+            return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]);
+          }).join("&");
+          return fetch(BACKEND_URL + "?action=" + action + (q ? "&" + q : ""))
+            .then(function (r) { return r.json(); });
+        }
+        function apiPost(body) {
+          /* text/plain 避免 Apps Script Web app 的 CORS 预检 */
+          return fetch(BACKEND_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(body)
+          }).then(function (r) { return r.json(); });
+        }
+
+        /* 步骤号：按可见的卡片顺序重排（医生一步隐藏时后面的号自动前移） */
+        function renumberSteps() {
+          var n = 0;
+          document.querySelectorAll("#booking-flow .card").forEach(function (card) {
+            if (card.classList.contains("hidden")) return;
+            n++;
+            var num = card.querySelector(".step-num");
+            if (num) num.textContent = n;
+          });
+        }
+
+        /* ---------- init: config ---------- */
+        function init() {
+          if (!BACKEND_URL || BACKEND_URL.indexOf("___") >= 0) {
+            showError("The booking system is being set up. Please try again later or call the clinic.");
+            return;
+          }
+          apiGet("config").then(function (res) {
+            if (!res || res.ok !== true) {
+              showError("Failed to load: " + (res && res.error ? res.error : "the system did not respond. Please try again later."));
+              return;
+            }
+            state.config = res;
+            state.doctors = (res.doctors || []).filter(function (d) { return d.enabled !== false; });
+            state.settings = res.settings || {};
+            renderServices();
+            renderComplaintOptions();
+            renderDoctors();
+          }).catch(function () {
+            showError("Network error. Please check your connection and refresh to try again.");
+          });
+        }
+
+        /* ---------- step 1: doctor ---------- */
+        function renderDoctors() {
+          var grid = $("doctor-grid");
+          var note = $("doctor-note");
+          grid.innerHTML = "";
+          if (state.doctors.length === 0) {
+            note.textContent = "No practitioners are available to book right now. Please call the clinic.";
+            return;
+          }
+          if (state.doctors.length === 1) {
+            /* 只有一位启用医生：这一步整个隐藏，自动选他 */
+            state.doctor = state.doctors[0].name;
+            $("step-doctor").classList.add("hidden");
+            renumberSteps();
+            loadClinicsForDoctor();
+            return;
+          }
+          note.textContent = "";
+          state.doctors.forEach(function (d) {
+            var b = document.createElement("button");
+            b.type = "button";
+            b.className = "choice";
+            b.setAttribute("aria-pressed", "false");
+            b.dataset.doctor = d.name;
+            b.innerHTML = '<span class="t"></span><span class="d">Acupuncturist</span>';
+            b.querySelector(".t").textContent = d.name;
+            b.addEventListener("click", function () {
+              grid.querySelectorAll(".choice").forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
+              b.setAttribute("aria-pressed", "true");
+              if (state.doctor !== d.name) {
+                state.doctor = d.name;
+                state.clinic = null; state.dateISO = null; state.slot = null;
+                loadClinicsForDoctor();
+              }
+            });
+            grid.appendChild(b);
+          });
+          /* 默认选中排序第一位 */
+          var first = grid.querySelector(".choice");
+          if (first) first.click();
+        }
+
+        /* ---------- step: clinic（只显示该医生有出诊日的诊所） ---------- */
+        function loadClinicsForDoctor() {
+          /*
+           * v2：config 直接返回每位医生的 clinics（营业时间里他至少有一天
+           * 不休息的诊所），直接用它过滤，不再逐店调 dates 探测。
+           * 老后端若没给 clinics 字段，退化为全部诊所（fail-open）。
+           */
+          var doctorObj = null;
+          state.doctors.forEach(function (d) { if (d.name === state.doctor) doctorObj = d; });
+          var open = (doctorObj && Array.isArray(doctorObj.clinics) && doctorObj.clinics.length)
+            ? doctorObj.clinics.slice()
+            : (state.config.clinics || []).slice();
+          var note = $("loc-note");
+          var grid = $("loc-grid");
+          grid.innerHTML = "";
+          state.clinics = open;
+          if (open.length === 0) {
+            note.textContent = "No locations are available to book right now. Please call the clinic.";
+            return;
+          }
+          note.textContent = "";
+          open.forEach(function (clinic) {
+            var info = CLINIC_INFO[clinic] || { label: clinic, addr: "" };
+            var b = document.createElement("button");
+            b.type = "button";
+            b.className = "choice";
+            b.setAttribute("aria-pressed", "false");
+            b.dataset.clinic = clinic;
+            b.innerHTML = '<span class="t"></span><span class="d"></span>';
+            b.querySelector(".t").textContent = info.label;
+            b.querySelector(".d").textContent = info.addr;
+            b.addEventListener("click", function () {
+              grid.querySelectorAll(".choice").forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
+              b.setAttribute("aria-pressed", "true");
+              if (state.clinic !== clinic) {
+                state.clinic = clinic;
+                state.dateISO = null; state.slot = null;
+                loadDates();
+              }
+            });
+            grid.appendChild(b);
+          });
+          /* 默认选中第一家店 */
+          var first = grid.querySelector(".choice");
+          if (first) first.click();
+        }
+
+        /* ---------- step: service（从 config.services 来，分初诊/复诊两组） ---------- */
+        function serviceList() { return (state.config && state.config.services) || []; }
+        function serviceObj() {
+          var list = serviceList();
+          for (var i = 0; i < list.length; i++) {
+            if (list[i].id === state.service) return list[i];
+          }
+          return null;
+        }
+        function serviceMinutes() { var s = serviceObj(); return s ? s.minutes : 0; }
+        function serviceName() { var s = serviceObj(); return s ? s.name : ""; }
+        function serviceDisplay() { var s = serviceObj(); return s ? s.displayMinutes : ""; }
+        function servicePrice() { var s = serviceObj(); return s ? s.price : 0; }
+
+        function renderServices() {
+          var groups = [
+            { key: "initial", grid: $("service-initial") },
+            { key: "follow", grid: $("service-follow") }
+          ];
+          var services = serviceList();
+          if (services.length === 0) {
+            showError("Services are not configured yet. Please call the clinic to book.");
+            return;
+          }
+          groups.forEach(function (g) {
+            var grid = g.grid;
+            grid.innerHTML = "";
+            services.filter(function (s) { return s.category === g.key; }).forEach(function (s) {
+              var b = document.createElement("button");
+              b.type = "button";
+              b.className = "choice";
+              b.setAttribute("aria-pressed", String(s.id === state.service));
+              b.dataset.service = s.id;
+              b.innerHTML = '<span class="t"></span><span class="d"></span>';
+              b.querySelector(".t").textContent = s.name;
+              b.querySelector(".d").textContent = s.displayMinutes + " · $" + s.price;
+              b.addEventListener("click", function () {
+                document.querySelectorAll("#step-service .choice").forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
+                b.setAttribute("aria-pressed", "true");
+                if (state.service !== s.id) {
+                  state.service = s.id;
+                  state.slot = null;
+                  clearPromo();
+                  if (state.dateISO) loadSlots();
+                  updateSummary();
+                }
+              });
+              grid.appendChild(b);
+            });
+          });
+          /* 默认选中第一个服务（初诊组第一项） */
+          if (!state.service && services.length > 0) {
+            state.service = services[0].id;
+            var first = document.querySelector("#step-service .choice");
+            if (first) first.setAttribute("aria-pressed", "true");
+          }
+        }
+
+        /* ---------- complaint: multi-select + Other + intake fields ---------- */
+        function renderComplaintOptions() {
+          var list = $("complaint-list");
+          list.innerHTML = "";
+          var opts = (state.config && state.config.complaintOptions) || [];
+          opts.forEach(function (opt) {
+            var label = document.createElement("label");
+            label.className = "check-item";
+            var cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.value = opt;
+            label.appendChild(cb);
+            var span = document.createElement("span");
+            span.textContent = opt;
+            label.appendChild(span);
+            list.appendChild(label);
+          });
+        }
+        $("f-complaint-other").addEventListener("change", function () {
+          var t = $("f-complaint-other-text");
+          t.disabled = !this.checked;
+          if (!this.checked) t.value = "";
+        });
+
+        /*
+         * 把主诉多选 + Other + 问诊字段拼成一个字符串，存进 Sheet 的主诉列。
+         * 格式：选项用 "; " 连接；Other 写成 "Other: <text>"；
+         * 每个填了的问诊字段写成 "Label: <value>"，空字段跳过。
+         * 例：Back pain; Onset: 3 weeks ago; Cause: lifting; Severity: Moderate
+         */
+        function buildComplaintString() {
+          var parts = [];
+          document.querySelectorAll("#complaint-list input[type=checkbox]:checked").forEach(function (cb) {
+            parts.push(cb.value);
+          });
+          var otherText = $("f-complaint-other-text").value.trim();
+          if ($("f-complaint-other").checked && otherText) parts.push("Other: " + otherText);
+          var labeled = [
+            ["Onset", $("f-onset").value.trim()],
+            ["Cause", $("f-cause").value.trim()],
+            ["Triggers", $("f-triggers").value.trim()],
+            ["Severity", $("f-severity").value],
+            ["Nature", $("f-nature").value.trim()],
+            ["Relieving", $("f-relieving").value.trim()],
+            ["Medications", $("f-medications").value.trim()],
+            ["Surgery/accident history", $("f-surgery").value.trim()],
+            ["Treatment history", $("f-treatment").value.trim()]
+          ];
+          labeled.forEach(function (pair) {
+            if (pair[1]) parts.push(pair[0] + ": " + pair[1]);
+          });
+          return parts.join("; ");
+        }
+
+        /* ---------- promo code（可选；只按格式 + 日期窗口校验，后端不查码表） ---------- */
+        /* 服务或日期变了，已验证的码失效（输入框里的码留着，病人可点 Apply 重新验证）。 */
+        function clearPromo() {
+          state.promo = null;
+          var m = $("promo-msg");
+          if (m) { m.textContent = ""; m.className = "promo-msg"; }
+        }
+        function promoErrorText(err) {
+          if (err === "expired") return "This code has expired. Codes are valid for one week.";
+          if (err === "not_yet_valid") return "This code isn't valid yet.";
+          if (err === "invalid_service") return "Please choose a service first.";
+          return "That code doesn't look right. Promo codes look like HARMONY-AB20261201.";
+        }
+        $("promo-apply").addEventListener("click", function () {
+          var msg = $("promo-msg");
+          var code = $("f-promo").value.trim();
+          if (!state.service || !state.dateISO) {
+            state.promo = null;
+            msg.textContent = "Please choose a service first.";
+            msg.className = "promo-msg bad";
+            return;
+          }
+          msg.textContent = "Checking code…";
+          msg.className = "promo-msg";
+          apiGet("validatePromo", { code: code, service: state.service, date: state.dateISO }).then(function (res) {
+            if (!res || res.ok !== true) {
+              state.promo = null;
+              msg.textContent = promoErrorText(res && res.error);
+              msg.className = "promo-msg bad";
+              return;
+            }
+            if (!res.valid) {
+              state.promo = null;
+              msg.textContent = promoErrorText(res.error);
+              msg.className = "promo-msg bad";
+              updateSummary();
+              return;
+            }
+            state.promo = { code: code.toUpperCase(), originalPrice: res.originalPrice, finalPrice: res.finalPrice };
+            msg.textContent = "Promo applied: 10% off — $" + res.originalPrice + " → $" + res.finalPrice;
+            msg.className = "promo-msg ok";
+            updateSummary();
+          }).catch(function () {
+            state.promo = null;
+            msg.textContent = "Couldn't check the code. Please try again, or continue without a code.";
+            msg.className = "promo-msg bad";
+          });
+        });
+
+        /* ---------- step: dates ---------- */
+        var dateRow = $("date-row");
+        function loadDates() {
+          dateRow.innerHTML = "";
+          $("slot-grid").innerHTML = "";
+          $("slot-note").textContent = "";
+          state.days = [];
+          apiGet("dates", { doctor: state.doctor, clinic: state.clinic }).then(function (res) {
+            if (!res || res.ok !== true) {
+              showError("Failed to load dates: " + (res && res.error ? res.error : "please try again later."));
+              return;
+            }
+            state.days = res.days || [];
+            var today = todayToronto();
+            state.days.forEach(function (day) {
+              var parts = day.date.split("-");
+              var btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "date-chip";
+              btn.setAttribute("aria-pressed", "false");
+              btn.dataset.iso = day.date;
+              btn.innerHTML = '<span class="wd">' + (day.date === today ? "Today" : wdShort(day.date)) + '</span>' +
+                              '<span class="dm">' + (+parts[2]) + '</span>' +
+                              '<span class="mo">' + moShort(day.date) + '</span>';
+              if (day.closed) { btn.disabled = true; btn.title = "Closed on this day"; }
+              btn.addEventListener("click", function () { selectDate(btn, day); });
+              dateRow.appendChild(btn);
+            });
+            /* 时间档默认隐藏：病人点了日期才加载显示，避免一打开就满屏时间 */
+            var first = dateRow.querySelector(".date-chip:not(:disabled)");
+            if (first) {
+              $("slot-note").textContent = "Choose a date above to see available times.";
+            } else {
+              $("slot-note").textContent = "This practitioner is not seeing patients at this location in the coming days. Please try another location or check back later.";
+            }
+          }).catch(function () {
+            showError("Network error. Dates could not be loaded. Please refresh and try again.");
+          });
+        }
+        function selectDate(btn, day) {
+          dateRow.querySelectorAll(".date-chip").forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
+          btn.setAttribute("aria-pressed", "true");
+          state.dateISO = day.date;
+          state.dateLabel = fmtDateEn(day.date);
+          state.slot = null;
+          clearPromo();
+          loadSlots();
+          updateSummary();
+        }
+
+        /* ---------- step: slots ---------- */
+        var slotGrid = $("slot-grid");
+        var slotNote = $("slot-note");
+        /* 只渲染最新一次 slots 请求的回包：旧请求回来得晚时直接丢弃，
+           否则旧时段会在新结果到来前短暂可点。 */
+        var slotRequestSeq = 0;
+        function loadSlots() {
+          var seq = ++slotRequestSeq;
+          slotGrid.innerHTML = "";
+          slotNote.textContent = "Checking available times…";
+          apiGet("slots", {
+            doctor: state.doctor, clinic: state.clinic, service: state.service, date: state.dateISO
+          }).then(function (res) {
+            if (seq !== slotRequestSeq) return;
+            slotGrid.innerHTML = "";
+            if (!res || res.ok !== true) {
+              slotNote.textContent = "";
+              showError("Failed to load times: " + (res && res.error ? res.error : "please try again later."));
+              return;
+            }
+            hideError();
+            if (res.closed) {
+              slotNote.textContent = "Closed on this day.";
+              return;
+            }
+            var slots = res.slots || [];
+            if (slots.length === 0) {
+              slotNote.textContent = "This day is fully booked. Please choose another day.";
+              return;
+            }
+            /* v2 slots：[{time, available}]，available=false 的灰掉、不可点 */
+            var anyAvailable = false;
+            slots.forEach(function (s) {
+              var t = (typeof s === "string") ? s : s.time;
+              var available = (typeof s === "string") ? true : s.available !== false;
+              if (available) anyAvailable = true;
+              var b = document.createElement("button");
+              b.type = "button";
+              b.className = "slot";
+              b.textContent = t;
+              b.setAttribute("aria-pressed", "false");
+              if (!available) { b.disabled = true; b.title = "Taken"; }
+              b.addEventListener("click", function () {
+                slotGrid.querySelectorAll(".slot").forEach(function (s2) { s2.setAttribute("aria-pressed", "false"); });
+                b.setAttribute("aria-pressed", "true");
+                state.slot = t;
+                updateSummary();
+              });
+              slotGrid.appendChild(b);
+            });
+            var info = CLINIC_INFO[state.clinic] || { label: state.clinic };
+            slotNote.textContent = info.label + " · " + state.dateLabel + " — " + serviceName() + " (" + serviceDisplay() + ")." +
+              (anyAvailable ? " Greyed-out times are taken." : " This day is fully booked. Please choose another day.");
+          }).catch(function () {
+            if (seq !== slotRequestSeq) return;
+            slotGrid.innerHTML = "";
+            slotNote.textContent = "";
+            showError("Network error. Times could not be loaded. Please refresh and try again.");
+          });
+        }
+
+        /* ---------- summary + submit state ---------- */
+        var summary = $("summary-line");
+        var submitBtn = $("submit-btn");
+        function updateSummary() {
+          if (state.dateISO && state.slot) {
+            var info = CLINIC_INFO[state.clinic] || { label: state.clinic };
+            var price = state.promo ? state.promo.finalPrice : servicePrice();
+            summary.innerHTML = "Selected: <b>" + state.doctor + "</b> · <b>" + info.label + "</b> · <b>" +
+              serviceName() + " (" + serviceDisplay() + ") · $" + price +
+              (state.promo ? " (10% off)" : "") + "</b> · <b>" + state.dateLabel + " " + state.slot + "</b>";
+            /* v11：须勾选知情同意，确认按钮才可点。 */
+            submitBtn.disabled = !$("f-consent").checked;
+          } else {
+            summary.textContent = "Please choose a date and time above";
+            submitBtn.disabled = true;
+          }
+        }
+        $("f-consent").addEventListener("change", updateSummary);
+
+        /* ---------- submit: POST book ---------- */
+        var form = $("book-form");
+        form.addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          hideError();
+          var name = $("f-name").value.trim();
+          var phone = $("f-phone").value.trim();
+          var email = $("f-email").value.trim();
+          var complaint = buildComplaintString();
+          var ok = true;
+          function check(errId, valid) {
+            $(errId).classList.toggle("show", !valid);
+            if (!valid) ok = false;
+          }
+          check("e-name", name.length > 0);
+          check("e-phone", phone.replace(/\D/g, "").length >= 7);
+          check("e-email", /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
+          /* v11：预约前须勾选知情同意（按钮平时已置灰，这里是兜底校验）。 */
+          check("e-consent", $("f-consent").checked);
+          if (!ok || !state.slot) return;
+
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Confirming…";
+          var bookBody = {
+            action: "book",
+            doctor: state.doctor, clinic: state.clinic, service: state.service,
+            date: state.dateISO, start: state.slot,
+            name: name, phone: phone, email: email, complaint: complaint,
+            consentAgreed: true
+          };
+          /* 只有验证通过的优惠码才随单提交；没码、没验证、验证失败都不传。 */
+          if (state.promo) bookBody.promoCode = state.promo.code;
+          apiPost(bookBody).then(function (res) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Confirm booking";
+            if (!res || res.ok !== true) {
+              var err = res && res.error ? res.error : "booking failed. Please try again later.";
+              if (err === "slot_taken") {
+                showError("This time was just taken by someone else. Please choose another time.");
+                state.slot = null;
+                loadSlots();
+                updateSummary();
+              } else if (err === "consent_required") {
+                showError("Please read the informed consent and check the box to continue.");
+              } else if (err === "online_booking_blocked") {
+                showError("Online booking is not available for this account. Please contact the clinic to book.");
+              } else if (err === "prepayment_required") {
+                showError("A prepayment is required before booking online. Please contact the clinic.");
+              } else if (err === "invalid_format" || err === "expired" || err === "not_yet_valid") {
+                clearPromo();
+                showError(promoErrorText(err));
+              } else {
+                showError("Booking failed: " + err);
+              }
+              return;
+            }
+            showConfirmation(res, { name: name, phone: phone, email: email, complaint: complaint });
+          }).catch(function () {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Confirm booking";
+            showError("Network error. Your booking was not submitted. Please try again.");
+          });
+        });
+
+        /* ---------- confirmation ---------- */
+        function showConfirmation(res, patient) {
+          $("booking-flow").classList.add("hidden");
+          var cc = $("confirm-card");
+          cc.classList.add("show");
+          var info = CLINIC_INFO[state.clinic] || { label: state.clinic, addr: "" };
+          var end = addMinutes(state.slot, serviceMinutes());
+          $("confirm-title").textContent = patient.name + ", your booking is confirmed";
+          var payPrice = (res.finalPrice != null && res.finalPrice !== "") ? res.finalPrice : servicePrice();
+          var rows = [
+            ["Practitioner", state.doctor],
+            ["Location", info.label],
+            ["Address", info.addr],
+            ["Service", serviceName() + " (" + serviceDisplay() + ") · $" + payPrice],
+            ["Time", state.dateLabel + " " + state.slot + " – " + end],
+            ["Confirmation sent to", patient.email]
+          ];
+          if (res.promoCode) rows.push(["Promo code", res.promoCode]);
+          rows.push(["Amount to pay", "$" + payPrice + (res.promoCode ? " (10% off)" : "")]);
+          var tbody = $("confirm-rows");
+          tbody.innerHTML = "";
+          rows.forEach(function (r) {
+            var tr = document.createElement("tr");
+            var th = document.createElement("th"); th.textContent = r[0];
+            var td = document.createElement("td"); td.textContent = r[1];
+            tr.appendChild(th); tr.appendChild(td);
+            tbody.appendChild(tr);
+          });
+
+          var manageUrl = res.manageUrl || "";
+          var link = $("manage-link");
+          if (manageUrl) {
+            link.href = manageUrl;
+            link.textContent = "Manage my booking (reschedule / cancel)";
+          } else {
+            link.removeAttribute("href");
+            link.textContent = "The manage link will be sent to your email with the confirmation";
+          }
+
+          /* v7: patient forms entry (forms.html shares the same token as manage.html) */
+          var formsUrl = "";
+          if (manageUrl) formsUrl = manageUrl.replace("manage.html", "forms.html");
+          else if (res.token) formsUrl = "forms.html?token=" + encodeURIComponent(res.token);
+          if (formsUrl) {
+            $("forms-link").href = formsUrl;
+            $("forms-line").classList.remove("hidden");
+          }
+
+          $("mail-patient").textContent =
+            "Subject: Appointment confirmed — " + state.dateLabel + " " + state.slot + "\n\n" +
+            "Hi " + patient.name + ",\n\n" +
+            "Your appointment is confirmed:\n" +
+            "• " + serviceName() + " at Harmony TCM Wellness (" + state.clinic + ")\n" +
+            "• " + info.addr + "\n" +
+            "• " + state.dateLabel + " " + state.slot + "\n\n" +
+            (res.promoCode ?
+              "Amount to pay at the clinic: $" + payPrice + " (10% off with promo code " + res.promoCode + ")\n\n" :
+              "Amount to pay at the clinic: $" + payPrice + "\n\n") +
+            "Please arrive a few minutes early for your first visit.\n" +
+            "Need to change or cancel? Use this link: " + (manageUrl || "Use the link in this email.") + "\n\n" +
+            "— Youwei Feng Acupuncture & TCM Clinic";
+
+          cc.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+
+        $("again-btn").addEventListener("click", function () {
+          $("confirm-card").classList.remove("show");
+          $("booking-flow").classList.remove("hidden");
+          form.reset();
+          $("f-complaint-other-text").disabled = true;
+          state.slot = null;
+          clearPromo();
+          hideError();
+          if (state.dateISO) loadSlots();
+          updateSummary();
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+
+        renumberSteps();
+        init();
+      })();
+    </script>
+  </body>
+</html>

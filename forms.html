@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>Patient Forms · Harmony TCM Wellness</title>
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+
+      :root {
+        --bg: #f6f4ef;
+        --surface: #ffffff;
+        --surface-2: #efeae0;
+        --ink: #22302b;
+        --ink-soft: #5a6a63;
+        --line: #ddd6c8;
+        --accent: #1f6f5c;
+        --accent-ink: #ffffff;
+        --accent-soft: #e2efe9;
+        --warn-bg: #fdf3e0;
+        --warn-ink: #7a5a12;
+        --danger: #b3402e;
+        --danger-bg: #fdecea;
+        --radius: 14px;
+        --shadow: 0 2px 14px rgba(34, 48, 43, .08);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #141a17;
+          --surface: #1e2622;
+          --surface-2: #262f2a;
+          --ink: #e8ece9;
+          --ink-soft: #a7b3ac;
+          --line: #39443e;
+          --accent: #4cb696;
+          --accent-ink: #0e1a15;
+          --accent-soft: #23352d;
+          --warn-bg: #3a2f16;
+          --warn-ink: #e8c97a;
+          --danger: #e07a63;
+          --danger-bg: #3a201b;
+          --shadow: 0 2px 14px rgba(0,0,0,.35);
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap { max-width: 880px; margin: 0 auto; padding: 20px 16px 64px; }
+
+      .brand { text-align: center; padding: 18px 0 6px; }
+      .brand h1 { margin: 4px 0 2px; font-size: 30px; font-weight: 700; letter-spacing: .02em; }
+      .brand h1 .paren { font-size: 16px; font-weight: 600; color: var(--ink-soft); letter-spacing: .02em; }
+      .brand .en { font-size: 13px; color: var(--ink-soft); letter-spacing: .08em; }
+
+      .err-banner {
+        margin: 18px auto 0; max-width: 640px;
+        background: var(--danger-bg); color: var(--danger);
+        border: 1px solid var(--line); border-radius: var(--radius);
+        padding: 10px 14px; font-size: 14px; text-align: center;
+        display: none;
+      }
+      .err-banner.show { display: block; }
+
+      .card {
+        background: var(--surface); border: 1px solid var(--line);
+        border-radius: var(--radius); box-shadow: var(--shadow);
+        padding: 20px; margin-bottom: 16px;
+      }
+      .card h2 { margin: 0 0 12px; font-size: 18px; }
+
+      .field { margin-bottom: 14px; }
+      .field label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 5px; }
+      .field input, .field textarea, .field select {
+        width: 100%; padding: 10px 12px; border: 1.5px solid var(--line);
+        border-radius: 10px; background: var(--surface); color: var(--ink);
+        font: inherit; font-size: 15.5px;
+      }
+      .field input:focus, .field textarea:focus, .field select:focus, .submit-btn:focus-visible {
+        outline: 2px solid var(--accent); outline-offset: 2px;
+      }
+      .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      @media (max-width: 560px) { .two-col { grid-template-columns: 1fr; } }
+      .err { color: var(--danger); font-size: 13.5px; margin-top: 4px; display: none; }
+      .err.show { display: block; }
+      .submit-btn {
+        width: 100%; padding: 12px; border: none; border-radius: var(--radius);
+        background: var(--accent); color: var(--accent-ink);
+        font-size: 16px; font-weight: 700; cursor: pointer; min-height: 48px;
+      }
+      .submit-btn:disabled { opacity: .45; cursor: not-allowed; }
+      .ok-note { font-size: 13.5px; color: var(--accent); margin-top: 8px; display: none; }
+      .ok-note.show { display: block; }
+
+      .form-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+      .form-head h2 { margin: 0; flex: 1; }
+      .badge {
+        font-size: 12.5px; border-radius: 999px; padding: 3px 10px;
+        border: 1.5px solid var(--line); color: var(--ink-soft); background: var(--surface);
+      }
+      .badge.done { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+      .toggle-btn {
+        padding: 7px 14px; border-radius: 999px; border: 1.5px solid var(--accent);
+        background: transparent; color: var(--accent); font-weight: 700; cursor: pointer; font: inherit; font-size: 13.5px;
+      }
+      .form-sec { font-size: 15px; font-weight: 700; margin: 18px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+      .form-sec:first-of-type { margin-top: 6px; padding-top: 0; border-top: none; }
+      .info-text { font-size: 14.5px; margin: 0 0 10px; }
+      .check-grid { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+      .check-grid label { display: flex; align-items: center; gap: 6px; font-weight: 400; font-size: 14px; margin: 0; }
+      .check-grid input { width: auto; min-height: 0; }
+      .radio-row { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+      .radio-row label { display: flex; align-items: center; gap: 6px; font-weight: 400; font-size: 14px; margin: 0; }
+      .radio-row input { width: auto; min-height: 0; }
+      .sig-box { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; }
+      .sig-box .adopt { display: flex; align-items: flex-start; gap: 8px; font-weight: 400; font-size: 14px; margin: 10px 0 0; }
+      .sig-box .adopt input { width: auto; min-height: 0; margin-top: 4px; }
+      .auth-box { border: 2px solid var(--accent); background: var(--accent-soft); border-radius: var(--radius); padding: 12px 14px; margin: 6px 0 14px; }
+      .auth-box label { display: flex; align-items: flex-start; gap: 8px; font-weight: 400; font-size: 14.5px; margin: 0; }
+      .auth-box input { width: auto; min-height: 0; margin-top: 4px; flex-shrink: 0; }
+      .status-list { margin: 8px 0 0; padding-left: 0; list-style: none; font-size: 14.5px; }
+      .status-list li { margin-bottom: 4px; }
+      .status-list .done { color: var(--accent); font-weight: 700; }
+      .fee-table { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 0 0 12px; }
+      .fee-table th, .fee-table td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; }
+      .fee-table th { background: var(--surface-2); }
+
+      footer { text-align: center; color: var(--ink-soft); font-size: 13px; margin-top: 30px; }
+      .hidden { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+
+      <header class="brand">
+        <h1>Harmony TCM Wellness <span class="paren">(Youwei Feng Acupuncture &amp; TCM Clinic)</span></h1>
+        <div class="en">PATIENT FORMS</div>
+        <div class="err-banner" id="err-banner" role="alert"></div>
+      </header>
+
+      <p class="loading-note" id="loading-note" style="text-align:center;font-size:14.5px;color:var(--ink-soft);">Loading your forms…</p>
+
+      <div class="card hidden" id="intro-card">
+        <h2>Patient forms</h2>
+        <p class="info-text" id="intro-line"></p>
+        <p class="info-text">Please complete the forms below before your visit. Most questions need only a tick. Each form only needs to be completed once — next time you book, the clinic will already have it on file.</p>
+        <ul class="status-list" id="status-list"></ul>
+        <p class="info-text" style="color:var(--ink-soft);font-size:13.5px;">Your information is kept confidential and protected under Ontario's Personal Health Information Protection Act (PHIPA). Records are retained for at least 10 years from your last visit (CTCMPAO Record Keeping Standard).</p>
+      </div>
+
+      <div id="form-cards"></div>
+
+      <footer>
+        Harmony TCM Wellness · London: 279 Wharncliffe Rd N #220 · Goderich: 62A West St<br />
+        Questions? Call the clinic at (226) 503-7258.
+      </footer>
+    </div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
+
+        var FORM_ORDER = ["intake", "consent-treatment", "consent-privacy", "policies", "insurance"];
+        var FORM_TITLES = {
+          intake: "New Patient Intake & Health Summary",
+          "consent-treatment": "Consent to Acupuncture and Related Therapies",
+          "consent-privacy": "Consent to Collect, Use, and Disclose Personal Health Information",
+          policies: "Clinic Policies, Fees & Insurance Authorization",
+          insurance: "Insurance Information & Authorization"
+        };
+
+        var state = { token: "", booking: null, formOptions: null, forms: {}, built: {}, savedContent: {} };
+        var $ = function (id) { return document.getElementById(id); };
+
+        function showError(msg) {
+          var b = $("err-banner");
+          b.textContent = msg;
+          b.classList.add("show");
+        }
+        function escHtml(s) {
+          return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+        }
+        function escAttr(s) { return escHtml(s).replace(/'/g, "&#39;"); }
+
+        function apiGet(action, params) {
+          var q = Object.keys(params || {}).map(function (k) {
+            return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]);
+          }).join("&");
+          return fetch(BACKEND_URL + "?action=" + action + (q ? "&" + q : ""))
+            .then(function (r) { return r.json(); });
+        }
+        function apiPost(body) {
+          return fetch(BACKEND_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(body)
+          }).then(function (r) { return r.json(); });
+        }
+
+        /* ---------- field builders (data-field = key stored in the Sheet JSON) ---------- */
+        function textHtml(field, label, value, placeholder, type) {
+          return '<div class="field"><label>' + escHtml(label) + '</label>' +
+            '<input type="' + (type || "text") + '" data-field="' + field + '" value="' + escAttr(value || "") +
+            '" placeholder="' + escAttr(placeholder || "") + '" /></div>';
+        }
+        function areaHtml(field, label, value, placeholder, rows) {
+          return '<div class="field"><label>' + escHtml(label) + '</label>' +
+            '<textarea data-field="' + field + '" rows="' + (rows || 2) + '" placeholder="' + escAttr(placeholder || "") + '">' +
+            escHtml(value || "") + "</textarea></div>";
+        }
+        function selectHtml(field, label, options, value, emptyLabel) {
+          var h = '<div class="field"><label>' + escHtml(label) + '</label><select data-field="' + field + '">';
+          if (emptyLabel) h += '<option value="">' + escHtml(emptyLabel) + "</option>";
+          options.forEach(function (opt) {
+            h += '<option value="' + escAttr(opt) + '"' + (opt === value ? " selected" : "") + ">" + escHtml(opt) + "</option>";
+          });
+          return h + "</select></div>";
+        }
+        function checkHtml(field, label, options, values) {
+          var h = '<div class="field"><label>' + escHtml(label) + '</label><div class="check-grid">';
+          options.forEach(function (opt) {
+            h += '<label><input type="checkbox" data-field="' + field + '" value="' + escAttr(opt) + '"' +
+              ((values || []).indexOf(opt) >= 0 ? " checked" : "") + ' />' + escHtml(opt) + "</label>";
+          });
+          return h + "</div></div>";
+        }
+        function radioHtml(field, label, options, value) {
+          var h = '<div class="field"><label>' + escHtml(label) + '</label><div class="radio-row">';
+          options.forEach(function (opt) {
+            h += '<label><input type="radio" name="f-' + field + '" data-field="' + field + '" value="' + escAttr(opt) + '"' +
+              (opt === value ? " checked" : "") + ' />' + escHtml(opt) + "</label>";
+          });
+          return h + "</div></div>";
+        }
+        function secHtml(title) { return '<div class="form-sec">' + escHtml(title) + "</div>"; }
+        function infoHtml(text) { return '<p class="info-text">' + escHtml(text) + "</p>"; }
+
+        /* ---------- form definitions (content follows 01/04/05/06 docx structure) ---------- */
+        function intakeHtml(o) {
+          var h = "";
+          h += secHtml("1. Patient Information");
+          h += '<div class="two-col">' + textHtml("fullName", "Full name", state.booking ? state.booking.name : "", "") +
+            textHtml("dob", "Date of birth", "", "", "date") + "</div>";
+          h += textHtml("address", "Address", "", "") +
+            '<div class="two-col">' + textHtml("city", "City", "", "") + textHtml("postalCode", "Postal code", "", "") + "</div>";
+          h += '<div class="two-col">' + textHtml("cellPhone", "Phone (cell)", state.booking ? state.booking.phone : "", "") +
+            textHtml("homePhone", "Phone (home)", "", "") + "</div>";
+          h += '<div class="two-col">' + textHtml("email", "Email", state.booking ? state.booking.email : "", "") +
+            textHtml("occupation", "Occupation", "", "") + "</div>";
+          h += '<div class="two-col">' + radioHtml("gender", "Gender", o.gender, "") +
+            selectHtml("maritalStatus", "Marital status", o.maritalStatus, "", "— Select —") + "</div>";
+          h += textHtml("genderOther", "Gender (other, if applicable)", "", "");
+          h += secHtml("2. Emergency Contact");
+          h += '<div class="two-col">' + textHtml("emergencyName", "Name", "", "") +
+            textHtml("emergencyRelation", "Relationship", "", "") + "</div>";
+          h += textHtml("emergencyPhone", "Phone", "", "");
+          h += secHtml("3. Family Physician");
+          h += '<div class="two-col">' + textHtml("physicianName", "Name", "", "") +
+            textHtml("physicianPhone", "Phone", "", "") + "</div>";
+          h += secHtml("4. How Did You Hear About Us?");
+          h += selectHtml("referralSource", "Referral source (select one)", o.referralSources, "", "— Select —");
+          h += '<div class="two-col">' + textHtml("referralOther", "Other (please specify)", "", "") +
+            textHtml("referredBy", "Referred by (name, if anyone referred you)", "", "") + "</div>";
+          h += secHtml("5. Your Health in General");
+          h += radioHtml("generalHealth", "How would you rate your general health?", o.generalHealth, "");
+          h += secHtml("6. Chief Complaint & Reason for Visit");
+          h += textHtml("chiefComplaint", "Chief complaint (main problem today)", "", "");
+          h += checkHtml("reasonForVisit", "Reason for visit (select all that apply)", o.reasonForVisit, []);
+          h += radioHtml("treatedBefore", "Have you been treated for this reason before?", ["Yes", "No", "Unsure"], "");
+          h += textHtml("goals", "Treatment goals (what would you like to improve?)", "", "");
+          h += secHtml("7. Medications, Allergies, Surgeries");
+          h += areaHtml("medications", "Current medications (drug + what it is for)", "", "", 2);
+          h += textHtml("allergies", "Allergies (drugs, foods, other) — or write “None”", "", "");
+          h += areaHtml("surgeries", "Surgeries / serious accidents (what + year)", "", "", 2);
+          h += secHtml("8. Health Conditions");
+          h += infoHtml("Tick any condition you have now or have had in the past.");
+          Object.keys(o.healthConditions).forEach(function (group) {
+            h += checkHtml("conditions", group, o.healthConditions[group], []);
+          });
+          h += textHtml("conditionsOther", "Other conditions", "", "");
+          h += secHtml("9. Women Only");
+          h += '<div class="two-col">' + radioHtml("pregnant", "Are you, or could you be, pregnant?", ["Yes", "No"], "") +
+            selectHtml("menopause", "Menopause status", o.menopause, "", "— Select —") + "</div>";
+          h += selectHtml("menstruation", "Menstruation", o.menstruation, "", "— Select —");
+          h += '<div class="two-col">' + textHtml("children", "Number of children", "", "") +
+            radioHtml("births", "Births", ["Natural", "Caesarean section"], "") + "</div>";
+          h += secHtml("10. Family Health History");
+          h += areaHtml("familyHistory", "Serious illness in close family (e.g. cancer, heart disease, diabetes, mental illness)", "", "", 2);
+          h += secHtml("11. Anything Else We Should Know?");
+          h += areaHtml("anythingElse", "Anything else", "", "", 2);
+          h += secHtml("12. Confirmation");
+          h += infoHtml("I confirm that the information on this form is true and complete to the best of my knowledge. I understand this form becomes part of my patient health record.");
+          return h;
+        }
+
+        function consentTreatmentHtml(o) {
+          var h = "";
+          h += infoHtml("Please read this form carefully. Your practitioner will go through it with you and answer your questions before you sign.");
+          h += secHtml("1. What the Treatment Involves");
+          h += infoHtml("Acupuncture uses sterile, single-use needles placed at specific points on the body. Depending on your condition, treatment may also include electro-acupuncture (a mild electric current through the needles), auricular (ear) acupuncture, cupping, moxibustion (warming therapy), and TuiNa (therapeutic massage). Treatment may require touching parts of your body or removing some clothing; you may ask for a drape or a support person at any time.");
+          h += infoHtml("Your practitioner is Youwei Feng, a Registered Acupuncturist (R.Ac.) registered with the College of Traditional Chinese Medicine Practitioners and Acupuncturists of Ontario (CTCMPAO). Your practitioner is not a medical doctor and does not diagnose or treat Western medical diseases.");
+          h += secHtml("2. Expected Benefits");
+          h += infoHtml("Acupuncture may help relieve pain, tension, stress, and anxiety, and may help improve sleep, mood, mobility, and quality of life. Benefits vary from person to person, and more than one session is often needed.");
+          h += secHtml("3. Possible Risks and Side Effects");
+          h += infoHtml("Common and usually mild: soreness or pain where the needle is placed; bruising; minor bleeding; feeling light-headed or fainting, especially at the first visit; skin irritation, redness, or mild burns from moxibustion or cupping. Cupping may leave round marks on the skin that usually fade within a few days.");
+          h += infoHtml("Rare but serious: infection; nerve injury; and very rarely, puncture of an organ (for example, the lung). Sterile, single-use needles and safe technique are used to keep these risks very low. Please tell your practitioner right away if you feel unwell during or after treatment.");
+          h += secHtml("4. Other Choices");
+          h += infoHtml("Other options include medication, physiotherapy, massage therapy, chiropractic care, other medical care, or no treatment. Your practitioner can discuss these with you.");
+          h += secHtml("5. If You Do Not Have Treatment");
+          h += infoHtml("Your symptoms may stay the same or get worse over time.");
+          h += secHtml("6. Infectious Diseases — Please Tell Us");
+          h += infoHtml("Please tell your practitioner if you have HIV, tuberculosis (TB), hepatitis, or any other infectious disease. If the risk of cross-infection is high, your practitioner may decline treatment.");
+          h += secHtml("7. No Guarantee");
+          h += infoHtml("No result can be guaranteed. Some people feel better right away; others improve gradually. Symptoms may feel worse before they feel better.");
+          h += secHtml("8. Fees");
+          h += infoHtml("Assessment & Acupuncture Treatment (initial, 60 minutes): $150. Acupuncture Follow-up (50 minutes): $100. TCM Assessment (20–30 minutes): $80. OHIP does not cover acupuncture. Your extended health benefits may cover it, and direct billing is available. You are responsible for any amount your plan does not cover.");
+          h += secHtml("9. Privacy");
+          h += infoHtml("Your information is kept confidential and protected under Ontario's Personal Health Information Protection Act (PHIPA). It may be shared within your care team when needed for your care. It will not be disclosed to anyone else without your consent, except as required by law.");
+          h += secHtml("10. Voluntary Consent");
+          h += infoHtml("You agree of your own free will. You may withdraw your consent at any time, including during treatment, and your care will not be affected by withdrawing consent for a particular technique or area.");
+          h += secHtml("11. Sensitive Area Consent");
+          h += infoHtml("Your practitioner has explained the nature, benefits, and risks of treating the areas below, and your right to withdraw consent at any time. Please tick each area you agree to.");
+          h += checkHtml("sensitiveAreas", "I agree to treatment of these sensitive areas", o.sensitiveAreas, []);
+          h += textHtml("notAgreedAreas", "I do NOT agree to treatment of the following sensitive areas (if any)", "", "");
+          h += secHtml("13. Signature");
+          h += infoHtml("By signing, I confirm that I have read this form (or it has been read to me), my practitioner has explained it to me, and my questions have been answered. If you do not agree to treatment, please tell your practitioner — you will not be treated without your consent.");
+          return h;
+        }
+
+        function consentPrivacyHtml(o) {
+          var h = "";
+          h += infoHtml("Under Ontario's Personal Health Information Protection Act (PHIPA, 2004), we need your consent to collect, use, and share your personal health information.");
+          h += secHtml("1. Information We Collect");
+          h += infoHtml("We collect the information needed to provide your care, including: your name, address, phone number, email, and date of birth; your health history, symptoms, examination findings, diagnosis, and treatment records; billing and insurance information; and communications with you and other providers about your care.");
+          h += secHtml("2. How We Use Your Information");
+          h += checkHtml("privacyUses", "Your information may be used to (select all that apply)", o.privacyUses, []);
+          h += secHtml("3. Your Right to See and Correct Your Information");
+          h += infoHtml("You may ask to see your health record and ask us to correct information that is wrong or incomplete. Please ask at the clinic or call (226) 503-7258.");
+          h += secHtml("4. Withdrawing Your Consent");
+          h += infoHtml("You may withdraw your consent at any time by telling the clinic in person, by phone at (226) 503-7258, or by email. Withdrawing consent may affect our ability to provide your care. Withdrawal does not change how information was already used before you withdrew.");
+          h += secHtml("5. When Consent Is Not Required");
+          h += infoHtml("In limited situations allowed by law — for example, if required by a court order, or to report a serious risk to public health or safety — we may collect, use, or disclose information without your consent.");
+          h += secHtml("6. Limits on Your Consent (Lock-Box)");
+          h += infoHtml("If there is information you do not want shared with a particular healthcare provider, write it here. We will respect your limits unless the law requires otherwise.");
+          h += textHtml("lockboxInfo", "Do NOT share the following information with", "", "");
+          h += textHtml("lockboxProvider", "Do NOT share with this provider (name)", "", "");
+          h += secHtml("7. Your Confirmation");
+          h += checkHtml("privacyConfirmations", "Please tick each box (select all that apply)", o.privacyConfirmations, []);
+          h += secHtml("8. Signature");
+          h += infoHtml("Questions about your privacy? Contact the clinic at (226) 503-7258. A copy of this form is available on request.");
+          return h;
+        }
+
+        function policiesHtml(o) {
+          var h = "";
+          h += secHtml("1. Fees");
+          h += infoHtml("Fees are payable at the time of your visit. OHIP does not cover acupuncture. Your extended health benefits may cover it — please check your plan. You are responsible for any amount your plan does not cover.");
+          h += '<table class="fee-table"><thead><tr><th>Service</th><th>Time</th><th>Fee</th></tr></thead><tbody>' +
+            "<tr><td>Assessment &amp; Acupuncture Treatment (initial)</td><td>60 minutes</td><td>$150</td></tr>" +
+            "<tr><td>Acupuncture Follow-up</td><td>50 minutes</td><td>$100</td></tr>" +
+            "<tr><td>TCM Assessment</td><td>20–30 minutes</td><td>$80</td></tr></tbody></table>";
+          h += secHtml("2. Payment Methods");
+          h += checkHtml("paymentMethods", "How will you pay (select all that apply)", o.paymentMethods, []);
+          h += infoHtml("Please note: credit cards will no longer be accepted starting February 1, 2027.");
+          h += secHtml("3. Cancellation Policy");
+          h += infoHtml("Please give at least 24 hours' notice to change or cancel an appointment. If you miss an appointment or cancel with less than 24 hours' notice, a fee of 50% of the appointment fee will be charged. Emergencies and illness are exempt — please let us know as soon as you can.");
+          h += checkHtml("cancellationUnderstood", "Cancellation policy", ["I understand the cancellation policy."], []);
+          h += secHtml("4. Insurance & Direct Billing Authorization");
+          h += '<div class="two-col">' + radioHtml("hasBenefits", "Do you have extended health benefits?", ["Yes", "No"], "") +
+            radioHtml("directBilling", "Would you like us to bill your insurer directly?", ["Yes", "No"], "") + "</div>";
+          h += infoHtml("Assignment of benefits: I authorize Youwei Feng Acupuncture & TCM Clinic to bill my insurer directly, and I assign my benefits to the clinic so the insurer may pay the clinic directly. I am responsible for any amount not covered by my plan.");
+          h += infoHtml("Consent to collect and exchange information: I consent to the collection and exchange of personal information needed to verify my coverage and submit claims to my insurer.");
+          h += '<div class="two-col">' + textHtml("insuranceCompany", "Insurance company", "", "") +
+            textHtml("policyGroup", "Policy / group No.", "", "") + "</div>";
+          h += '<div class="two-col">' + textHtml("memberId", "Member ID", "", "") +
+            textHtml("planMemberName", "Plan member name", "", "") + "</div>";
+          h += '<div class="two-col">' + textHtml("planMemberDob", "Plan member date of birth", "", "", "date") +
+            selectHtml("relationshipToMember", "Your relationship to the plan member", o.relationship, "", "— Select —") + "</div>";
+          h += secHtml("5. Signature");
+          h += infoHtml("Billing and financial records are kept separate from your patient health record. A copy of this form is available on request.");
+          return h;
+        }
+
+        /* v8: content follows 07 docx structure (Insurance Information & Authorization) */
+        function insuranceHtml(o) {
+          var h = "";
+          h += infoHtml("Please complete this form so the clinic can verify your insurance coverage and bill your insurer directly. It only needs to be completed once — next time you book, the clinic will already have it on file.");
+          h += secHtml("1. Your Insurance");
+          h += '<div class="two-col">' + textHtml("insuranceCompany", "Insurance company *", "", "") +
+            textHtml("memberNumber", "Member / Policy number *", "", "") + "</div>";
+          h += textHtml("groupNumber", "Group number (if any)", "", "");
+          h += secHtml("2. Policyholder (if not the patient)");
+          h += infoHtml("If the insurance policy is under someone else's name, please tell us who the policyholder is. Otherwise, leave this section blank.");
+          h += '<div class="two-col">' + textHtml("policyholderName", "Policyholder full name", "", "") +
+            selectHtml("policyholderRelationship", "Relationship to the patient",
+              (o.policyholderRelationship || ["Spouse", "Parent", "Child", "Other"]), "", "— Select —") + "</div>";
+          h += textHtml("policyholderDob", "Policyholder date of birth", "", "", "date");
+          h += secHtml("3. Authorization");
+          h += '<div class="auth-box"><label><input type="checkbox" data-field="authorization" value="authorized" />' +
+            "<span>I authorize Harmony TCM Wellness (Youwei Feng Acupuncture &amp; TCM Clinic) to act on my behalf with my insurer: to verify my coverage, submit claims for my treatments, receive benefit payments directly, and share the information needed for those claims. I understand I remain responsible for any amount my insurer does not pay.</span></label></div>";
+          h += infoHtml("Fields marked * are required.");
+          return h;
+        }
+
+        var FORM_BUILDERS = {
+          intake: intakeHtml,
+          "consent-treatment": consentTreatmentHtml,
+          "consent-privacy": consentPrivacyHtml,
+          policies: policiesHtml,
+          insurance: insuranceHtml
+        };
+
+        /* ---------- collect / prefill ---------- */
+        function collectForm(formType) {
+          var card = $("card-" + formType);
+          var content = {};
+          var els = card.querySelectorAll("[data-field]");
+          els.forEach(function (el) {
+            var f = el.getAttribute("data-field");
+            if (el.type === "checkbox") {
+              if (!el.checked) return;
+              if (!content[f]) content[f] = [];
+              content[f].push(el.value);
+            } else if (el.type === "radio") {
+              if (el.checked) content[f] = el.value;
+            } else {
+              var v = el.value.trim();
+              if (v !== "") content[f] = v;
+            }
+          });
+          return content;
+        }
+        function prefillForm(formType, content) {
+          var card = $("card-" + formType);
+          if (!content) return;
+          Object.keys(content).forEach(function (f) {
+            var v = content[f];
+            var els = card.querySelectorAll('[data-field="' + f + '"]');
+            els.forEach(function (el) {
+              if (el.type === "checkbox") {
+                el.checked = Array.isArray(v) && v.indexOf(el.value) >= 0;
+              } else if (el.type === "radio") {
+                el.checked = el.value === v;
+              } else {
+                el.value = Array.isArray(v) ? v.join(", ") : String(v);
+              }
+            });
+          });
+        }
+
+        /* ---------- render cards ---------- */
+        function renderCards() {
+          var wrap = $("form-cards");
+          wrap.innerHTML = "";
+          FORM_ORDER.forEach(function (key) {
+            var st = state.forms[key] || { done: false };
+            var card = document.createElement("div");
+            card.className = "card";
+            card.id = "card-" + key;
+            card.innerHTML =
+              '<div class="form-head"><h2>' + escHtml(FORM_TITLES[key]) + '</h2>' +
+              '<span class="badge' + (st.done ? " done" : "") + '" id="badge-' + key + '">' +
+              (st.done ? "Completed ✓" : "Not completed") + "</span>" +
+              '<button type="button" class="toggle-btn" id="toggle-' + key + '">' +
+              (st.done ? "View / update" : "Fill in") + "</button></div>" +
+              '<div id="body-' + key + '" class="hidden"></div>';
+            wrap.appendChild(card);
+            $("toggle-" + key).addEventListener("click", function () { toggleForm(key); });
+          });
+        }
+        function renderStatusList() {
+          var ul = $("status-list");
+          ul.innerHTML = "";
+          FORM_ORDER.forEach(function (key) {
+            var st = state.forms[key] || { done: false };
+            var li = document.createElement("li");
+            li.innerHTML = (st.done
+              ? '<span class="done">✓ ' + escHtml(FORM_TITLES[key]) + "</span> — completed" + (st.submittedAt ? " " + escHtml(st.submittedAt) : "")
+              : "○ " + escHtml(FORM_TITLES[key]) + " — not completed");
+            ul.appendChild(li);
+          });
+        }
+
+        function toggleForm(key) {
+          var body = $("body-" + key);
+          var btn = $("toggle-" + key);
+          if (!body.classList.contains("hidden")) {
+            body.classList.add("hidden");
+            btn.textContent = (state.forms[key] && state.forms[key].done) ? "View / update" : "Fill in";
+            return;
+          }
+          if (!state.built[key]) {
+            var o = state.formOptions;
+            body.innerHTML = FORM_BUILDERS[key](o) + signatureBlockHtml(key);
+            state.built[key] = true;
+            $("submit-" + key).addEventListener("click", function () { submitForm(key); });
+            var saved = state.savedContent[key];
+            if (saved && saved.content) {
+              prefillForm(key, saved.content);
+              var sig = $("sig-" + key);
+              if (sig && saved.signature) sig.value = saved.signature;
+            }
+          }
+          body.classList.remove("hidden");
+          btn.textContent = "Hide";
+        }
+        function signatureBlockHtml(key) {
+          return '<div class="sig-box">' +
+            '<div class="form-sec">Signature</div>' +
+            '<p class="info-text">Please type your full name below. This is your electronic signature.</p>' +
+            '<div class="field"><label>Type your full name to sign</label>' +
+            '<input type="text" id="sig-' + key + '" placeholder="Full name" /></div>' +
+            '<label class="adopt"><input type="checkbox" id="adopt-' + key + '" />' +
+            "<span>I adopt the above as my signature</span></label>" +
+            '<p class="info-text" style="color:var(--ink-soft);font-size:13px;">The date and time of your signature will be recorded.</p>' +
+            '<button type="button" class="submit-btn" id="submit-' + key + '">Submit this form</button>' +
+            '<p class="ok-note" id="ok-' + key + '">Submitted ✓ Thank you.</p>' +
+            '<p class="err" id="err-' + key + '"></p>' +
+            "</div>";
+        }
+
+        function submitForm(key) {
+          var sig = $("sig-" + key).value.trim();
+          var adopt = $("adopt-" + key).checked;
+          var errEl = $("err-" + key);
+          var okEl = $("ok-" + key);
+          errEl.classList.remove("show");
+          okEl.classList.remove("show");
+          if (!sig) {
+            errEl.textContent = "Please type your full name to sign.";
+            errEl.classList.add("show");
+            return;
+          }
+          if (!adopt) {
+            errEl.textContent = "Please tick “I adopt the above as my signature”.";
+            errEl.classList.add("show");
+            return;
+          }
+          /* v8: insurance required fields (insurance company, member / policy number, authorization) */
+          if (key === "insurance") {
+            var card = $("card-" + key);
+            var comp = card.querySelector('[data-field="insuranceCompany"]');
+            var mem = card.querySelector('[data-field="memberNumber"]');
+            var auth = card.querySelector('[data-field="authorization"]');
+            if (!comp || !comp.value.trim()) {
+              errEl.textContent = "Please enter your insurance company.";
+              errEl.classList.add("show");
+              return;
+            }
+            if (!mem || !mem.value.trim()) {
+              errEl.textContent = "Please enter your member / policy number.";
+              errEl.classList.add("show");
+              return;
+            }
+            if (!auth || !auth.checked) {
+              errEl.textContent = "Please tick the authorization box to authorize the clinic to deal with your insurer.";
+              errEl.classList.add("show");
+              return;
+            }
+          }
+          var btn = $("submit-" + key);
+          btn.disabled = true;
+          apiPost({
+            action: "saveForm", token: state.token, formType: key,
+            content: collectForm(key), signature: sig, adopt: true
+          }).then(function (res) {
+            btn.disabled = false;
+            if (!res || res.ok !== true) {
+              errEl.textContent = "Submission failed" + (res && res.error ? ": " + res.error : ". Please try again.");
+              errEl.classList.add("show");
+              return;
+            }
+            state.forms[key] = { done: true, formId: res.formId, submittedAt: "" };
+            var badge = $("badge-" + key);
+            badge.textContent = "Completed ✓";
+            badge.classList.add("done");
+            $("toggle-" + key).textContent = "View / update";
+            okEl.classList.add("show");
+            renderStatusList();
+          }).catch(function () {
+            btn.disabled = false;
+            errEl.textContent = "Network error — the form was not submitted. Please try again.";
+            errEl.classList.add("show");
+          });
+        }
+
+        /* ---------- init ---------- */
+        function init() {
+          state.token = new URLSearchParams(window.location.search).get("token") || "";
+          if (!state.token) {
+            $("loading-note").textContent = "";
+            showError("This link is incomplete (missing token). Please use the full link in the confirmation email, or call the clinic.");
+            return;
+          }
+          Promise.all([
+            apiGet("config"),
+            apiGet("formStatus", { token: state.token })
+          ]).then(function (results) {
+            var cfg = results[0];
+            var st = results[1];
+            $("loading-note").textContent = "";
+            if (!cfg || cfg.ok !== true || !cfg.formOptions) {
+              showError("The forms could not be loaded. Please try again later or call the clinic.");
+              return;
+            }
+            if (!st || st.ok !== true) {
+              showError("This link is no longer valid. Please use the link in your latest confirmation email, or call the clinic.");
+              return;
+            }
+            state.formOptions = cfg.formOptions;
+            state.booking = st.booking;
+            state.forms = st.forms || {};
+            var b = st.booking;
+            $("intro-line").textContent = (b.name || "") + " · " + (b.clinic || "") + " · " +
+              (b.date || "") + " " + (b.start || "") + " · " + (b.type || "");
+            $("intro-card").classList.remove("hidden");
+            renderCards();
+            renderStatusList();
+            // Fetch already-submitted forms now, so "View / update" opens prefilled
+            var doneKeys = FORM_ORDER.filter(function (k) { return state.forms[k] && state.forms[k].done; });
+            doneKeys.forEach(function (k) {
+              apiGet("formContent", { token: state.token, formType: k }).then(function (r) {
+                if (r && r.ok === true && r.form) state.savedContent[k] = r.form;
+              }).catch(function () {});
+            });
+          }).catch(function () {
+            $("loading-note").textContent = "";
+            showError("Network error — the forms could not be loaded. Please try again.");
+          });
+        }
+
+        init();
+      })();
+    </script>
+  </body>
+</html>
