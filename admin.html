@@ -318,11 +318,11 @@
       .pp-appt .top .jump:hover { text-decoration: underline; }
       .pp-appt .meta { font-size: 13.5px; color: var(--ink-soft); margin-top: 3px; }
       .pp-appt .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
-      .pp-appt .mini-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; width: 100%; }
-      .pp-appt .mini-form select, .pp-appt .mini-form input[type="date"], .pp-appt .mini-form input[type="number"] {
+      .mini-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; width: 100%; }
+      .mini-form select, .mini-form input[type="date"], .mini-form input[type="number"] {
         padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13.5px; background: var(--surface); color: var(--ink);
       }
-      .pp-appt .mini-form input[type="number"] { width: 96px; }
+      .mini-form input[type="number"] { width: 96px; }
       .pp-stmt-table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 8px 0 4px; }
       .pp-stmt-table th, .pp-stmt-table td { padding: 6px 7px; border-bottom: 1px solid var(--line); text-align: left; }
       .pp-stmt-table th { background: var(--surface-2); font-size: 12.5px; }
@@ -2903,6 +2903,13 @@
               rsBtn.textContent = "改期";
               rsBtn.addEventListener("click", function () { ppShowReschedForm(div, b); });
               acts.appendChild(rsBtn);
+              /* v34：改服务（管理者+前台；可改任意服务，含已付的；只改服务与结束时间） */
+              var csBtn = document.createElement("button");
+              csBtn.type = "button";
+              csBtn.className = "pay-btn";
+              csBtn.textContent = "改服务";
+              csBtn.addEventListener("click", function () { showChangeServiceForm(div, b, refreshPanelAndCalendar); });
+              acts.appendChild(csBtn);
             }
             if (!cancelled && !noshow && canDo("pay")) {
               var cxBtn = document.createElement("button");
@@ -3079,6 +3086,86 @@
           });
           form.appendChild(saveBtn);
           div.appendChild(form);
+        }
+        /* v34：改服务小表单（服务下拉 + 新价格预览 + 保存；后台可改任意服务，含已付的；
+           只改服务与结束时间，日期与开始时间不变；成功后调 refresh 刷新面板/日历/列表） */
+        var CHANGE_SVC_ERR = {
+          slot_taken: "新服务时长塞不下，这个时间段已被约满。",
+          same_service: "已经是这个服务了。",
+          invalid_service: "这个服务不存在或已停用。",
+          not_found: "找不到这条预约。",
+          already_started: "这条预约已经开始了。",
+          already_cancelled: "这条预约已经取消了。",
+          already_noshow: "这条预约已经标记未到诊了。"
+        };
+        function showChangeServiceForm(container, b, refresh) {
+          var old = container.querySelector(".mini-form[data-kind='changesvc']");
+          if (old) { old.remove(); return; }
+          var opts = (state.services || []).filter(function (s) { return s.name !== b.type; });
+          if (!opts.length) { showError("服务列表还没加载出来，请刷新页面再试。"); return; }
+          var form = document.createElement("div");
+          form.className = "mini-form";
+          form.dataset.kind = "changesvc";
+          var sel = document.createElement("select");
+          sel.setAttribute("aria-label", "新服务");
+          opts.forEach(function (s) {
+            var o = document.createElement("option");
+            o.value = s.id;
+            o.textContent = s.name + " · " + (s.displayMinutes || ((Number(s.minutes) || 0) + " min")) + " · $" + s.price;
+            sel.appendChild(o);
+          });
+          form.appendChild(sel);
+          var price = document.createElement("span");
+          form.appendChild(price);
+          /* 优惠码仍有效：约期在发码日（含）起 7 天内（含第 7 天），与后端 validatePromoCode_ 同口径 */
+          function promoValid() {
+            if (!b.promoCode) return false;
+            var m = String(b.promoCode).toUpperCase().match(/^HARMONY-[A-Z]{2}(\d{8})$/);
+            if (!m) return false;
+            var d = m[1];
+            var issue = d.substr(0, 4) + "-" + d.substr(4, 2) + "-" + d.substr(6, 2);
+            return b.date >= issue && b.date <= shiftDate(issue, 7);
+          }
+          function updatePrice() {
+            var s = null;
+            for (var i = 0; i < (state.services || []).length; i++) {
+              if (state.services[i].id === sel.value) { s = state.services[i]; break; }
+            }
+            if (!s) { price.textContent = ""; return; }
+            var p = Number(s.price) || 0;
+            var disc = promoValid();
+            var final = disc ? Math.round(p * 0.9) : p;
+            var end = toHHMM((toMin(b.start) || 0) + (Number(s.minutes) || 0));
+            price.textContent = "新价格 $" + final + (disc ? "（优惠码 9 折）" : "") + " · 结束 " + end;
+          }
+          sel.addEventListener("change", updatePrice);
+          updatePrice();
+          if (b.payStatus === "已付") {
+            var note = document.createElement("span");
+            note.textContent = "已付的单：差额到店处理。";
+            form.appendChild(note);
+          }
+          var saveBtn = document.createElement("button");
+          saveBtn.type = "button";
+          saveBtn.className = "pay-btn";
+          saveBtn.textContent = "保存";
+          saveBtn.addEventListener("click", function () {
+            if (!sel.value) { showError("请选择新服务。"); return; }
+            saveBtn.disabled = true;
+            apiPost({
+              action: "changeService", bookingId: b.bookingId,
+              service: sel.value, sessionToken: getSession()
+            }).then(function (r) {
+              if (r && r.ok === true) { refresh(); }
+              else {
+                saveBtn.disabled = false;
+                if (r && r.error && CHANGE_SVC_ERR[r.error]) showError("改服务失败：" + CHANGE_SVC_ERR[r.error]);
+                else handleAdminError(r, "改服务失败");
+              }
+            }).catch(function () { saveBtn.disabled = false; showError("网络异常，改服务没有成功，请再试一次。"); });
+          });
+          form.appendChild(saveBtn);
+          container.appendChild(form);
         }
         /* ---- Statement 渲染 / 打印 / CSV（只含该病人的单） ---- */
         function renderStatement(out, pt, from, to, rows, totals) {
@@ -3544,6 +3631,15 @@
                   });
               });
               cancelRow.appendChild(nsBtn);
+              /* v34：改服务（管理者+前台；可改任意服务，含已付的；成功后 loadAdmin，展开状态由 expandedBookingId 保持） */
+              if (canDo("reschedule")) {
+                var csBtn = document.createElement("button");
+                csBtn.type = "button";
+                csBtn.className = "pay-btn";
+                csBtn.textContent = "改服务";
+                csBtn.addEventListener("click", function () { showChangeServiceForm(detail, b, loadAdmin); });
+                cancelRow.appendChild(csBtn);
+              }
               detail.appendChild(cancelRow);
             }
             /* v11：取消费用操作（已取消 / 未到诊且有费用的单）。v22：只给前台/管理者。 */

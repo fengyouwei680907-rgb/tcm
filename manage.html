@@ -155,6 +155,7 @@
           <table class="detail-table"><tbody id="detail-rows"></tbody></table>
           <p style="font-size:14px;color:var(--ink-soft);" id="cancelled-note" class="hidden">This booking has been cancelled. To book again, please go back to the booking page.</p>
           <p style="font-size:14px;color:var(--ink-soft);" id="change-rule-note" class="hidden"></p>
+          <p style="font-size:14px;color:var(--ink-soft);" id="change-service-paid-note" class="hidden"></p>
         </div>
 
         <div class="card hidden" id="confirm-card">
@@ -180,6 +181,16 @@
           <p class="summary-line" id="summary-line">Please choose a new date and time above</p>
           <button type="button" class="submit-btn" id="reschedule-btn" disabled>Confirm reschedule</button>
           <p class="loading-note" id="reschedule-ok" style="color:var(--accent);display:none;">✓ Rescheduled. A confirmation email has been sent to you.</p>
+        </div>
+
+        <div class="card hidden" id="change-service-card">
+          <h2>Change service</h2>
+          <p style="font-size:14px;color:var(--ink-soft);margin-top:0;">The date and time stay the same — only the service (and end time) change.</p>
+          <label for="change-service-select" style="font-size:14.5px;font-weight:600;">New service</label>
+          <select id="change-service-select" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;margin-top:6px;"></select>
+          <p class="loading-note" id="change-service-price" style="margin-top:10px;"></p>
+          <button type="button" class="submit-btn" id="change-service-btn" style="margin-top:12px;">Confirm change of service</button>
+          <p class="loading-note" id="change-service-ok" style="color:var(--accent);display:none;"></p>
         </div>
 
         <div class="card hidden" id="cancel-card">
@@ -297,6 +308,13 @@
                 $("reschedule-card").classList.remove("hidden");
                 $("cancel-card").classList.remove("hidden");
                 loadDates();
+                /* v34：已付的不能自己改服务（提示联系诊所）；未付的显示改服务入口 */
+                if (booking.payStatus === "已付" || booking.payStatus === "Paid") {
+                  $("change-service-paid-note").textContent = "This appointment is already paid. To change the service, please contact the clinic.";
+                  $("change-service-paid-note").classList.remove("hidden");
+                } else {
+                  loadChangeService();
+                }
               }
             }
           }).catch(function () {
@@ -579,6 +597,144 @@
             });
         });
 
+        /* ---------- v34：改服务（只改服务与结束时间，日期与开始时间不变） ---------- */
+        var changeServices = [];
+        var changeAllowedCategories = null;
+        var changeServiceId = null;
+
+        function currentServiceObj() {
+          for (var i = 0; i < changeServices.length; i++) {
+            if (changeServices[i].name === booking.type) return changeServices[i];
+          }
+          return null;
+        }
+        function addDaysISO(iso, n) {
+          var p = iso.split("-");
+          var d = new Date(+p[0], +p[1] - 1, +p[2]);
+          d.setDate(d.getDate() + n);
+          var m = d.getMonth() + 1, day = d.getDate();
+          return d.getFullYear() + "-" + (m < 10 ? "0" : "") + m + "-" + (day < 10 ? "0" : "") + day;
+        }
+        /* 优惠码仍有效：约期在发码日（含）起 7 天内（含第 7 天），与后端 validatePromoCode_ 同口径 */
+        function changePromoStillValid() {
+          if (!booking || !booking.promoCode) return false;
+          var m = String(booking.promoCode).toUpperCase().match(/^HARMONY-[A-Z]{2}(\d{8})$/);
+          if (!m) return false;
+          var d = m[1];
+          var issue = d.substr(0, 4) + "-" + d.substr(4, 2) + "-" + d.substr(6, 2);
+          return booking.date >= issue && booking.date <= addDaysISO(issue, 7);
+        }
+        function changeServicePrice(s) {
+          var p = Number(s.price) || 0;
+          return changePromoStillValid() ? Math.round(p * 0.9) : p;
+        }
+        function changeEndTime(s) {
+          var p = (booking.start || "00:00").split(":");
+          var mins = (+p[0]) * 60 + (+p[1]) + (Number(s.minutes) || 0);
+          var h = Math.floor(mins / 60), m = mins % 60;
+          return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
+        }
+        function loadChangeService() {
+          var settled = 0;
+          function maybeRender() { if (++settled === 2) renderChangeService(); }
+          apiGet("config").then(function (res) {
+            changeServices = (res && res.services) || [];
+            maybeRender();
+          }).catch(function () { maybeRender(); });
+          apiGet("patientType", { email: booking.email }).then(function (res) {
+            if (res && res.ok === true && res.allowedCategories) changeAllowedCategories = res.allowedCategories;
+            maybeRender();
+          }).catch(function () { maybeRender(); });
+        }
+        function renderChangeService() {
+          var card = $("change-service-card");
+          var sel = $("change-service-select");
+          var cur = currentServiceObj();
+          /* patientType 失败时兜底为当前服务的类别；当前服务查不到时两类都列（以后端分流校验为准） */
+          var cats = changeAllowedCategories || (cur ? [cur.category] : ["initial", "follow"]);
+          var opts = changeServices.filter(function (s) {
+            if (s.status === "停用" || s.enabled === false) return false;
+            if (cats.indexOf(s.category) < 0) return false;
+            if (cur && s.id === cur.id) return false;
+            if (s.name === booking.type) return false;
+            return true;
+          });
+          sel.innerHTML = "";
+          if (!opts.length) { card.classList.add("hidden"); return; }
+          opts.forEach(function (s) {
+            var o = document.createElement("option");
+            o.value = s.id;
+            o.textContent = s.name + " · " + (s.displayMinutes || ((Number(s.minutes) || 0) + " min")) + " · $" + s.price;
+            sel.appendChild(o);
+          });
+          changeServiceId = sel.value;
+          updateChangeServicePrice();
+          card.classList.remove("hidden");
+        }
+        function updateChangeServicePrice() {
+          var s = null;
+          for (var i = 0; i < changeServices.length; i++) {
+            if (changeServices[i].id === changeServiceId) { s = changeServices[i]; break; }
+          }
+          var el = $("change-service-price");
+          var btn = $("change-service-btn");
+          if (!s) { el.textContent = ""; btn.disabled = true; return; }
+          var p = changeServicePrice(s);
+          el.textContent = "New amount to pay at the clinic: $" + p +
+            (changePromoStillValid() ? " (10% off with promo code " + booking.promoCode + ")" : "") +
+            " · ends " + changeEndTime(s) + ".";
+          btn.disabled = false;
+        }
+        $("change-service-select").addEventListener("change", function () {
+          changeServiceId = $("change-service-select").value;
+          updateChangeServicePrice();
+        });
+        $("change-service-btn").addEventListener("click", function () {
+          var btn = $("change-service-btn");
+          if (!changeServiceId) return;
+          hideError();
+          btn.disabled = true;
+          btn.textContent = "Changing service…";
+          apiPost({ action: "changeService", token: token, service: changeServiceId })
+            .then(function (res) {
+              btn.disabled = false;
+              btn.textContent = "Confirm change of service";
+              if (!res || res.ok !== true) {
+                var err = res && res.error ? res.error : "";
+                if (err === "too_late" || err === "already_started") {
+                  showError("This appointment starts within 24 hours, so it cannot be changed online. Please contact the clinic.");
+                } else if (err === "already_paid") {
+                  showError("This appointment is already paid. To change the service, please contact the clinic.");
+                  $("change-service-card").classList.add("hidden");
+                  $("change-service-paid-note").textContent = "This appointment is already paid. To change the service, please contact the clinic.";
+                  $("change-service-paid-note").classList.remove("hidden");
+                } else if (err === "service_initial_for_returning" || err === "service_follow_for_new") {
+                  showError("This service is not available for your visit. Please choose another service or contact the clinic.");
+                } else if (err === "slot_taken") {
+                  showError("The new service does not fit in this time slot. Please choose a shorter service or contact the clinic.");
+                } else if (err === "same_service") {
+                  showError("This is already the current service. Please choose a different service.");
+                } else {
+                  showError("Changing the service failed: " + err);
+                }
+                return;
+              }
+              booking.type = (res && res.type) || booking.type;
+              booking.end = (res && res.end) || booking.end;
+              if (res && res.finalPrice != null) booking.finalPrice = res.finalPrice;
+              renderDetail();
+              $("change-service-ok").style.display = "block";
+              $("change-service-ok").textContent = "✓ Service changed to " + booking.type + ". Amount to pay at the clinic: $" + booking.finalPrice + ". A confirmation has been sent to you.";
+              renderChangeService();
+              loadSlots();
+            })
+            .catch(function () {
+              btn.disabled = false;
+              btn.textContent = "Confirm change of service";
+              showError("Network error. Your change was not submitted. Please try again.");
+            });
+        });
+
         /* ---------- cancel ---------- */
         $("cancel-btn").addEventListener("click", function () {
           var b = booking;
@@ -611,6 +767,8 @@
             renderDetail();
             renderConfirm();
             $("reschedule-card").classList.add("hidden");
+            $("change-service-card").classList.add("hidden");
+            $("change-service-paid-note").classList.add("hidden");
             $("cancel-card").classList.add("hidden");
             window.scrollTo({ top: 0, behavior: "smooth" });
           }).catch(function () {
