@@ -275,9 +275,14 @@
         <h1>Harmony TCM Wellness</h1>
         <div class="en">诊所后台 · CLINIC ADMIN</div>
         <div class="err-banner" id="err-banner" role="alert"></div>
+        <div id="login-bar" class="hidden" style="margin-top:8px;font-size:14px;">
+          <span id="login-who"></span>
+          <button type="button" id="change-password-btn" style="margin-left:10px;">改密码</button>
+          <button type="button" id="logout-btn" style="margin-left:6px;">退出登录</button>
+        </div>
       </header>
 
-      <div class="card">
+      <div class="card" id="appointments-card">
         <div class="admin-head">
           <h2>预约列表</h2>
           <button type="button" class="day-btn" id="prev-day" aria-label="前一天">‹</button>
@@ -453,7 +458,7 @@
         <div id="report-results"></div>
       </div>
 
-      <div class="card">
+      <div class="card" id="block-card">
         <h2>封时段 · Block time</h2>
         <form id="block-form" novalidate>
           <div class="two-col">
@@ -495,7 +500,7 @@
         <div class="empty hidden" id="block-empty">当天没有已封的时段。</div>
       </div>
 
-      <div class="card">
+      <div class="card" id="bulkmail-card">
         <h2>群发邮件 · Bulk mail</h2>
         <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">只发给病人资料里“订通讯 = 是”且有有效邮箱的人（同一邮箱只发一封）；已退订的人不会收到。每封信底下自动带退订链接。</p>
         <form id="bulk-form" novalidate>
@@ -516,6 +521,41 @@
           <button type="submit" class="submit-btn" id="bulk-submit">发送群发邮件</button>
           <p class="ok-note" id="bulk-ok"></p>
           <p class="err" id="bulk-err"></p>
+        </form>
+      </div>
+
+      <!-- v22：后台账号管理（仅管理者） -->
+      <div class="card hidden" id="accounts-card">
+        <h2>后台账号 · Accounts</h2>
+        <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">账号是手机号或邮箱；角色分管理者（全部权限）、医生（看病人资料、写/改病历）、前台（预约/改约/取消/付款/打印，不看病人资料）。</p>
+        <div id="accounts-list"></div>
+        <h3 style="margin:20px 0 8px;font-size:16px;">新建账号</h3>
+        <form id="account-form" novalidate>
+          <div class="field">
+            <label for="account-id">账号（手机号或邮箱）*</label>
+            <input type="text" id="account-id" placeholder="手机号或邮箱" />
+          </div>
+          <div class="two-col">
+            <div class="field">
+              <label for="account-name">姓名 *</label>
+              <input type="text" id="account-name" placeholder="姓名" />
+            </div>
+            <div class="field">
+              <label for="account-role">角色 *</label>
+              <select id="account-role">
+                <option value="前台">前台</option>
+                <option value="医生">医生</option>
+                <option value="管理者">管理者</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="account-password">初始密码 *</label>
+            <input type="password" id="account-password" placeholder="至少 6 位" />
+          </div>
+          <button type="submit" class="submit-btn" id="account-submit">创建账号</button>
+          <p class="ok-note" id="account-ok">账号已创建。</p>
+          <p class="err" id="account-err"></p>
         </form>
       </div>
 
@@ -586,18 +626,59 @@
       </div>
     </div>
 
-    <!-- 管理口令弹窗 -->
-    <div class="modal-backdrop" id="token-modal">
-      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="token-title">
-        <h2 id="token-title">请输入管理口令</h2>
-        <p>口令只存在当前浏览器会话里，关闭标签页后清除，不会写进页面或代码。</p>
-        <form id="token-form">
+    <!-- v22：后台登录弹窗（账号+密码；首次设管理者密码走 setup 模式） -->
+    <div class="modal-backdrop" id="login-modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="login-title">
+        <h2 id="login-title">后台登录</h2>
+        <p id="login-hint">用手机号或邮箱 + 密码登录。</p>
+        <form id="login-form">
           <div class="field">
-            <label for="token-input">管理口令 Admin token</label>
-            <input type="password" id="token-input" autocomplete="off" placeholder="输入口令" />
-            <div class="err" id="token-err">口令不对，请重新输入。</div>
+            <label for="login-account">账号（手机号或邮箱）</label>
+            <input type="text" id="login-account" autocomplete="username" placeholder="手机号或邮箱" />
           </div>
+          <div class="field">
+            <label for="login-password">密码</label>
+            <input type="password" id="login-password" autocomplete="current-password" placeholder="密码（至少 6 位）" />
+          </div>
+          <div class="field hidden" id="login-confirm-row">
+            <label for="login-password2">再输一次密码</label>
+            <input type="password" id="login-password2" autocomplete="new-password" placeholder="再输一次密码" />
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;font-size:14px;margin:2px 0 10px;">
+            <input type="checkbox" id="login-remember" /> 记住我（7 天内不用再登录）
+          </label>
+          <div class="err" id="login-err">登录失败。</div>
           <button type="submit" class="submit-btn">进入后台</button>
+          <p style="text-align:center;margin:10px 0 0;font-size:14px;">
+            <a href="javascript:void(0)" id="login-setup-link">首次使用？设置管理员密码</a>
+          </p>
+        </form>
+      </div>
+    </div>
+
+    <!-- v22：改密码弹窗（登录人自己改） -->
+    <div class="modal-backdrop" id="password-modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="password-title">
+        <h2 id="password-title">改密码</h2>
+        <p>改完密码后需要重新登录。</p>
+        <form id="password-form">
+          <div class="field">
+            <label for="password-old">旧密码</label>
+            <input type="password" id="password-old" autocomplete="current-password" placeholder="旧密码" />
+          </div>
+          <div class="field">
+            <label for="password-new">新密码</label>
+            <input type="password" id="password-new" autocomplete="new-password" placeholder="新密码（至少 6 位）" />
+          </div>
+          <div class="field">
+            <label for="password-new2">再输一次新密码</label>
+            <input type="password" id="password-new2" autocomplete="new-password" placeholder="再输一次新密码" />
+          </div>
+          <div class="err" id="password-err">改密码失败。</div>
+          <div style="display:flex;gap:8px;">
+            <button type="submit" class="submit-btn" style="flex:1;">保存新密码</button>
+            <button type="button" class="submit-btn" id="password-cancel" style="flex:1;background:#888;">取消</button>
+          </div>
         </form>
       </div>
     </div>
@@ -609,7 +690,8 @@
         /* 部署时把下面换成 Web app 的真实 URL */
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
-        var TOKEN_KEY = "clinicAdminToken";
+        var SESSION_KEY = "clinicAdminSession";
+        var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
         var CLINIC_LABEL = { London: "伦敦 London", Goderich: "Goderich" };
 
         var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, noteOptions: null, formTypes: [], reportData: {}, waitlist: [], servicesAll: [] };
@@ -632,9 +714,18 @@
         }
         function hideError() { $("err-banner").classList.remove("show"); }
 
-        function getToken() { return sessionStorage.getItem(TOKEN_KEY) || ""; }
-        function setToken(t) { sessionStorage.setItem(TOKEN_KEY, t); }
-        function clearToken() { sessionStorage.removeItem(TOKEN_KEY); }
+        /* v22：会话令牌（账号登录）。勾“记住我”放 localStorage（7 天内不用再登），否则放 sessionStorage（关标签页即登出）。 */
+        function getSession() {
+          return sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY_REMEMBER) || "";
+        }
+        function setSession(t, remember) {
+          if (remember) { localStorage.setItem(SESSION_KEY_REMEMBER, t); sessionStorage.removeItem(SESSION_KEY); }
+          else { sessionStorage.setItem(SESSION_KEY, t); localStorage.removeItem(SESSION_KEY_REMEMBER); }
+        }
+        function clearSession() {
+          sessionStorage.removeItem(SESSION_KEY);
+          localStorage.removeItem(SESSION_KEY_REMEMBER);
+        }
 
         function apiGet(action, params) {
           var q = Object.keys(params || {}).map(function (k) {
@@ -651,36 +742,137 @@
           }).then(function (r) { return r.json(); });
         }
 
-        /* 口令不对时，后端应返回 ok:false；错误文案若提到 token，即视为口令问题 */
-        function isTokenError(res) {
-          var e = res && res.error ? String(res.error).toLowerCase() : "";
-          return e.indexOf("token") >= 0 || e.indexOf("admin") >= 0 || e.indexOf("口令") >= 0 || e.indexOf("unauthorized") >= 0;
+        /* v22：会话失效（未登录/令牌不对/过期/账号停用）→ 清掉本地会话、回到登录框。无权操作报 forbidden 时只提示，不登出。 */
+        function isSessionError(res) {
+          var e = res && res.error ? String(res.error) : "";
+          return e === "bad_token" || e === "session_expired" || e === "account_disabled" || e === "not_logged_in";
         }
         function handleAdminError(res, fallbackMsg) {
-          if (isTokenError(res)) {
-            clearToken();
-            askToken();
-            showError("管理口令不对或已失效，请重新输入。");
+          if (isSessionError(res)) {
+            clearSession();
+            askLogin();
+            showError(res && res.error === "account_disabled" ? "账号已停用，请联系管理者。" : "登录已失效，请重新登录。");
+          } else if (res && res.error === "forbidden") {
+            showError("这个操作需要更高权限（当前角色：" + (state.role || "未知") + "）。");
           } else {
             showError(fallbackMsg + (res && res.error ? "：" + res.error : ""));
           }
         }
 
-        /* ---------- token modal ---------- */
-        function askToken() { $("token-modal").classList.add("show"); $("token-input").focus(); }
-        function hideTokenModal() { $("token-modal").classList.remove("show"); }
-        $("token-form").addEventListener("submit", function (ev) {
+        /* v22：当前角色能做什么。管理者全部；医生看病人资料+写/改病历；前台预约/改约/取消/付款/打印。 */
+        function canDo(perm) {
+          var r = state.role;
+          if (r === "管理者") return true;
+          if (perm === "note" || perm === "patients") return r === "医生";
+          if (perm === "pay" || perm === "block" || perm === "waitlist") return r === "前台";
+          return false; /* services / reports / bulkmail / accounts：仅管理者 */
+        }
+        function setVisible(id, show) {
+          var el = $(id);
+          if (el) el.classList.toggle("hidden", !show);
+        }
+        function applyRoleUI() {
+          setVisible("waitlist-card", canDo("waitlist"));
+          setVisible("services-card", canDo("services"));
+          setVisible("patients-card", canDo("patients"));
+          setVisible("report-card", canDo("reports"));
+          setVisible("block-card", canDo("block"));
+          setVisible("bulkmail-card", canDo("bulkmail"));
+          setVisible("accounts-card", canDo("accounts"));
+          var who = $("login-who");
+          if (who) who.textContent = (state.userName || "") + (state.role ? " · " + state.role : "");
+          setVisible("login-bar", !!state.role);
+        }
+
+        /* ---------- v22：登录弹窗（账号+密码；首次设管理者密码走 setup 模式） ---------- */
+        var loginMode = "login"; /* login | setup */
+        function askLogin() {
+          setLoginMode("login");
+          $("login-modal").classList.add("show");
+          $("login-account").focus();
+        }
+        function hideLoginModal() { $("login-modal").classList.remove("show"); }
+        function setLoginMode(mode) {
+          loginMode = mode;
+          $("login-title").textContent = mode === "setup" ? "首次设置管理员密码" : "后台登录";
+          $("login-hint").textContent = mode === "setup"
+            ? "第一次使用：输入管理者账号（手机号或邮箱），设置一个至少 6 位的密码。设置后用这个账号密码登录。"
+            : "用手机号或邮箱 + 密码登录。";
+          $("login-confirm-row").classList.toggle("hidden", mode !== "setup");
+          $("login-setup-link").textContent = mode === "setup" ? "已有密码？直接登录" : "首次使用？设置管理员密码";
+          $("login-err").classList.remove("show");
+        }
+        $("login-setup-link").addEventListener("click", function () {
+          setLoginMode(loginMode === "setup" ? "login" : "setup");
+        });
+        $("login-form").addEventListener("submit", function (ev) {
           ev.preventDefault();
-          var t = $("token-input").value.trim();
-          if (!t) { $("token-err").textContent = "请输入口令。"; $("token-err").classList.add("show"); return; }
-          setToken(t);
-          $("token-err").classList.remove("show");
-          $("token-input").value = "";
-          hideTokenModal();
-          hideError();
-          loadAdmin();
-          loadWaitlist();
-          loadServices();
+          var account = $("login-account").value.trim();
+          var pw = $("login-password").value;
+          var err = $("login-err");
+          function fail(msg) { err.textContent = msg; err.classList.add("show"); }
+          if (!account) return fail("请输入账号（手机号或邮箱）。");
+          if (!pw) return fail("请输入密码。");
+          if (pw.length < 6) return fail("密码至少 6 位。");
+          if (loginMode === "setup") {
+            var pw2 = $("login-password2").value;
+            if (pw !== pw2) return fail("两次输入的密码不一致。");
+            apiPost({ action: "setupAdminPassword", account: account, password: pw }).then(function (res) {
+              if (res && res.ok === true) {
+                err.classList.remove("show");
+                setLoginMode("login");
+                $("login-password").value = "";
+                $("login-password2").value = "";
+                showError("");
+                hideError();
+                fail("密码已设置好，请用这个账号密码登录。");
+              } else if (res && res.error === "password_already_set") {
+                fail("这个账号已经设过密码了，请直接登录。");
+              } else if (res && res.error === "not_admin_account") {
+                fail("首次设置只针对管理者账号，请确认账号是否正确。");
+              } else if (res && res.error === "account_not_found") {
+                fail("找不到这个账号，请确认账号是否正确（管理者账号由部署时创建）。");
+              } else {
+                fail("设置失败" + (res && res.error ? "：" + res.error : "，请再试一次。"));
+              }
+            }).catch(function () { fail("网络异常，请再试一次。"); });
+            return;
+          }
+          var remember = $("login-remember").checked;
+          apiPost({ action: "login", account: account, password: pw }).then(function (res) {
+            if (res && res.ok === true) {
+              setSession(res.sessionToken, remember);
+              state.role = res.role;
+              state.userName = res.name;
+              state.userAccount = res.account;
+              err.classList.remove("show");
+              $("login-password").value = "";
+              $("login-password2").value = "";
+              hideLoginModal();
+              hideError();
+              applyRoleUI();
+              loadAdmin();
+              loadWaitlist();
+              loadServices();
+              if (canDo("accounts")) loadAccounts();
+            } else if (res && res.error === "bad_credentials") {
+              fail("账号或密码不对，请重新输入。");
+            } else if (res && res.error === "account_disabled") {
+              fail("这个账号已停用，请联系管理者。");
+            } else if (res && res.error === "password_not_set") {
+              fail("这个账号还没设密码，请点下面的“首次设置管理员密码”。");
+            } else {
+              fail("登录失败" + (res && res.error ? "：" + res.error : "，请再试一次。"));
+            }
+          }).catch(function () { fail("网络异常，请再试一次。"); });
+        });
+        $("logout-btn").addEventListener("click", function () {
+          var t = getSession();
+          if (t) apiPost({ action: "logout", sessionToken: t }).catch(function () {});
+          clearSession();
+          state.role = ""; state.userName = ""; state.userAccount = "";
+          applyRoleUI();
+          askLogin();
         });
 
         /* ---------- init ---------- */
@@ -705,12 +897,25 @@
             }
             fillSelects();
           }).catch(function () { fillSelects(); });
-          if (!getToken()) {
-            askToken();
+          if (!getSession()) {
+            askLogin();
           } else {
-            loadAdmin();
-            loadWaitlist();
-            loadServices();
+            /* v22：有会话令牌时先校验身份（拿角色），再按角色显示界面、加载数据 */
+            apiGet("authStatus", { sessionToken: getSession() }).then(function (res) {
+              if (res && res.ok === true) {
+                state.role = res.role;
+                state.userName = res.name;
+                state.userAccount = res.account;
+                applyRoleUI();
+                loadAdmin();
+                loadWaitlist();
+                loadServices();
+                if (canDo("accounts")) loadAccounts();
+              } else {
+                clearSession();
+                askLogin();
+              }
+            }).catch(function () { askLogin(); });
           }
         }
 
@@ -780,7 +985,7 @@
 
         /* ---------- admin list ---------- */
         function loadAdmin() {
-          if (!getToken()) { askToken(); return; }
+          if (!getSession()) { askLogin(); return; }
           hideError();
           /* v10：每次重新加载列表时清掉上一条“有人在等这个时段”的提示 */
           $("cancel-waitlist-hint").innerHTML = "";
@@ -796,7 +1001,7 @@
             date: $("admin-date").value,
             clinic: $("admin-clinic").value,
             doctor: $("admin-doctor").value,
-            adminToken: getToken()
+            sessionToken: getSession()
           }).then(function (res) {
             $("list-note").textContent = "";
             if (!res || res.ok !== true) {
@@ -855,65 +1060,73 @@
               meta.push("取消：" + b.cancelType + (Number(b.cancelFee) > 0 ? " · 取消费 " + fmtMoney(b.cancelFee) + " " + (b.cancelFeeStatus || "") : ""));
             }
             div.querySelector(".meta").textContent = meta.join("　");
-            var ta = document.createElement("textarea");
-            ta.placeholder = "例：针后反应、上次处方、注意事项…";
-            ta.value = b.note || "";
-            ta.setAttribute("aria-label", "病历备注 " + (b.name || ""));
-            ta.disabled = cancelled || noshow;
-            var saved = div.querySelector(".note-saved");
-            var timer = null;
-            ta.addEventListener("change", function () {
-              var bookingId = b.bookingId || b.id;
-              if (!bookingId) return;
-              saved.classList.remove("err");
-              apiPost({ action: "note", bookingId: bookingId, note: ta.value, adminToken: getToken() })
-                .then(function (res) {
-                  if (res && res.ok === true) {
-                    saved.textContent = "已记下 ✓";
-                    saved.style.display = "inline";
-                    clearTimeout(timer);
-                    timer = setTimeout(function () { saved.style.display = "none"; }, 1500);
-                  } else {
-                    handleAdminError(res, "备注保存失败");
+            /* v22：病历备注栏只给医生/管理者看（前台不看病人资料） */
+            if (!canDo("note")) {
+              var nl = div.querySelector(".note-label");
+              if (nl) nl.style.display = "none";
+            } else {
+              var ta = document.createElement("textarea");
+              ta.placeholder = "例：针后反应、上次处方、注意事项…";
+              ta.value = b.note || "";
+              ta.setAttribute("aria-label", "病历备注 " + (b.name || ""));
+              ta.disabled = cancelled || noshow;
+              var saved = div.querySelector(".note-saved");
+              var timer = null;
+              ta.addEventListener("change", function () {
+                var bookingId = b.bookingId || b.id;
+                if (!bookingId) return;
+                saved.classList.remove("err");
+                apiPost({ action: "note", bookingId: bookingId, note: ta.value, sessionToken: getSession() })
+                  .then(function (res) {
+                    if (res && res.ok === true) {
+                      saved.textContent = "已记下 ✓";
+                      saved.style.display = "inline";
+                      clearTimeout(timer);
+                      timer = setTimeout(function () { saved.style.display = "none"; }, 1500);
+                    } else {
+                      handleAdminError(res, "备注保存失败");
+                      saved.textContent = "保存失败，请重试";
+                      saved.classList.add("err");
+                      saved.style.display = "inline";
+                    }
+                  })
+                  .catch(function () {
                     saved.textContent = "保存失败，请重试";
                     saved.classList.add("err");
                     saved.style.display = "inline";
-                  }
-                })
-                .catch(function () {
-                  saved.textContent = "保存失败，请重试";
-                  saved.classList.add("err");
-                  saved.style.display = "inline";
-                });
-            });
-            div.appendChild(ta);
-            /* v7：五份病人表单状态 + 写病历按钮（v8 补 insurance） */
+                  });
+              });
+              div.appendChild(ta);
+            }
+            /* v7：五份病人表单状态 + 写病历按钮（v8 补 insurance）。v22：表单内容只给医生/管理者看，写病历只给医生/管理者。 */
             var v7row = document.createElement("div");
             v7row.className = "v7-row";
             var fs = document.createElement("div");
             fs.className = "form-status";
             [["intake", "问诊表"], ["consent-treatment", "治疗同意"], ["consent-privacy", "隐私同意"], ["policies", "收费授权"], ["insurance", "保险授权"]].forEach(function (fl) {
               var st = (b.forms && b.forms[fl[0]]) || { done: false };
-              var tag = document.createElement(st.done ? "button" : "span");
-              if (st.done) tag.type = "button";
+              var tag = document.createElement(st.done && canDo("patients") ? "button" : "span");
+              if (st.done && canDo("patients")) tag.type = "button";
               tag.className = "form-tag" + (st.done ? " done" : "");
               tag.textContent = (st.done ? "✓ " : "○ ") + fl[1];
-              if (st.done && st.formId) {
+              if (st.done && st.formId && canDo("patients")) {
                 tag.addEventListener("click", function () { viewForm(st.formId, fl[1]); });
               }
               fs.appendChild(tag);
             });
             v7row.appendChild(fs);
-            var nb = document.createElement("button");
-            nb.type = "button";
-            nb.className = "note-btn";
-            nb.textContent = b.hasNote ? (cancelled ? "查看病历" : "编辑病历 ✓") : "写病历";
-            nb.addEventListener("click", function () { openNoteEditor(b); });
-            /* 已取消 / 未到诊且无病历的预约不显示写病历按钮（后端也会拒绝给已取消预约新建病历） */
-            if ((!cancelled && !noshow) || b.hasNote) v7row.appendChild(nb);
+            if (canDo("note")) {
+              var nb = document.createElement("button");
+              nb.type = "button";
+              nb.className = "note-btn";
+              nb.textContent = b.hasNote ? (cancelled ? "查看病历" : "编辑病历 ✓") : "写病历";
+              nb.addEventListener("click", function () { openNoteEditor(b); });
+              /* 已取消 / 未到诊且无病历的预约不显示写病历按钮（后端也会拒绝给已取消预约新建病历） */
+              if ((!cancelled && !noshow) || b.hasNote) v7row.appendChild(nb);
+            }
             div.appendChild(v7row);
-            /* v9：收款标记（已取消 / 未到诊的预约不显示，后端也会拒绝已取消的） */
-            if (!cancelled && !noshow) {
+            /* v9：收款标记（已取消 / 未到诊的预约不显示，后端也会拒绝已取消的）。v22：只给前台/管理者。 */
+            if (!cancelled && !noshow && canDo("pay")) {
               var payRow = document.createElement("div");
               payRow.className = "pay-row";
               if (b.payStatus === "已付") {
@@ -936,7 +1149,7 @@
                   }
                   delete undo.dataset.armed;
                   undo.disabled = true;
-                  apiPost({ action: "markUnpaid", bookingId: b.bookingId, adminToken: getToken() })
+                  apiPost({ action: "markUnpaid", bookingId: b.bookingId, sessionToken: getSession() })
                     .then(function (res) {
                       if (res && res.ok === true) { loadAdmin(); }
                       else { undo.disabled = false; undo.textContent = "撤销已付"; handleAdminError(res, "撤销失败"); }
@@ -1016,7 +1229,7 @@
                   });
                   if (!payments.length) { showError("请至少勾选一种付款方式并填写金额。"); return; }
                   mark.disabled = true;
-                  apiPost({ action: "markPaid", bookingId: b.bookingId, payments: payments, adminToken: getToken() })
+                  apiPost({ action: "markPaid", bookingId: b.bookingId, payments: payments, sessionToken: getSession() })
                     .then(function (res) {
                       if (res && res.ok === true) { loadAdmin(); }
                       else { mark.disabled = false; handleAdminError(res, "标记已付失败"); }
@@ -1049,7 +1262,7 @@
                 }
                 delete cancelBtn.dataset.armed;
                 cancelBtn.disabled = true;
-                apiPost({ action: "adminCancel", bookingId: b.bookingId, adminToken: getToken() })
+                apiPost({ action: "adminCancel", bookingId: b.bookingId, sessionToken: getSession() })
                   .then(function (res) {
                     if (res && res.ok === true) {
                       loadAdmin();
@@ -1081,7 +1294,7 @@
                 }
                 delete nsBtn.dataset.armed;
                 nsBtn.disabled = true;
-                apiPost({ action: "markNoShow", bookingId: b.bookingId, adminToken: getToken() })
+                apiPost({ action: "markNoShow", bookingId: b.bookingId, sessionToken: getSession() })
                   .then(function (res) {
                     if (res && res.ok === true) { loadAdmin(); }
                     else { nsBtn.disabled = false; nsBtn.textContent = "标记爽约"; handleAdminError(res, "标记爽约失败"); }
@@ -1094,8 +1307,8 @@
               cancelRow.appendChild(nsBtn);
               div.appendChild(cancelRow);
             }
-            /* v11：取消费用操作（已取消 / 未到诊且有费用的单） */
-            if ((cancelled || noshow) && Number(b.cancelFee) > 0) {
+            /* v11：取消费用操作（已取消 / 未到诊且有费用的单）。v22：只给前台/管理者。 */
+            if ((cancelled || noshow) && Number(b.cancelFee) > 0 && canDo("pay")) {
               var feeRow = document.createElement("div");
               feeRow.className = "pay-row";
               var feeTag = document.createElement("span");
@@ -1116,7 +1329,7 @@
                 waiveBtn.textContent = "豁免";
                 waiveBtn.addEventListener("click", function () {
                   waiveBtn.disabled = true;
-                  apiPost({ action: "waiveCancelFee", bookingId: b.bookingId, reason: reasonInput.value, adminToken: getToken() })
+                  apiPost({ action: "waiveCancelFee", bookingId: b.bookingId, reason: reasonInput.value, sessionToken: getSession() })
                     .then(function (res) {
                       if (res && res.ok === true) { loadAdmin(); }
                       else { waiveBtn.disabled = false; handleAdminError(res, "豁免失败"); }
@@ -1133,7 +1346,7 @@
                 feePaidBtn.textContent = "标记已收";
                 feePaidBtn.addEventListener("click", function () {
                   feePaidBtn.disabled = true;
-                  apiPost({ action: "markCancelFeePaid", bookingId: b.bookingId, adminToken: getToken() })
+                  apiPost({ action: "markCancelFeePaid", bookingId: b.bookingId, sessionToken: getSession() })
                     .then(function (res) {
                       if (res && res.ok === true) { loadAdmin(); }
                       else { feePaidBtn.disabled = false; handleAdminError(res, "标记已收失败"); }
@@ -1151,7 +1364,7 @@
                 feeUndoBtn.textContent = "改回未收";
                 feeUndoBtn.addEventListener("click", function () {
                   feeUndoBtn.disabled = true;
-                  apiPost({ action: "unmarkCancelFee", bookingId: b.bookingId, adminToken: getToken() })
+                  apiPost({ action: "unmarkCancelFee", bookingId: b.bookingId, sessionToken: getSession() })
                     .then(function (res) {
                       if (res && res.ok === true) { loadAdmin(); }
                       else { feeUndoBtn.disabled = false; handleAdminError(res, "改回未收失败"); }
@@ -1208,7 +1421,7 @@
               delete btn.dataset.armed;
               btn.textContent = "解除";
               btn.disabled = true;
-              apiPost({ action: "unblock", row: bl.row, adminToken: getToken() })
+              apiPost({ action: "unblock", row: bl.row, sessionToken: getSession() })
                 .then(function (res) {
                   if (res && res.ok === true) {
                     loadAdmin();
@@ -1263,7 +1476,7 @@
         }
 
         function loadWaitlist() {
-          if (!getToken()) { askToken(); return; }
+          if (!getSession()) { askLogin(); return; }
           var list = $("waitlist-list");
           list.innerHTML = "";
           $("waitlist-empty").classList.add("hidden");
@@ -1272,7 +1485,7 @@
             clinic: $("wl-filter-clinic").value,
             doctor: $("wl-filter-doctor").value,
             status: $("wl-filter-status").value,
-            adminToken: getToken()
+            sessionToken: getSession()
           }).then(function (res) {
             if (!res || res.ok !== true) {
               handleAdminError(res, "加载候补名单失败");
@@ -1331,7 +1544,7 @@
                 notifyBtn.textContent = "通知";
                 notifyBtn.addEventListener("click", function () {
                   notifyBtn.disabled = true;
-                  apiPost({ action: "notifyWaitlist", id: w.id, adminToken: getToken() })
+                  apiPost({ action: "notifyWaitlist", id: w.id, sessionToken: getSession() })
                     .then(function (res) {
                       if (res && res.ok === true) { loadWaitlist(); }
                       else { notifyBtn.disabled = false; handleAdminError(res, "通知失败"); }
@@ -1349,7 +1562,7 @@
               convertBtn.textContent = "标记已约";
               convertBtn.addEventListener("click", function () {
                 convertBtn.disabled = true;
-                apiPost({ action: "convertWaitlist", id: w.id, adminToken: getToken() })
+                apiPost({ action: "convertWaitlist", id: w.id, sessionToken: getSession() })
                   .then(function (res) {
                     if (res && res.ok === true) { loadWaitlist(); }
                     else { convertBtn.disabled = false; handleAdminError(res, "标记已约失败"); }
@@ -1375,7 +1588,7 @@
                 }
                 delete cancelBtn.dataset.armed;
                 cancelBtn.disabled = true;
-                apiPost({ action: "cancelWaitlist", id: w.id, adminToken: getToken() })
+                apiPost({ action: "cancelWaitlist", id: w.id, sessionToken: getSession() })
                   .then(function (res) {
                     if (res && res.ok === true) { loadWaitlist(); }
                     else { cancelBtn.disabled = false; cancelBtn.textContent = "取消"; handleAdminError(res, "取消失败"); }
@@ -1415,7 +1628,7 @@
             action: "addWaitlist", clinic: clinic, doctor: doctor, service: service,
             date: date, start: start, name: name,
             phone: $("wl-phone").value.trim(), email: $("wl-email").value.trim(),
-            note: $("wl-note").value.trim(), adminToken: getToken()
+            note: $("wl-note").value.trim(), sessionToken: getSession()
           }).then(function (res) {
             btn.disabled = false;
             if (res && res.ok === true) {
@@ -1466,11 +1679,11 @@
         }
 
         function loadServices() {
-          if (!getToken()) { askToken(); return; }
+          if (!getSession()) { askLogin(); return; }
           var list = $("services-list");
           list.innerHTML = "";
           $("services-empty").classList.add("hidden");
-          apiGet("services", { adminToken: getToken() }).then(function (res) {
+          apiGet("services", { sessionToken: getSession() }).then(function (res) {
             if (!res || res.ok !== true) {
               handleAdminError(res, "加载服务项目失败");
               return;
@@ -1528,7 +1741,7 @@
               }
               delete delBtn.dataset.armed;
               delBtn.disabled = true;
-              apiPost({ action: "deleteService", id: s.id, adminToken: getToken() })
+              apiPost({ action: "deleteService", id: s.id, sessionToken: getSession() })
                 .then(function (res) {
                   if (res && res.ok === true) { loadServices(); }
                   else {
@@ -1613,7 +1826,7 @@
             apiPost({
               action: "updateService", id: s.id, name: name, category: catS.value,
               minutes: minutes, displayMinutes: dispI.value.trim(), price: price,
-              status: statusS.value, adminToken: getToken()
+              status: statusS.value, sessionToken: getSession()
             }).then(function (res) {
               if (res && res.ok === true) { loadServices(); }
               else {
@@ -1660,7 +1873,7 @@
           apiPost({
             action: "addService", name: name, category: $("sv-category").value,
             minutes: minutes, displayMinutes: $("sv-display").value.trim(), price: price,
-            adminToken: getToken()
+            sessionToken: getSession()
           }).then(function (res) {
             btn.disabled = false;
             if (res && res.ok === true) {
@@ -1680,9 +1893,177 @@
           });
         });
 
+        /* ---------- v22：后台账号管理（仅管理者） ---------- */
+        function loadAccounts() {
+          if (!getSession()) { askLogin(); return; }
+          var list = $("accounts-list");
+          list.innerHTML = "正在加载账号…";
+          apiGet("listAccounts", { sessionToken: getSession() }).then(function (res) {
+            if (!res || res.ok !== true) {
+              list.innerHTML = "";
+              handleAdminError(res, "加载账号失败");
+              return;
+            }
+            list.innerHTML = "";
+            (res.accounts || []).forEach(function (a) {
+              var div = document.createElement("div");
+              div.className = "block-item";
+              var b = document.createElement("b");
+              b.textContent = (a.name || "") + "（" + a.role + "）";
+              div.appendChild(b);
+              var meta = document.createElement("span");
+              meta.className = "reason";
+              meta.textContent = a.account + " · " + (a.status || "") + (a.created ? " · 创建于 " + a.created : "");
+              div.appendChild(meta);
+              var row = document.createElement("div");
+              row.className = "pay-row";
+              if (a.account !== state.userAccount) {
+                var resetBtn = document.createElement("button");
+                resetBtn.type = "button";
+                resetBtn.className = "pay-btn";
+                resetBtn.textContent = "重置密码";
+                resetBtn.addEventListener("click", function () {
+                  var np = window.prompt("给 " + a.account + " 设置新密码（至少 6 位）：", "");
+                  if (np === null) return;
+                  np = String(np).trim();
+                  if (np.length < 6) { showError("新密码至少 6 位。"); return; }
+                  apiPost({ action: "resetAccountPassword", sessionToken: getSession(), account: a.account, password: np }).then(function (r) {
+                    if (r && r.ok === true) { showError(""); hideError(); loadAccounts(); }
+                    else { handleAdminError(r, "重置密码失败"); }
+                  }).catch(function () { showError("网络异常，重置没有成功，请再试一次。"); });
+                });
+                row.appendChild(resetBtn);
+                var toggleBtn = document.createElement("button");
+                toggleBtn.type = "button";
+                toggleBtn.className = "pay-btn";
+                toggleBtn.textContent = a.status === "启用" ? "停用" : "启用";
+                toggleBtn.addEventListener("click", function () {
+                  var next = a.status === "启用" ? "停用" : "启用";
+                  apiPost({ action: "updateAccount", sessionToken: getSession(), account: a.account, status: next }).then(function (r) {
+                    if (r && r.ok === true) { loadAccounts(); }
+                    else { handleAdminError(r, "更新账号失败"); }
+                  }).catch(function () { showError("网络异常，请再试一次。"); });
+                });
+                row.appendChild(toggleBtn);
+                var delBtn = document.createElement("button");
+                delBtn.type = "button";
+                delBtn.className = "pay-btn danger";
+                delBtn.textContent = "删除";
+                delBtn.addEventListener("click", function () {
+                  if (!delBtn.dataset.armed) {
+                    delBtn.dataset.armed = "1";
+                    delBtn.textContent = "再点一次确认删除";
+                    setTimeout(function () { if (delBtn.dataset.armed) { delete delBtn.dataset.armed; delBtn.textContent = "删除"; } }, 5000);
+                    return;
+                  }
+                  apiPost({ action: "deleteAccount", sessionToken: getSession(), account: a.account }).then(function (r) {
+                    if (r && r.ok === true) { loadAccounts(); }
+                    else if (r && r.error === "cannot_delete_last_admin") { showError("不能删除最后一个管理者账号。"); }
+                    else { handleAdminError(r, "删除账号失败"); }
+                  }).catch(function () { showError("网络异常，删除没有成功，请再试一次。"); });
+                });
+                row.appendChild(delBtn);
+              } else {
+                var selfTag = document.createElement("span");
+                selfTag.className = "reason";
+                selfTag.textContent = "当前登录账号（改密码请点右上角“改密码”）";
+                row.appendChild(selfTag);
+              }
+              div.appendChild(row);
+              list.appendChild(div);
+            });
+            if (!(res.accounts || []).length) list.innerHTML = "<div class='empty'>还没有后台账号。</div>";
+          }).catch(function () {
+            list.innerHTML = "";
+            showError("网络异常，账号没能加载出来，请刷新重试。");
+          });
+        }
+        $("account-form").addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          var errEl = $("account-err");
+          errEl.classList.remove("show");
+          errEl.textContent = "";
+          var account = $("account-id").value.trim();
+          var name = $("account-name").value.trim();
+          var role = $("account-role").value;
+          var pw = $("account-password").value;
+          if (!account || !name || !pw) {
+            errEl.textContent = "账号、姓名、密码都要填。";
+            errEl.classList.add("show");
+            return;
+          }
+          if (pw.length < 6) {
+            errEl.textContent = "密码至少 6 位。";
+            errEl.classList.add("show");
+            return;
+          }
+          var btn = $("account-submit");
+          btn.disabled = true;
+          apiPost({ action: "createAccount", sessionToken: getSession(), account: account, name: name, role: role, password: pw }).then(function (res) {
+            btn.disabled = false;
+            if (res && res.ok === true) {
+              $("account-ok").classList.add("show");
+              $("account-id").value = "";
+              $("account-name").value = "";
+              $("account-password").value = "";
+              loadAccounts();
+            } else if (res && res.error === "account_exists") {
+              errEl.textContent = "这个账号已经存在了。";
+              errEl.classList.add("show");
+            } else if (res && res.error === "invalid_account") {
+              errEl.textContent = "账号格式不对：请输入手机号或邮箱。";
+              errEl.classList.add("show");
+            } else {
+              handleAdminError(res, "创建账号失败");
+            }
+          }).catch(function () {
+            btn.disabled = false;
+            showError("网络异常，创建没有成功，请再试一次。");
+          });
+        });
+
+        /* ---------- v22：改密码（登录人自己改） ---------- */
+        $("change-password-btn").addEventListener("click", function () {
+          $("password-modal").classList.add("show");
+          $("password-old").focus();
+        });
+        $("password-cancel").addEventListener("click", function () {
+          $("password-modal").classList.remove("show");
+          $("password-err").classList.remove("show");
+        });
+        $("password-form").addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          var err = $("password-err");
+          var oldPw = $("password-old").value;
+          var newPw = $("password-new").value;
+          var newPw2 = $("password-new2").value;
+          function fail(msg) { err.textContent = msg; err.classList.add("show"); }
+          if (!oldPw || !newPw) return fail("旧密码和新密码都要填。");
+          if (newPw.length < 6) return fail("新密码至少 6 位。");
+          if (newPw !== newPw2) return fail("两次输入的新密码不一致。");
+          apiPost({ action: "changePassword", sessionToken: getSession(), oldPassword: oldPw, newPassword: newPw }).then(function (res) {
+            if (res && res.ok === true) {
+              $("password-modal").classList.remove("show");
+              $("password-old").value = "";
+              $("password-new").value = "";
+              $("password-new2").value = "";
+              err.classList.remove("show");
+              clearSession();
+              state.role = ""; state.userName = ""; state.userAccount = "";
+              applyRoleUI();
+              askLogin();
+              showError("密码已改好，请用新密码重新登录。");
+            } else if (res && res.error === "bad_old_password") {
+              fail("旧密码不对，请重新输入。");
+            } else {
+              fail("改密码失败" + (res && res.error ? "：" + res.error : "，请再试一次。"));
+            }
+          }).catch(function () { fail("网络异常，请再试一次。"); });
+        });
+
         /* ---------- v13：病人管理 ---------- */
         function searchPatients() {
-          if (!getToken()) { askToken(); return; }
+          if (!getSession()) { askLogin(); return; }
           var q = $("pt-q").value.trim();
           var errEl = $("pt-err");
           errEl.classList.remove("show");
@@ -1695,7 +2076,7 @@
           $("patients-list").innerHTML = "";
           $("patients-empty").textContent = "搜索中……";
           $("patients-empty").classList.remove("hidden");
-          apiGet("patientSearch", { q: q, adminToken: getToken() }).then(function (res) {
+          apiGet("patientSearch", { q: q, sessionToken: getSession() }).then(function (res) {
             if (!res || res.ok !== true) {
               $("patients-empty").textContent = "搜索失败，请再试一次。";
               handleAdminError(res, "搜索失败");
@@ -1745,6 +2126,8 @@
               noteEl.textContent = "备注：" + pt.note;
               div.appendChild(noteEl);
             }
+            /* v22：病人管理操作（禁约/预付/充值/备注）只给管理者；医生只看病人资料 */
+            if (state.role === "管理者") {
             /* 第一行操作：切换网上预约（禁止须两步确认）、切换预付要求 */
             var row = document.createElement("div");
             row.className = "pay-row";
@@ -1764,7 +2147,7 @@
               }
               delete toggleBtn.dataset.armed;
               toggleBtn.disabled = true;
-              apiPost({ action: "setPatientFlags", email: pt.email, onlineBooking: next, adminToken: getToken() })
+              apiPost({ action: "setPatientFlags", email: pt.email, onlineBooking: next, sessionToken: getSession() })
                 .then(function (res) {
                   if (res && res.ok === true) { searchPatients(); }
                   else { toggleBtn.disabled = false; handleAdminError(res, "操作失败"); }
@@ -1782,7 +2165,7 @@
             prepayBtn.addEventListener("click", function () {
               var next = pt.prepayRequired === "需预付" ? "无" : "需预付";
               prepayBtn.disabled = true;
-              apiPost({ action: "setPatientFlags", email: pt.email, prepayRequired: next, adminToken: getToken() })
+              apiPost({ action: "setPatientFlags", email: pt.email, prepayRequired: next, sessionToken: getSession() })
                 .then(function (res) {
                   if (res && res.ok === true) { searchPatients(); }
                   else { prepayBtn.disabled = false; handleAdminError(res, "操作失败"); }
@@ -1816,7 +2199,7 @@
                 return;
               }
               topBtn.disabled = true;
-              apiPost({ action: "addPrepaidBalance", email: pt.email, amount: amount, adminToken: getToken() })
+              apiPost({ action: "addPrepaidBalance", email: pt.email, amount: amount, sessionToken: getSession() })
                 .then(function (res) {
                   if (res && res.ok === true) { searchPatients(); }
                   else { topBtn.disabled = false; handleAdminError(res, "充值失败"); }
@@ -1840,7 +2223,7 @@
             noteBtn.textContent = "保存备注";
             noteBtn.addEventListener("click", function () {
               noteBtn.disabled = true;
-              apiPost({ action: "setPatientFlags", email: pt.email, note: noteInput.value.trim(), adminToken: getToken() })
+              apiPost({ action: "setPatientFlags", email: pt.email, note: noteInput.value.trim(), sessionToken: getSession() })
                 .then(function (res) {
                   if (res && res.ok === true) { searchPatients(); }
                   else { noteBtn.disabled = false; handleAdminError(res, "保存失败"); }
@@ -1852,6 +2235,7 @@
             });
             topRow.appendChild(noteBtn);
             div.appendChild(topRow);
+            } /* end 管理者 only */
             list.appendChild(div);
           });
         }
@@ -2133,7 +2517,7 @@
             plan = pparts.join(" | ");
           }
           return {
-            action: "saveNote", adminToken: getToken(),
+            action: "saveNote", sessionToken: getSession(),
             bookingId: noteState.booking.bookingId, type: noteState.type,
             complaint: complaint, tongue: tongue, pulse: pulse, pattern: pattern,
             methods: methods, points: points, side: d.side, retention: d.retention,
@@ -2157,7 +2541,7 @@
           $("note-title").textContent = "写病历";
           $("note-form").innerHTML = '<p style="font-size:14px;color:var(--ink-soft);">正在加载病历…</p>';
           $("note-modal").classList.add("show");
-          apiGet("getNote", { bookingId: b.bookingId, adminToken: getToken() }).then(function (res) {
+          apiGet("getNote", { bookingId: b.bookingId, sessionToken: getSession() }).then(function (res) {
             if (!res || res.ok !== true) {
               handleAdminError(res, "病历加载失败");
               $("note-modal").classList.remove("show");
@@ -2239,7 +2623,7 @@
           $("form-view-meta").textContent = "正在加载…";
           $("form-view-body").innerHTML = "";
           $("form-view-modal").classList.add("show");
-          apiGet("getForm", { formId: formId, adminToken: getToken() }).then(function (res) {
+          apiGet("getForm", { formId: formId, sessionToken: getSession() }).then(function (res) {
             if (!res || res.ok !== true) {
               handleAdminError(res, "表单加载失败");
               $("form-view-modal").classList.remove("show");
@@ -2279,7 +2663,7 @@
           $("receipt-status").textContent = "";
           $("receipt-email").disabled = false;
           $("receipt-modal").classList.add("show");
-          apiPost({ action: "getReceipt", bookingId: bookingId, adminToken: getToken() })
+          apiPost({ action: "getReceipt", bookingId: bookingId, sessionToken: getSession() })
             .then(function (res) {
               if (res && res.ok === true) {
                 $("receipt-body").innerHTML = res.html || "";
@@ -2301,7 +2685,7 @@
           var btn = $("receipt-email");
           btn.disabled = true;
           btn.textContent = "正在发送…";
-          apiPost({ action: "emailReceipt", bookingId: receiptBookingId, adminToken: getToken() })
+          apiPost({ action: "emailReceipt", bookingId: receiptBookingId, sessionToken: getSession() })
             .then(function (res) {
               btn.disabled = false;
               btn.textContent = "发邮件给病人";
@@ -2337,7 +2721,7 @@
             service: $("report-service").value,
             status: st ? st.value : "all",
             clientType: ct ? ct.value : "all",
-            adminToken: getToken()
+            sessionToken: getSession()
           };
         }
         function setReportRange(kind) {
@@ -2379,7 +2763,7 @@
         }
 
         function loadReport() {
-          if (!getToken()) { askToken(); return; }
+          if (!getSession()) { askLogin(); return; }
           hideError();
           var p = reportParams();
           if (!p.start || !p.end) { showError("请先选好开始和结束日期。"); return; }
@@ -2389,7 +2773,7 @@
           /* v15：年度对比不按日期范围筛，后端忽略 start/end 与筛选条件。 */
           var types = ["summary", "revenue", "appointments", "payments", "receivables", "promo", "yearly"];
           Promise.all(types.map(function (t) {
-            var q = { type: t, start: p.start, end: p.end, adminToken: p.adminToken };
+            var q = { type: t, start: p.start, end: p.end, sessionToken: p.sessionToken };
             if (p.clinic) q.clinic = p.clinic;
             if (p.doctor) q.doctor = p.doctor;
             if (p.service) q.service = p.service;
@@ -2430,7 +2814,7 @@
         }
         function reloadAppointmentsOnly() {
           var p = reportParams();
-          var q = { type: "appointments", start: p.start, end: p.end, adminToken: p.adminToken, status: p.status, clientType: p.clientType };
+          var q = { type: "appointments", start: p.start, end: p.end, sessionToken: p.sessionToken, status: p.status, clientType: p.clientType };
           if (p.clinic) q.clinic = p.clinic;
           if (p.doctor) q.doctor = p.doctor;
           if (p.service) q.service = p.service;
@@ -2664,7 +3048,7 @@
           apiPost({
             action: "block", doctor: doctor, clinic: clinic,
             date: date, start: start, end: end, reason: reason,
-            adminToken: getToken()
+            sessionToken: getSession()
           }).then(function (res) {
             btn.disabled = false;
             if (res && res.ok === true) {
@@ -2710,7 +3094,7 @@
           btn.textContent = "正在发送…";
           apiPost({
             action: "bulkMail", subject: subject, body: body,
-            dryRun: dryRun, adminToken: getToken()
+            dryRun: dryRun, sessionToken: getSession()
           }).then(function (res) {
             btn.disabled = false;
             btn.textContent = "发送群发邮件";
