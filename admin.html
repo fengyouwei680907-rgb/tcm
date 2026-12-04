@@ -303,7 +303,31 @@
       .pay-opt input[type="number"] { width: 88px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13.5px; }
       .pay-opt input[type="number"]:disabled { opacity: .45; }
       .pay-sum { font-size: 13.5px; color: var(--ink-soft); }
-      /* v18：收据弹窗 + 打印（只印收据本体） */
+      /* v33：病人面板（日历/周视图点病人名） */
+      .patient-panel { max-width: 880px; max-height: 88vh; overflow-y: auto; }
+      .pp-section { margin: 0 0 18px; }
+      .pp-section h3 { margin: 0 0 8px; font-size: 16px; }
+      .pp-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 18px; font-size: 14px; }
+      .pp-grid .k { color: var(--ink-soft); }
+      .pp-totals { font-size: 14.5px; font-weight: 700; }
+      .pp-totals .sub { font-weight: 400; color: var(--ink-soft); font-size: 13.5px; }
+      .pp-appt { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; margin: 0 0 8px; }
+      .pp-ctl { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 14px; }
+      .pp-appt .top { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 14px; }
+      .pp-appt .top .jump { font-weight: 700; cursor: pointer; background: none; border: none; padding: 0; color: var(--ink); font: inherit; text-align: left; }
+      .pp-appt .top .jump:hover { text-decoration: underline; }
+      .pp-appt .meta { font-size: 13.5px; color: var(--ink-soft); margin-top: 3px; }
+      .pp-appt .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+      .pp-appt .mini-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; width: 100%; }
+      .pp-appt .mini-form select, .pp-appt .mini-form input[type="date"], .pp-appt .mini-form input[type="number"] {
+        padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13.5px; background: var(--surface); color: var(--ink);
+      }
+      .pp-appt .mini-form input[type="number"] { width: 96px; }
+      .pp-stmt-table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 8px 0 4px; }
+      .pp-stmt-table th, .pp-stmt-table td { padding: 6px 7px; border-bottom: 1px solid var(--line); text-align: left; }
+      .pp-stmt-table th { background: var(--surface-2); font-size: 12.5px; }
+      .pp-stmt-table td.num, .pp-stmt-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+      .pp-stmt-table tr.total td { font-weight: 700; border-top: 2px solid var(--ink-soft); }      /* v18：收据弹窗 + 打印（只印收据本体） */
       .receipt-modal { max-width: 680px; max-height: 88vh; overflow-y: auto; }
       #receipt-body { border: 1px solid var(--line); border-radius: 8px; padding: 16px; background: #fff; }
       #receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
@@ -398,6 +422,7 @@
         .week-daycol { min-width: 132px; }
         .week-gutter { width: 44px; }
         .field input, .field select, .field textarea { max-width: 100%; }
+        .pp-grid { grid-template-columns: 1fr; } /* v33：病人面板资料窄屏回单栏 */
       }
       /* v23：病历打印——平时隐藏，打印时只印病历本体 */
       #note-print-area { display: none; font-family: Arial, Helvetica, sans-serif; color: #222; }
@@ -454,12 +479,12 @@
         </div>
         <div class="month-grid hidden" id="month-grid"></div>
         <div class="view-toggle" role="group" aria-label="预约显示方式">
-          <button type="button" id="view-toggle-list" class="active">列表</button>
-          <button type="button" id="view-toggle-cal">日历</button>
+          <button type="button" id="view-toggle-list">列表</button>
+          <button type="button" id="view-toggle-cal" class="active">日历</button>
           <button type="button" id="view-toggle-week">周视图</button>
         </div>
-        <div id="appt-list"></div>
-        <div id="appt-cal" class="hidden"></div>
+        <div id="appt-list" class="hidden"></div>
+        <div id="appt-cal"></div>
         <!-- v30：周视图（横屏：一周 7 天作列 / 一天 1 列，时间作行） -->
         <div id="appt-week" class="hidden">
           <div class="week-nav">
@@ -960,6 +985,18 @@
       </div>
     </div>
 
+    <!-- v33：病人面板（日历/周视图点病人名，只显示该病人） -->
+    <div class="modal-backdrop" id="patient-panel-modal">
+      <div class="modal patient-panel" role="dialog" aria-modal="true" aria-labelledby="pp-title">
+        <h2 id="pp-title">病人</h2>
+        <p id="pp-sub"></p>
+        <div id="pp-body"></div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="submit-btn" id="pp-close" style="flex:1;background:#888;">关闭</button>
+        </div>
+      </div>
+    </div>
+
     <!-- v30：周视图点预约色块 → 改时间（只改日期与开始时间，不改诊所/服务） -->
     <div class="modal-backdrop" id="week-resched-modal">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="week-resched-title">
@@ -1249,6 +1286,7 @@
             return;
           }
           $("admin-date").value = todayToronto();
+          setView("cal"); /* v33：默认日历版（按钮状态与显隐在数据回来前就先对上） */
           renderWeekStrip();
           $("block-date").value = $("admin-date").value;
           $("wl-date").value = todayToronto();
@@ -1601,7 +1639,7 @@
         };
         var CAL_PX_MIN = 1.5; /* 日历每分钟高度（30 分钟一行 = 45px） */
         var CAL_GUTTER = 54; /* 左侧时间轴宽度 px */
-        var apptView = "list"; /* list | cal | week，默认列表 */
+        var apptView = "cal"; /* list | cal | week，默认日历（v33 起默认日历版） */
         function setView(v) {
           var old = apptView;
           apptView = v;
@@ -1675,6 +1713,11 @@
           var st = (b.status || "");
           return st === "已取消" || st.toLowerCase() === "cancelled" || st === "未到诊";
         }
+        /* 已取消的预约不在日历/周视图显示（名字也不显示）；未到诊仍灰显 */
+        function isCancelledOnly_(b) {
+          var st = (b.status || "");
+          return st === "已取消" || st.toLowerCase() === "cancelled";
+        }
         /* 给预约分治疗室列：按开始时间贪心放进第一间空闲的治疗室；超过间数的挤在最后一列（按 v25 不应发生，兜底） */
         function assignCalColumns(rows, rooms) {
           var sorted = rows.slice().sort(function (a, b) {
@@ -1717,7 +1760,7 @@
         function renderCalendar() {
           var cal = $("appt-cal");
           cal.innerHTML = "";
-          var rows = state.bookings.slice().sort(function (a, b) {
+          var rows = state.bookings.filter(function (b) { return !isCancelledOnly_(b); }).sort(function (a, b) {
             return (a.start || "") < (b.start || "") ? -1 : 1;
           });
           $("appt-empty").classList.toggle("hidden", rows.length > 0);
@@ -1811,6 +1854,12 @@
             var nm = document.createElement("span");
             nm.className = "nm";
             nm.textContent = b.name || "";
+            /* v33：点病人名开病人面板（只显示该病人）；没邮箱的单没有面板，走色块原来的行为 */
+            nm.addEventListener("click", function (ev) {
+              if (!b.email) return;
+              ev.stopPropagation();
+              openPatientPanel(b.email, b.name);
+            });
             if (!cancelled && isInitialAppt(b)) {
               var nw = document.createElement("span");
               nw.className = "new-tag";
@@ -2011,6 +2060,7 @@
             });
             /* 预约色块：与日历视图同色、同角标；重叠的按治疗室分列 */
             var rows = state.weekBookings.filter(function (b) {
+              if (isCancelledOnly_(b)) return false;
               if (b.date !== iso) return false;
               if (clinicF && b.clinic !== clinicF) return false;
               if (doctorF && b.doctor !== doctorF) return false;
@@ -2040,6 +2090,12 @@
               var nm = document.createElement("span");
               nm.className = "nm";
               nm.textContent = b.name || "";
+              /* v33：点病人名开病人面板（只显示该病人）；没邮箱的单没有面板，走色块原来的行为 */
+              nm.addEventListener("click", function (ev) {
+                if (!b.email) return;
+                ev.stopPropagation();
+                openPatientPanel(b.email, b.name);
+              });
               if (!cancelled && isInitialAppt(b)) {
                 var nw = document.createElement("span");
                 nw.className = "new-tag";
@@ -2475,6 +2531,702 @@
             fail("网络异常，请再试一次。");
           });
         });
+        /* ---------- v33：病人面板（日历/周视图点病人名，只显示该病人） ---------- */
+        /* 花费合计（前端版，与后端 patientSpending_ 同口径；入参是 publicBooking_ 形状的列表，
+           应付/实收都用后端已算好的 finalPrice / paidTotal / herbAmount / herbHst 字段）。
+           statement 按时间段筛完后也用它算该时间段的合计。 */
+        function ppRound2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+        function sumPatientSpending(rows) {
+          var t = { totalBilled: 0, totalPaid: 0, outstanding: 0, cancelFees: 0, cancelFeesPaid: 0, appointments: 0, attended: 0, cancelled: 0 };
+          (rows || []).forEach(function (b) {
+            t.appointments++;
+            if (b.status === "已取消" || b.status === "未到诊") {
+              t.cancelled++;
+              var fee = Number(b.cancelFee) || 0;
+              if (fee > 0) {
+                t.cancelFees = ppRound2(t.cancelFees + fee);
+                if (b.cancelFeeStatus === "已收") t.cancelFeesPaid = ppRound2(t.cancelFeesPaid + fee);
+              }
+              return;
+            }
+            t.attended++;
+            var billed = ppRound2((Number(b.finalPrice) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
+            t.totalBilled = ppRound2(t.totalBilled + billed);
+            if (b.payStatus === "已付") {
+              t.totalPaid = ppRound2(t.totalPaid + (Number(b.paidTotal) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
+            } else {
+              t.outstanding = ppRound2(t.outstanding + billed);
+            }
+          });
+          t.totalPaid = ppRound2(t.totalPaid + t.cancelFeesPaid);
+          return t;
+        }
+        var patientPanel = { email: "", name: "", data: null, stmt: null };
+        function openPatientPanel(email, name) {
+          patientPanel.email = email;
+          patientPanel.name = name || "";
+          patientPanel.data = null;
+          patientPanel.stmt = null;
+          $("pp-title").textContent = name || email;
+          $("pp-sub").textContent = "正在加载…";
+          $("pp-body").innerHTML = "";
+          $("patient-panel-modal").classList.add("show");
+          refreshPatientPanel();
+        }
+        function closePatientPanel() { $("patient-panel-modal").classList.remove("show"); }
+        $("pp-close").addEventListener("click", closePatientPanel);
+        function refreshPatientPanel() {
+          var email = patientPanel.email;
+          if (!email) return;
+          apiGet("patientDetail", { email: email, sessionToken: getSession() }).then(function (res) {
+            if (!res || res.ok !== true) {
+              $("pp-sub").textContent = "";
+              var err = document.createElement("p");
+              err.className = "err show";
+              err.textContent = "病人资料没能加载出来" + (res && res.error ? "：" + res.error : "，请再试一次。");
+              $("pp-body").innerHTML = "";
+              $("pp-body").appendChild(err);
+              return;
+            }
+            patientPanel.data = res;
+            renderPatientPanel(res);
+          }).catch(function () {
+            $("pp-sub").textContent = "";
+            var err = document.createElement("p");
+            err.className = "err show";
+            err.textContent = "网络异常，病人资料没能加载出来，请再试一次。";
+            $("pp-body").innerHTML = "";
+            $("pp-body").appendChild(err);
+          });
+        }
+        /* 面板里做完一项后：刷新面板数据，同时刷新身后的日历/列表 */
+        function refreshPanelAndCalendar() { refreshPatientPanel(); loadAdmin(); }
+        /* 点预约标题跳到当天：关面板、切到那天（仍在日历/周视图），列表里那一行保持展开 */
+        function ppJumpToDay(b) {
+          expandedBookingId = b.bookingId || b.id || "";
+          closePatientPanel();
+          setAdminDate(b.date);
+        }
+        function ppTwoStep(btn, label, confirmLabel, fn) {
+          if (!btn.dataset.armed) {
+            btn.dataset.armed = "1";
+            btn.textContent = confirmLabel;
+            setTimeout(function () {
+              if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = label; }
+            }, 5000);
+            return;
+          }
+          delete btn.dataset.armed;
+          btn.disabled = true;
+          fn(function () { btn.disabled = false; btn.textContent = label; });
+        }
+        function renderPatientPanel(res) {
+          var pt = res.patient || null;
+          var list = res.appointments || [];
+          var totals = res.totals || sumPatientSpending(list);
+          $("pp-sub").textContent = (pt && pt.email ? pt.email : patientPanel.email) +
+            " · " + list.length + " 个预约" +
+            (res.inPatientTable ? "" : " · 该病人不在病人资料表里（只显示预约与花费）");
+          var body = $("pp-body");
+          body.innerHTML = "";
+          /* ---- 基本资料（前台只见姓名/电话/邮箱） ---- */
+          var infoSec = document.createElement("div");
+          infoSec.className = "pp-section";
+          var infoH = document.createElement("h3");
+          infoH.textContent = "病人资料";
+          infoSec.appendChild(infoH);
+          var grid = document.createElement("div");
+          grid.className = "pp-grid";
+          var rows;
+          if (state.role === "前台") {
+            rows = [["姓名", pt && pt.name], ["电话", pt && pt.phone], ["邮箱", pt && pt.email]];
+          } else if (pt) {
+            rows = [
+              ["姓名", pt.name], ["电话", pt.phone], ["邮箱", pt.email],
+              ["年龄", pt.age], ["性别", pt.gender], ["婚姻状况", pt.maritalStatus],
+              ["生日", pt.dateOfBirth], ["职业", pt.occupation], ["地址", pt.address],
+              ["家庭医生", pt.familyDoctor], ["保险公司", pt.insurer], ["保险号", pt.memberNumber],
+              ["团体号", pt.groupNumber], ["提醒偏好", pt.reminderPref], ["累计预约", pt.visitCount]
+            ];
+          } else {
+            rows = [["姓名", patientPanel.name], ["电话", (list[0] && list[0].phone) || ""], ["邮箱", patientPanel.email]];
+          }
+          rows.forEach(function (kv) {
+            var k = document.createElement("span");
+            k.className = "k";
+            k.textContent = kv[0] + "：";
+            var v = document.createElement("span");
+            v.textContent = (kv[1] === undefined || kv[1] === null || kv[1] === "") ? "—" : String(kv[1]);
+            grid.appendChild(k);
+            grid.appendChild(v);
+          });
+          infoSec.appendChild(grid);
+          body.appendChild(infoSec);
+          /* ---- 管控（只给管理者，且病人须在资料表里） ---- */
+          if (state.role === "管理者" && pt && res.inPatientTable) {
+            var ctlSec = document.createElement("div");
+            ctlSec.className = "pp-section";
+            var ctlH = document.createElement("h3");
+            ctlH.textContent = "网上预约管理";
+            ctlSec.appendChild(ctlH);
+            var tags = document.createElement("div");
+            tags.className = "pp-ctl";
+            var tag1 = document.createElement("span");
+            tag1.className = "tag " + (pt.onlineBooking === "禁止" ? "tag-cancelled" : "tag-ok");
+            tag1.textContent = "网上预约：" + (pt.onlineBooking || "正常");
+            tags.appendChild(tag1);
+            var tag2 = document.createElement("span");
+            tag2.className = "tag " + (pt.prepayRequired === "需预付" ? "tag-cancelled" : "tag-ok");
+            tag2.textContent = "预付：" + (pt.prepayRequired || "无");
+            tags.appendChild(tag2);
+            var bal = document.createElement("span");
+            bal.className = "reason";
+            bal.textContent = "预付余额 $" + fmtMoney(pt.prepaidBalance || 0);
+            tags.appendChild(bal);
+            if (pt.note) {
+              var noteEl = document.createElement("span");
+              noteEl.className = "reason";
+              noteEl.textContent = "备注：" + pt.note;
+              tags.appendChild(noteEl);
+            }
+            ctlSec.appendChild(tags);
+            var row1 = document.createElement("div");
+            row1.className = "pay-row";
+            var toggleBtn = document.createElement("button");
+            toggleBtn.type = "button";
+            toggleBtn.className = "pay-btn";
+            toggleBtn.textContent = pt.onlineBooking === "禁止" ? "恢复网上预约" : "禁止网上预约";
+            toggleBtn.addEventListener("click", function () {
+              var next = pt.onlineBooking === "禁止" ? "正常" : "禁止";
+              if (next === "禁止" && !toggleBtn.dataset.armed) {
+                toggleBtn.dataset.armed = "1";
+                toggleBtn.textContent = "再点一次确认禁止";
+                setTimeout(function () {
+                  if (toggleBtn.dataset.armed) { delete toggleBtn.dataset.armed; toggleBtn.textContent = "禁止网上预约"; }
+                }, 5000);
+                return;
+              }
+              delete toggleBtn.dataset.armed;
+              toggleBtn.disabled = true;
+              apiPost({ action: "setPatientFlags", email: pt.email, onlineBooking: next, sessionToken: getSession() })
+                .then(function (r) {
+                  if (r && r.ok === true) { refreshPatientPanel(); }
+                  else { toggleBtn.disabled = false; handleAdminError(r, "操作失败"); }
+                })
+                .catch(function () { toggleBtn.disabled = false; showError("网络异常，操作没有成功，请再试一次。"); });
+            });
+            row1.appendChild(toggleBtn);
+            var prepayBtn = document.createElement("button");
+            prepayBtn.type = "button";
+            prepayBtn.className = "pay-btn";
+            prepayBtn.textContent = pt.prepayRequired === "需预付" ? "取消预付要求" : "设为需预付";
+            prepayBtn.addEventListener("click", function () {
+              var next = pt.prepayRequired === "需预付" ? "无" : "需预付";
+              prepayBtn.disabled = true;
+              apiPost({ action: "setPatientFlags", email: pt.email, prepayRequired: next, sessionToken: getSession() })
+                .then(function (r) {
+                  if (r && r.ok === true) { refreshPatientPanel(); }
+                  else { prepayBtn.disabled = false; handleAdminError(r, "操作失败"); }
+                })
+                .catch(function () { prepayBtn.disabled = false; showError("网络异常，操作没有成功，请再试一次。"); });
+            });
+            row1.appendChild(prepayBtn);
+            ctlSec.appendChild(row1);
+            var row2 = document.createElement("div");
+            row2.className = "pay-row";
+            var amtInput = document.createElement("input");
+            amtInput.type = "number";
+            amtInput.min = "0";
+            amtInput.step = "0.01";
+            amtInput.placeholder = "充值金额（加元）";
+            amtInput.setAttribute("aria-label", "充值金额");
+            amtInput.style.cssText = "flex:1;min-width:120px;";
+            row2.appendChild(amtInput);
+            var topBtn = document.createElement("button");
+            topBtn.type = "button";
+            topBtn.className = "pay-btn";
+            topBtn.textContent = "充值";
+            topBtn.addEventListener("click", function () {
+              var amount = Number(amtInput.value);
+              if (isNaN(amount) || amount <= 0) { showError("请输入大于 0 的充值金额。"); return; }
+              topBtn.disabled = true;
+              apiPost({ action: "addPrepaidBalance", email: pt.email, amount: amount, sessionToken: getSession() })
+                .then(function (r) {
+                  if (r && r.ok === true) { refreshPatientPanel(); }
+                  else { topBtn.disabled = false; handleAdminError(r, "充值失败"); }
+                })
+                .catch(function () { topBtn.disabled = false; showError("网络异常，充值没有成功，请再试一次。"); });
+            });
+            row2.appendChild(topBtn);
+            var noteInput = document.createElement("input");
+            noteInput.type = "text";
+            noteInput.value = pt.note || "";
+            noteInput.placeholder = "管理备注";
+            noteInput.setAttribute("aria-label", "管理备注");
+            noteInput.style.cssText = "flex:1;min-width:140px;";
+            row2.appendChild(noteInput);
+            var noteBtn = document.createElement("button");
+            noteBtn.type = "button";
+            noteBtn.className = "pay-btn";
+            noteBtn.textContent = "保存备注";
+            noteBtn.addEventListener("click", function () {
+              noteBtn.disabled = true;
+              apiPost({ action: "setPatientFlags", email: pt.email, note: noteInput.value.trim(), sessionToken: getSession() })
+                .then(function (r) {
+                  if (r && r.ok === true) { refreshPatientPanel(); }
+                  else { noteBtn.disabled = false; handleAdminError(r, "保存失败"); }
+                })
+                .catch(function () { noteBtn.disabled = false; showError("网络异常，保存没有成功，请再试一次。"); });
+            });
+            row2.appendChild(noteBtn);
+            ctlSec.appendChild(row2);
+            body.appendChild(ctlSec);
+          }
+          /* ---- 新建预约（三个角色都能代约，姓名/电话/邮箱按该病人预填） ---- */
+          var newRow = document.createElement("div");
+          newRow.className = "pay-row";
+          newRow.style.margin = "0 0 18px";
+          var newBtn = document.createElement("button");
+          newBtn.type = "button";
+          newBtn.className = "pay-btn";
+          newBtn.textContent = "给TA新建预约";
+          newBtn.addEventListener("click", function () {
+            closePatientPanel();
+            openAdminBook({ name: (pt && pt.name) || patientPanel.name, phone: (pt && pt.phone) || "", email: patientPanel.email });
+          });
+          newRow.appendChild(newBtn);
+          body.appendChild(newRow);
+          /* ---- 花费合计（后端算好的 totals 为准） ---- */
+          var spendSec = document.createElement("div");
+          spendSec.className = "pp-section";
+          var spendH = document.createElement("h3");
+          spendH.textContent = "花费";
+          spendSec.appendChild(spendH);
+          var spendLine = document.createElement("div");
+          spendLine.className = "pp-totals";
+          spendLine.textContent = "总消费 " + fmtMoney(totals.totalBilled) + " · 已付 " + fmtMoney(totals.totalPaid) + " · 未付 " + fmtMoney(totals.outstanding);
+          spendSec.appendChild(spendLine);
+          var spendSub = document.createElement("div");
+          spendSub.className = "pp-totals sub";
+          spendSub.textContent = totals.appointments + " 单（到诊 " + totals.attended + "，取消/爽约 " + totals.cancelled + "）" +
+            (totals.cancelFees > 0 ? " · 取消费 " + fmtMoney(totals.cancelFees) + "（已收 " + fmtMoney(totals.cancelFeesPaid) + "）" : "");
+          spendSec.appendChild(spendSub);
+          body.appendChild(spendSec);
+          /* ---- 全部预约（新的在前；点标题跳到当天） ---- */
+          var apptSec = document.createElement("div");
+          apptSec.className = "pp-section";
+          var apptH = document.createElement("h3");
+          apptH.textContent = "全部预约";
+          apptSec.appendChild(apptH);
+          if (!list.length) {
+            var empty = document.createElement("div");
+            empty.className = "empty";
+            empty.textContent = "这个病人还没有预约。";
+            apptSec.appendChild(empty);
+          }
+          list.forEach(function (b) {
+            var cancelled = (b.status || "") === "已取消";
+            var noshow = (b.status || "") === "未到诊";
+            var div = document.createElement("div");
+            div.className = "pp-appt";
+            div.dataset.bookingId = b.bookingId || b.id || "";
+            var top = document.createElement("div");
+            top.className = "top";
+            var jump = document.createElement("button");
+            jump.type = "button";
+            jump.className = "jump";
+            jump.textContent = (b.date || "") + " " + weekdayCn(b.date || "") + " · " + (CLINIC_LABEL[b.clinic] || b.clinic || "") + " · " + typeLabel(b.type);
+            jump.addEventListener("click", function () { ppJumpToDay(b); });
+            top.appendChild(jump);
+            var stTag = document.createElement("span");
+            stTag.className = "tag " + ((cancelled || noshow) ? "tag-cancelled" : "tag-ok");
+            stTag.textContent = b.status || "已约";
+            top.appendChild(stTag);
+            if (b.payStatus === "已付") {
+              var pd = document.createElement("span");
+              pd.className = "paid-badge";
+              pd.textContent = "PAID";
+              top.appendChild(pd);
+            }
+            if (b.confirmed && !cancelled && !noshow) {
+              var cf = document.createElement("span");
+              cf.className = "confirmed-badge";
+              cf.textContent = "✓ Confirmed";
+              top.appendChild(cf);
+            }
+            div.appendChild(top);
+            var meta = document.createElement("div");
+            meta.className = "meta";
+            var parts = [(b.start || "") + (b.end ? "–" + b.end : "")];
+            var billed = ppRound2((Number(b.finalPrice) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
+            if (!cancelled && !noshow) {
+              parts.push("应付 " + fmtMoney(billed));
+              if (b.payStatus === "已付") {
+                var paid = ppRound2((Number(b.paidTotal) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
+                parts.push("实收 " + fmtMoney(paid) + (b.payMethod ? "（" + b.payMethod + "）" : ""));
+              } else {
+                parts.push("未付");
+              }
+              if (Number(b.herbAmount) > 0) parts.push("中药 " + fmtMoney(b.herbAmount) + "（HST " + fmtMoney(b.herbHst) + "）");
+            }
+            if ((cancelled || noshow) && Number(b.cancelFee) > 0) {
+              parts.push("取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收"));
+            }
+            meta.textContent = parts.join("　");
+            div.appendChild(meta);
+            /* 每单的操作（沿用现有接口与权限；写病历/新建预约会关面板再开对应弹窗） */
+            var acts = document.createElement("div");
+            acts.className = "actions";
+            if (canDo("note") && ((!cancelled && !noshow) || b.hasNote)) {
+              var nb = document.createElement("button");
+              nb.type = "button";
+              nb.className = "pay-btn";
+              nb.textContent = b.hasNote ? "查看病历" : "写病历";
+              nb.addEventListener("click", function () {
+                closePatientPanel();
+                openNoteEditor(b);
+              });
+              acts.appendChild(nb);
+            }
+            if (!cancelled && !noshow && canDo("pay") && b.payStatus !== "已付") {
+              var payBtn = document.createElement("button");
+              payBtn.type = "button";
+              payBtn.className = "pay-btn";
+              payBtn.textContent = "标记已付";
+              payBtn.addEventListener("click", function () { ppShowPayForm(div, b); });
+              acts.appendChild(payBtn);
+            }
+            if (!cancelled && !noshow && canDo("reschedule")) {
+              var rsBtn = document.createElement("button");
+              rsBtn.type = "button";
+              rsBtn.className = "pay-btn";
+              rsBtn.textContent = "改期";
+              rsBtn.addEventListener("click", function () { ppShowReschedForm(div, b); });
+              acts.appendChild(rsBtn);
+            }
+            if (!cancelled && !noshow && canDo("pay")) {
+              var cxBtn = document.createElement("button");
+              cxBtn.type = "button";
+              cxBtn.className = "pay-btn danger";
+              cxBtn.textContent = "取消预约";
+              cxBtn.addEventListener("click", function () {
+                ppTwoStep(cxBtn, "取消预约", "再点一次确认取消", function (done) {
+                  apiPost({ action: "adminCancel", bookingId: b.bookingId, sessionToken: getSession() })
+                    .then(function (r) {
+                      if (r && r.ok === true) { refreshPanelAndCalendar(); }
+                      else { done(); handleAdminError(r, "取消失败"); }
+                    })
+                    .catch(function () { done(); showError("网络异常，取消没有成功，请再试一次。"); });
+                });
+              });
+              acts.appendChild(cxBtn);
+              var nsBtn = document.createElement("button");
+              nsBtn.type = "button";
+              nsBtn.className = "pay-btn danger";
+              nsBtn.textContent = "标记爽约";
+              nsBtn.addEventListener("click", function () {
+                ppTwoStep(nsBtn, "标记爽约", "再点一次确认爽约", function (done) {
+                  apiPost({ action: "markNoShow", bookingId: b.bookingId, sessionToken: getSession() })
+                    .then(function (r) {
+                      if (r && r.ok === true) { refreshPanelAndCalendar(); }
+                      else { done(); handleAdminError(r, "标记爽约失败"); }
+                    })
+                    .catch(function () { done(); showError("网络异常，标记没有成功，请再试一次。"); });
+                });
+              });
+              acts.appendChild(nsBtn);
+            }
+            if (acts.childNodes.length) div.appendChild(acts);
+            apptSec.appendChild(div);
+          });
+          body.appendChild(apptSec);
+          /* ---- Statement（任意时间段，默认今年至今） ---- */
+          var stmtSec = document.createElement("div");
+          stmtSec.className = "pp-section";
+          var stmtH = document.createElement("h3");
+          stmtH.textContent = "Statement（对账单）";
+          stmtSec.appendChild(stmtH);
+          var stmtRow = document.createElement("div");
+          stmtRow.className = "pay-row";
+          stmtRow.style.marginTop = "0";
+          var today = todayToronto();
+          var fromInput = document.createElement("input");
+          fromInput.type = "date";
+          fromInput.value = today.slice(0, 4) + "-01-01";
+          fromInput.setAttribute("aria-label", "开始日期");
+          stmtRow.appendChild(fromInput);
+          var toLab = document.createElement("span");
+          toLab.textContent = "至";
+          stmtRow.appendChild(toLab);
+          var toInput = document.createElement("input");
+          toInput.type = "date";
+          toInput.value = today;
+          toInput.setAttribute("aria-label", "结束日期");
+          stmtRow.appendChild(toInput);
+          var genBtn = document.createElement("button");
+          genBtn.type = "button";
+          genBtn.className = "pay-btn";
+          genBtn.textContent = "生成对账单";
+          stmtRow.appendChild(genBtn);
+          stmtSec.appendChild(stmtRow);
+          var stmtOut = document.createElement("div");
+          stmtSec.appendChild(stmtOut);
+          genBtn.addEventListener("click", function () {
+            var from = fromInput.value;
+            var to = toInput.value;
+            if (!from || !to || to < from) { showError("请选一个正确的起止日期。"); return; }
+            var rows = list.filter(function (b) { return b.date >= from && b.date <= to; });
+            var st = sumPatientSpending(rows);
+            patientPanel.stmt = { from: from, to: to, rows: rows, totals: st };
+            renderStatement(stmtOut, pt, from, to, rows, st);
+          });
+          body.appendChild(stmtSec);
+        }
+        /* 标记已付小表单（单方式 + 金额 + 中药；沿用 markPaid，v27 中药一起提交） */
+        function ppShowPayForm(div, b) {
+          var old = div.querySelector(".mini-form[data-kind='pay']");
+          if (old) { old.remove(); return; }
+          var form = document.createElement("div");
+          form.className = "mini-form";
+          form.dataset.kind = "pay";
+          var methodSel = document.createElement("select");
+          PAY_METHODS.forEach(function (m) {
+            var o = document.createElement("option");
+            o.value = m;
+            o.textContent = m;
+            methodSel.appendChild(o);
+          });
+          form.appendChild(methodSel);
+          var amtInput = document.createElement("input");
+          amtInput.type = "number";
+          amtInput.min = "0";
+          amtInput.step = "0.01";
+          amtInput.value = String(ppRound2(Number(b.finalPrice) || 0));
+          amtInput.setAttribute("aria-label", "实收金额");
+          form.appendChild(amtInput);
+          var herbLabel = document.createElement("span");
+          herbLabel.textContent = "中药 $";
+          form.appendChild(herbLabel);
+          var herbInput = document.createElement("input");
+          herbInput.type = "number";
+          herbInput.min = "0";
+          herbInput.step = "0.01";
+          herbInput.value = Number(b.herbAmount) > 0 ? String(ppRound2(Number(b.herbAmount))) : "";
+          herbInput.setAttribute("aria-label", "中药金额");
+          form.appendChild(herbInput);
+          var saveBtn = document.createElement("button");
+          saveBtn.type = "button";
+          saveBtn.className = "pay-btn";
+          saveBtn.textContent = "确认已付";
+          saveBtn.addEventListener("click", function () {
+            var amount = Number(amtInput.value);
+            if (isNaN(amount) || amount <= 0) { showError("请填写大于 0 的实收金额。"); return; }
+            var herb = Math.max(0, Number(herbInput.value) || 0);
+            saveBtn.disabled = true;
+            apiPost({
+              action: "markPaid", bookingId: b.bookingId,
+              payments: [{ method: methodSel.value, amount: ppRound2(amount) }],
+              herbAmount: ppRound2(herb), sessionToken: getSession()
+            }).then(function (r) {
+              if (r && r.ok === true) { refreshPanelAndCalendar(); }
+              else { saveBtn.disabled = false; handleAdminError(r, "标记已付失败"); }
+            }).catch(function () { saveBtn.disabled = false; showError("网络异常，标记没有成功，请再试一次。"); });
+          });
+          form.appendChild(saveBtn);
+          div.appendChild(form);
+        }
+        /* 改期小表单（日期 + 开始时间，沿用 adminReschedule；开始时间档位与周视图改时间一致） */
+        function ppShowReschedForm(div, b) {
+          var old = div.querySelector(".mini-form[data-kind='resched']");
+          if (old) { old.remove(); return; }
+          var form = document.createElement("div");
+          form.className = "mini-form";
+          form.dataset.kind = "resched";
+          var dateInput = document.createElement("input");
+          dateInput.type = "date";
+          dateInput.value = b.date;
+          dateInput.min = todayToronto();
+          form.appendChild(dateInput);
+          var startSel = document.createElement("select");
+          form.appendChild(startSel);
+          function fillStarts(keep) {
+            startSel.innerHTML = "";
+            weekReschedStartOptions(b.clinic, dateInput.value, keep || b.start).forEach(function (t) {
+              var o = document.createElement("option");
+              o.value = t;
+              o.textContent = t;
+              startSel.appendChild(o);
+            });
+            startSel.value = keep || b.start;
+            if (!startSel.value && startSel.options.length) startSel.value = startSel.options[0].value;
+          }
+          fillStarts();
+          dateInput.addEventListener("change", function () { fillStarts(""); });
+          var saveBtn = document.createElement("button");
+          saveBtn.type = "button";
+          saveBtn.className = "pay-btn";
+          saveBtn.textContent = "保存";
+          saveBtn.addEventListener("click", function () {
+            if (!dateInput.value || !startSel.value) { showError("请选择日期和开始时间。"); return; }
+            saveBtn.disabled = true;
+            apiPost({
+              action: "adminReschedule", bookingId: b.bookingId,
+              date: dateInput.value, start: startSel.value, sessionToken: getSession()
+            }).then(function (r) {
+              if (r && r.ok === true) { refreshPanelAndCalendar(); }
+              else { saveBtn.disabled = false; handleAdminError(r, "改期失败"); }
+            }).catch(function () { saveBtn.disabled = false; showError("网络异常，改期没有成功，请再试一次。"); });
+          });
+          form.appendChild(saveBtn);
+          div.appendChild(form);
+        }
+        /* ---- Statement 渲染 / 打印 / CSV（只含该病人的单） ---- */
+        function renderStatement(out, pt, from, to, rows, totals) {
+          out.innerHTML = "";
+          if (!rows.length) {
+            var empty = document.createElement("div");
+            empty.className = "empty";
+            empty.textContent = "这段时间没有预约。";
+            out.appendChild(empty);
+            return;
+          }
+          var tbl = document.createElement("table");
+          tbl.className = "pp-stmt-table";
+          var thead = document.createElement("thead");
+          thead.innerHTML = "<tr><th>日期</th><th>诊所</th><th>服务</th><th class=\"num\">应付</th><th class=\"num\">实收</th><th>状态</th></tr>";
+          tbl.appendChild(thead);
+          var tb = document.createElement("tbody");
+          rows.forEach(function (b) {
+            var tr = document.createElement("tr");
+            var cancelled = (b.status || "") === "已取消" || (b.status || "") === "未到诊";
+            var billed = cancelled ? 0 : ppRound2((Number(b.finalPrice) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
+            var paid = (!cancelled && b.payStatus === "已付")
+              ? ppRound2((Number(b.paidTotal) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0))
+              : ((cancelled && b.cancelFeeStatus === "已收") ? ppRound2(Number(b.cancelFee) || 0) : 0);
+            var note = cancelled
+              ? ("取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收"))
+              : (b.payStatus === "已付" ? "已付" : "未付");
+            var tds = [b.date, (CLINIC_LABEL[b.clinic] || b.clinic || ""), typeLabel(b.type),
+              billed ? fmtMoney(billed) : "—", paid ? fmtMoney(paid) : "—", note];
+            tds.forEach(function (txt, i) {
+              var td = document.createElement("td");
+              if (i === 3 || i === 4) td.className = "num";
+              td.textContent = txt;
+              tr.appendChild(td);
+            });
+            tb.appendChild(tr);
+          });
+          var trTot = document.createElement("tr");
+          trTot.className = "total";
+          [from + " 至 " + to + " 合计", "", "",
+            fmtMoney(totals.totalBilled), fmtMoney(totals.totalPaid),
+            totals.outstanding > 0 ? ("未付 " + fmtMoney(totals.outstanding)) : "已结清"].forEach(function (txt, i) {
+            var td = document.createElement("td");
+            if (i === 3 || i === 4) td.className = "num";
+            td.textContent = txt;
+            trTot.appendChild(td);
+          });
+          tb.appendChild(trTot);
+          tbl.appendChild(tb);
+          out.appendChild(tbl);
+          var btnRow = document.createElement("div");
+          btnRow.className = "pay-row";
+          var printBtn = document.createElement("button");
+          printBtn.type = "button";
+          printBtn.className = "pay-btn";
+          printBtn.textContent = "打印";
+          printBtn.addEventListener("click", function () { ppPrintStatement(pt, from, to, rows, totals); });
+          btnRow.appendChild(printBtn);
+          var csvBtn = document.createElement("button");
+          csvBtn.type = "button";
+          csvBtn.className = "pay-btn";
+          csvBtn.textContent = "下载 CSV";
+          csvBtn.addEventListener("click", function () {
+            var name = ((pt && pt.name) || patientPanel.name || "patient").replace(/[^A-Za-z0-9]+/g, "-");
+            downloadTextFile("statement-" + name + "-" + from + "-to-" + to + ".csv",
+              statementCsv(pt, from, to, rows, totals), "text/csv;charset=utf-8");
+          });
+          btnRow.appendChild(csvBtn);
+          out.appendChild(btnRow);
+        }
+        function ppStatementLines(pt, from, to, rows, totals) {
+          var lines = [];
+          rows.forEach(function (b) {
+            var cancelled = (b.status || "") === "已取消" || (b.status || "") === "未到诊";
+            var billed = cancelled ? 0 : ppRound2((Number(b.finalPrice) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
+            var paid = (!cancelled && b.payStatus === "已付")
+              ? ppRound2((Number(b.paidTotal) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0))
+              : ((cancelled && b.cancelFeeStatus === "已收") ? ppRound2(Number(b.cancelFee) || 0) : 0);
+            var note = cancelled
+              ? ("Cancel fee " + fmtMoney(b.cancelFee) + " " + (b.cancelFeeStatus === "已收" ? "paid" : "unpaid"))
+              : (b.payStatus === "已付" ? "Paid" : "Unpaid");
+            lines.push({
+              date: b.date || "", clinic: b.clinic || "", service: typeLabel(b.type),
+              billed: billed, paid: paid, note: note
+            });
+          });
+          return lines;
+        }
+        function statementCsv(pt, from, to, rows, totals) {
+          function q(v) {
+            var s = String(v === undefined || v === null ? "" : v);
+            return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+          }
+          var out = [];
+          out.push("Patient," + q((pt && pt.name) || patientPanel.name || ""));
+          out.push("Period," + q(from + " to " + to));
+          out.push("Date,Clinic,Service,Billed,Paid,Status");
+          ppStatementLines(pt, from, to, rows, totals).forEach(function (l) {
+            out.push([q(l.date), q(l.clinic), q(l.service),
+              q(l.billed ? l.billed.toFixed(2) : ""), q(l.paid ? l.paid.toFixed(2) : ""), q(l.note)].join(","));
+          });
+          out.push(["TOTAL", "", "",
+            q(totals.totalBilled.toFixed(2)), q(totals.totalPaid.toFixed(2)),
+            q(totals.outstanding > 0 ? ("Outstanding " + totals.outstanding.toFixed(2)) : "Settled")].join(","));
+          return out.join("\n");
+        }
+        function buildStatementHtml(pt, from, to, rows, totals) {
+          var lines = ppStatementLines(pt, from, to, rows, totals);
+          var name = (pt && pt.name) || patientPanel.name || "";
+          var trs = lines.map(function (l) {
+            return "<tr><td>" + escHtml(l.date) + "</td><td>" + escHtml(l.clinic) + "</td><td>" + escHtml(l.service) +
+              "</td><td style=\"text-align:right\">" + (l.billed ? escHtml(fmtMoney(l.billed)) : "—") +
+              "</td><td style=\"text-align:right\">" + (l.paid ? escHtml(fmtMoney(l.paid)) : "—") +
+              "</td><td>" + escHtml(l.note) + "</td></tr>";
+          }).join("");
+          return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Statement - " + escHtml(name) +
+            "</title><style>body{font-family:sans-serif;font-size:14px;color:#111}h1{font-size:19px}table{width:100%;border-collapse:collapse}th,td{padding:6px 8px;border-bottom:1px solid #ccc;text-align:left}th{background:#f3f3f3}tr.total td{font-weight:700;border-top:2px solid #666}</style></head><body>" +
+            "<h1>Statement</h1><p><b>" + escHtml(name) + "</b> · " + escHtml(from) + " to " + escHtml(to) + "</p>" +
+            "<table><thead><tr><th>Date</th><th>Clinic</th><th>Service</th><th style=\"text-align:right\">Billed</th><th style=\"text-align:right\">Paid</th><th>Status</th></tr></thead><tbody>" +
+            trs +
+            "<tr class=\"total\"><td colspan=\"3\">Total (" + escHtml(from) + " to " + escHtml(to) + ")</td>" +
+            "<td style=\"text-align:right\">" + escHtml(fmtMoney(totals.totalBilled)) + "</td>" +
+            "<td style=\"text-align:right\">" + escHtml(fmtMoney(totals.totalPaid)) + "</td>" +
+            "<td>" + (totals.outstanding > 0 ? "Outstanding " + escHtml(fmtMoney(totals.outstanding)) : "Settled") + "</td></tr>" +
+            "</tbody></table><p>Harmony TCM Wellness (Youwei Feng Acupuncture &amp; TCM Clinic) · (226) 503-7258</p>" +
+            "</body></html>";
+        }
+        function ppPrintStatement(pt, from, to, rows, totals) {
+          if (typeof window.open !== "function") { showError("当前浏览器不支持打印预览，请用下载 CSV。"); return; }
+          var w = window.open("", "_blank");
+          if (!w) { showError("打印窗口被浏览器拦截了，请允许弹出窗口再试。"); return; }
+          w.document.write(buildStatementHtml(pt, from, to, rows, totals));
+          w.document.close();
+          w.focus();
+          w.print();
+        }
+        function downloadTextFile(filename, text, mime) {
+          var blob = new Blob([text], { type: mime || "text/plain;charset=utf-8" });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        }
+
         function renderBookings() {
           var list = $("appt-list");
           list.innerHTML = "";
