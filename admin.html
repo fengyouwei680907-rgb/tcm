@@ -776,6 +776,11 @@
         var CLINIC_LABEL = { London: "伦敦 London", Goderich: "Goderich" };
 
         var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, noteOptions: null, formTypes: [], reportData: {}, waitlist: [], servicesAll: [], adminLoaded: false };
+        /* 封时段日期默认跟随当前查看的预约日期：用户没手动改过封时段日期时，切日期就自动同步；一旦手动改过，就尊重用户自己的选择，不再自动改（2026-12-04：用户本想封 12 月 6 日，表单却默认停在今天 12 月 4 日，封错了日子）。 */
+        var blockDateTouched = false;
+        function syncBlockDate() {
+          if (!blockDateTouched) $("block-date").value = $("admin-date").value;
+        }
         var $ = function (id) { return document.getElementById(id); };
 
         function todayToronto() {
@@ -964,7 +969,7 @@
           }
           $("admin-date").value = todayToronto();
           renderWeekStrip();
-          $("block-date").value = todayToronto();
+          $("block-date").value = $("admin-date").value;
           $("wl-date").value = todayToronto();
           $("wl-filter-date").value = todayToronto();
           apiGet("config").then(function (res) {
@@ -1215,6 +1220,7 @@
 
         /* ---------- admin list ---------- */
         function loadAdmin() {
+          syncBlockDate();
           renderWeekStrip();
           if (!getSession()) { askLogin(); return; }
           hideError();
@@ -3760,6 +3766,8 @@
         }
 
         /* ---------- block form ---------- */
+        /* 用户一旦手动改过封时段日期，就不再自动跟随预约日期（程序里改 .value 不会触发 change，所以同步本身不会把这个开关误触）。 */
+        $("block-date").addEventListener("change", function () { blockDateTouched = true; });
         $("block-form").addEventListener("submit", function (ev) {
           ev.preventDefault();
           hideError();
