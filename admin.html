@@ -156,7 +156,7 @@
       /* 日历视图：左侧时间轴 + 每间治疗室一列，预约块按开始时间与时长绝对定位 */
       .cal-head { font-size: 14px; font-weight: 700; color: var(--ink-soft); margin-bottom: 8px; }
       .cal-grid { position: relative; border-top: 1px solid var(--line); border-right: 1px solid var(--line); overflow: hidden; cursor: pointer; }
-      /* v38：日历 24 小时滚动容器（定高 640px，上下滑动，不把整个页面拉长） */
+      /* v45：日历 8:00–20:00 滚动容器（定高 640px，上下滑动，不把整个页面拉长） */
       .cal-scroll { height: 640px; overflow-y: auto; }
       /* v38：关闭时段斜线底纹（反向浅斜线；与已封灰块区分：已封是灰块，关闭是斜线底） */
       .cal-closed { position: absolute; left: 54px; right: 0; background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(0,0,0,.06) 6px 12px); }
@@ -396,17 +396,17 @@
       .form-view-dl { margin: 0; }
       .form-view-dl dt { font-weight: 700; font-size: 13.5px; margin-top: 10px; }
       .form-view-dl dd { margin: 2px 0 0; font-size: 14.5px; white-space: pre-wrap; word-break: break-word; }
-      /* v30：周视图（横屏：一周 7 天作列、时间作行，每 30 分钟一档 00:00–24:00，v38 起 24 小时） */
+      /* v30：周视图（横屏：一周 7 天作列、时间作行，每 30 分钟一档 8:00–20:00，v45 起；v38 是 24 小时） */
       .page-toggle { margin-bottom: 14px; }
       .week-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
       .week-nav .week-label { font-size: 15px; font-weight: 700; margin: 0 4px; }
       .week-nav .view-toggle { margin-bottom: 0; margin-left: auto; }
-      .week-scroll { overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--line); border-right: 1px solid var(--line); max-height: 640px; /* v38：24 小时网格上下滑动 */ }
+      .week-scroll { overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--line); border-right: 1px solid var(--line); max-height: 640px; /* v45：8:00–20:00 网格上下滑动 */ }
       .week-grid { display: flex; min-width: 0; }
       .week-gutter { flex: none; width: 54px; position: relative; }
       .week-gutter .week-time { position: absolute; right: 6px; transform: translateY(-50%); font-size: 11px; color: var(--ink-soft); white-space: nowrap; }
       .week-daycol { flex: 1 1 0; min-width: 118px; border-left: 1px solid var(--line); display: flex; flex-direction: column; }
-      .week-dayhead { padding: 8px 6px; text-align: center; font-size: 13px; font-weight: 700; border-bottom: 1px solid var(--line); background: var(--surface-2); line-height: 1.35; position: sticky; top: 0; z-index: 3; /* v38：24 小时上下滑时日期头留在顶上 */ }
+      .week-dayhead { padding: 8px 6px; text-align: center; font-size: 13px; font-weight: 700; border-bottom: 1px solid var(--line); background: var(--surface-2); line-height: 1.35; position: sticky; top: 0; z-index: 3; /* 上下滑时日期头留在顶上 */ }
       .week-dayhead .wd { display: block; font-size: 11px; font-weight: 400; color: var(--ink-soft); }
       .week-dayhead.today { color: var(--accent); }
       .week-dayhead.sel { background: var(--accent-soft); color: var(--accent); }
@@ -1744,6 +1744,8 @@
         var calScrollKey = "";
         var weekScrollKey = "";
         var CAL_PX_MIN = 1.5; /* 日历每分钟高度（30 分钟一行 = 45px） */
+        var CAL_GRID_START_MIN = 8 * 60; /* v45：日历/周视图网格从 8:00 开始 */
+        var CAL_GRID_END_MIN = 20 * 60; /* v45：日历/周视图网格到 20:00，共 24 行（12 小时）；以备延长营业时间 */
         var CAL_GUTTER = 54; /* 左侧时间轴宽度 px */
         var apptView = "cal"; /* list | cal | week，默认日历（v33 起默认日历版） */
         function setView(v) {
@@ -1937,7 +1939,7 @@
           var rooms = ROOMS_BY_CLINIC[clinic] || 2;
           var date = $("admin-date").value;
           var wd = weekdayCn(date);
-          /* v38：开放时段取后台「营业时间」表（hoursSegmentsFor）；网格固定 24 小时 */
+          /* v38：开放时段取后台「营业时间」表（hoursSegmentsFor）；网格固定 8:00–20:00（v45） */
           var segs = hoursSegmentsFor(clinic, doctorF, wd);
           /* 标题：日期 + 星期 + 营业时间 + 间数 */
           var head = document.createElement("div");
@@ -1952,12 +1954,12 @@
             closedNote.textContent = "这一天不营业。";
             cal.appendChild(closedNote);
           }
-          /* v38：24 小时网格（00:00–24:00，每 30 分钟一档），放在定高滚动容器里 */
+          /* v45：网格 8:00–20:00（每 30 分钟一档，共 24 行），放在定高滚动容器里 */
           var scroller = document.createElement("div");
           scroller.className = "cal-scroll";
           var grid = document.createElement("div");
           grid.className = "cal-grid";
-          grid.style.height = Math.round(24 * 60 * CAL_PX_MIN) + "px";
+          grid.style.height = Math.round((CAL_GRID_END_MIN - CAL_GRID_START_MIN) * CAL_PX_MIN) + "px";
           /* v37：点日历空白时间段 → 先弹二选一（预约 / 封时间），再按选择开对应表单；
              点到预约色块上时不触发（色块自己有点击处理，回列表展开详情）。 */
           grid.addEventListener("click", function (ev) {
@@ -1966,17 +1968,20 @@
             var y = ev.clientY - rect.top;
             if (y < 0) return;
             var row = Math.floor(y / (30 * CAL_PX_MIN));
-            var startMin = row * 30;
-            if (startMin < 0 || startMin >= 24 * 60) return;
+            var startMin = CAL_GRID_START_MIN + row * 30;
+            if (startMin < CAL_GRID_START_MIN || startMin >= CAL_GRID_END_MIN) return;
             openBlankChoice(clinic, date, toHHMM(startMin));
           });
           /* v38：关闭时段画斜线底纹（开放时段之间的空隙各一块）；
+             v45：斜线只画在 8:00–20:00 网格内（超出部分截掉，整天不营业则盖满整格）；
              v44：已封时段画黑色块（与周视图一致，点黑块不弹二选一，见上面 grid 点击处理里的 .cal-blocked 守卫） */
           closedRunsFor(segs).forEach(function (run) {
+            var cs = Math.max(run[0], CAL_GRID_START_MIN), ce = Math.min(run[1], CAL_GRID_END_MIN);
+            if (ce <= cs) return;
             var dv = document.createElement("div");
             dv.className = "cal-closed";
-            dv.style.top = Math.round(run[0] * CAL_PX_MIN) + "px";
-            dv.style.height = Math.round((run[1] - run[0]) * CAL_PX_MIN) + "px";
+            dv.style.top = Math.round((cs - CAL_GRID_START_MIN) * CAL_PX_MIN) + "px";
+            dv.style.height = Math.round((ce - cs) * CAL_PX_MIN) + "px";
             grid.appendChild(dv);
           });
           (state.blocks || []).forEach(function (bl) {
@@ -1985,17 +1990,20 @@
             if (doctorF && bl.doctor !== "全部" && bl.doctor !== doctorF) return;
             var bs = toMin(bl.start), be = toMin(bl.end);
             if (bs === null || be === null || be <= bs) return;
+            /* v45：封时段超出网格的只画网格内的部分，完全在网格外的不画 */
+            var cbs = Math.max(bs, CAL_GRID_START_MIN), cbe = Math.min(be, CAL_GRID_END_MIN);
+            if (cbe <= cbs) return;
             var ov = document.createElement("div");
             ov.className = "cal-blocked";
-            ov.style.top = Math.round(bs * CAL_PX_MIN) + "px";
-            ov.style.height = Math.max(Math.round((be - bs) * CAL_PX_MIN) - 1, 20) + "px";
+            ov.style.top = Math.round((cbs - CAL_GRID_START_MIN) * CAL_PX_MIN) + "px";
+            ov.style.height = Math.max(Math.round((cbe - cbs) * CAL_PX_MIN) - 1, 20) + "px";
             ov.textContent = "已封" + (bl.reason ? " · " + bl.reason : "");
             ov.title = (bl.clinic || "") + " " + bl.start + "–" + bl.end + (bl.reason ? " " + bl.reason : "");
             grid.appendChild(ov);
           });
-          /* 时间轴刻度与横线（每 30 分钟一行） */
-          for (var t = 0; t <= 24 * 60; t += 30) {
-            var top = Math.round(t * CAL_PX_MIN);
+          /* 时间轴刻度与横线（每 30 分钟一行，8:00–20:00 共 25 个刻度） */
+          for (var t = CAL_GRID_START_MIN; t <= CAL_GRID_END_MIN; t += 30) {
+            var top = Math.round((t - CAL_GRID_START_MIN) * CAL_PX_MIN);
             var line = document.createElement("div");
             line.className = "cal-rowline";
             line.style.top = top + "px";
@@ -2003,9 +2011,9 @@
             var lab = document.createElement("div");
             lab.className = "cal-time";
             lab.style.top = top + "px";
-            if (t === 0) lab.style.transform = "none";
-            else if (t === 24 * 60) lab.style.transform = "translateY(-100%)";
-            lab.textContent = t === 24 * 60 ? "12:00 AM" : fmt12(toHHMM(t));
+            if (t === CAL_GRID_START_MIN) lab.style.transform = "none";
+            else if (t === CAL_GRID_END_MIN) lab.style.transform = "translateY(-100%)";
+            lab.textContent = fmt12(toHHMM(t));
             grid.appendChild(lab);
           }
           /* 治疗室列分隔线 */
@@ -2028,8 +2036,12 @@
               block.style.background = sc.bg;
               block.style.color = sc.fg;
             }
-            var btop = Math.round(p.start * CAL_PX_MIN) + 1;
-            var bh = Math.max(Math.round((p.end - p.start) * CAL_PX_MIN) - 2, 20);
+            /* v45：8:00 前开始、20:00 后结束的单（诊所代约的加班单）只画网格内的部分，
+               完全在网格外的不在日历上画（列表里仍能看到） */
+            var vs = Math.max(p.start, CAL_GRID_START_MIN), ve = Math.min(p.end, CAL_GRID_END_MIN);
+            if (ve <= vs) return;
+            var btop = Math.round((vs - CAL_GRID_START_MIN) * CAL_PX_MIN) + 1;
+            var bh = Math.max(Math.round((ve - vs) * CAL_PX_MIN) - 2, 20);
             var base = "(100% - " + CAL_GUTTER + "px)";
             var colLeft = "(" + CAL_GUTTER + "px + " + base + " * " + p.col + " / " + rooms + ")";
             var colW = "(" + base + " / " + rooms + ")";
@@ -2096,12 +2108,12 @@
           var scrollKey = "cal|" + date + "|" + clinic + "|" + doctorF;
           if (scrollKey !== calScrollKey) {
             calScrollKey = scrollKey;
-            scroller.scrollTop = segs.length ? Math.max(0, Math.round(segs[0][0] * CAL_PX_MIN) - 45) : 0;
+            scroller.scrollTop = segs.length ? Math.max(0, Math.round((segs[0][0] - CAL_GRID_START_MIN) * CAL_PX_MIN) - 45) : 0;
           } else if (prevScroll === 0 && segs.length) {
-            /* v40：第一次渲染时营业时间还没回来（segs 为空）会停在 12:00 AM 且 key 已记下；
-               之后同条件重渲染若仍停在半夜、而现在已有开放时段，补滑到第一个开放时段。
+            /* v40：第一次渲染时营业时间还没回来（segs 为空）会停在 8:00 且 key 已记下；
+               之后同条件重渲染若仍停在 8:00、而现在已有开放时段，补滑到第一个开放时段。
                用户主动滚到过别处（scrollTop 非 0）时不动。 */
-            scroller.scrollTop = Math.max(0, Math.round(segs[0][0] * CAL_PX_MIN) - 45);
+            scroller.scrollTop = Math.max(0, Math.round((segs[0][0] - CAL_GRID_START_MIN) * CAL_PX_MIN) - 45);
           } else {
             scroller.scrollTop = prevScroll;
           }
@@ -2111,8 +2123,8 @@
         /* ---------- v30：周视图（横屏：一周 7 天作列 / 一天 1 列，时间作行） ---------- */
         var WEEK_START_MIN = 9 * 60; /* 9:00（只用于改时间框没营业时段时的兜底选项） */
         var WEEK_END_MIN = 19 * 60; /* 19:00（同上；封时间表单结束时间的上限另见 openWeekBlock） */
-        var WEEK_GRID_START_MIN = 0; /* v38：周视图网格从 00:00 开始 */
-        var WEEK_GRID_END_MIN = 24 * 60; /* v38：周视图网格到 24:00，共 48 行 */
+        var WEEK_GRID_START_MIN = CAL_GRID_START_MIN; /* v45：周视图网格从 8:00 开始，与日历视图一致 */
+        var WEEK_GRID_END_MIN = CAL_GRID_END_MIN; /* v45：周视图网格到 20:00，共 24 行 */
         var WEEK_PX_MIN = 1.5; /* 与日历视图同高：30 分钟一行 = 45px */
         var weekMode = "week"; /* week | day */
         /* v36 起周视图点色块不再跳回列表，weekJumpToBookingId 不再赋值；保留变量供列表渲染尾部兼容 */
@@ -2205,7 +2217,7 @@
             lab.style.top = Math.round((t - WEEK_GRID_START_MIN) * WEEK_PX_MIN) + "px";
             if (t === WEEK_GRID_START_MIN) lab.style.transform = "none";
             else if (t === WEEK_GRID_END_MIN) lab.style.transform = "translateY(-100%)";
-            lab.textContent = t === WEEK_GRID_END_MIN ? "12:00 AM" : fmt12(toHHMM(t));
+            lab.textContent = fmt12(toHHMM(t));
             rail.appendChild(lab);
           }
           gutter.appendChild(rail);
@@ -2251,10 +2263,13 @@
               if (doctorF && bl.doctor !== "全部" && bl.doctor !== doctorF) return;
               var bs = toMin(bl.start), be = toMin(bl.end);
               if (bs === null || be === null) return;
+              /* v45：封时段超出网格的只画网格内的部分，完全在网格外的不画 */
+              var cbs = Math.max(bs, WEEK_GRID_START_MIN), cbe = Math.min(be, WEEK_GRID_END_MIN);
+              if (cbe <= cbs) return;
               var ov = document.createElement("div");
               ov.className = "week-blocked";
-              ov.style.top = Math.max(Math.round((bs - WEEK_GRID_START_MIN) * WEEK_PX_MIN), 0) + "px";
-              ov.style.height = Math.max(Math.round((be - bs) * WEEK_PX_MIN) - 1, 20) + "px";
+              ov.style.top = Math.round((cbs - WEEK_GRID_START_MIN) * WEEK_PX_MIN) + "px";
+              ov.style.height = Math.max(Math.round((cbe - cbs) * WEEK_PX_MIN) - 1, 20) + "px";
               ov.textContent = "已封" + (bl.reason ? " · " + bl.reason : "");
               ov.title = (bl.clinic || "") + " " + bl.start + "–" + bl.end + (bl.reason ? " " + bl.reason : "");
               body.appendChild(ov);
@@ -2287,8 +2302,11 @@
                 block.style.background = sc.bg;
                 block.style.color = sc.fg;
               }
-              var btop = Math.round((p.start - WEEK_GRID_START_MIN) * WEEK_PX_MIN) + 1;
-              var bh = Math.max(Math.round((p.end - p.start) * WEEK_PX_MIN) - 2, 20);
+              /* v45：8:00 前/20:00 后的单只画网格内的部分，完全在网格外的不画（列表里仍能看到） */
+              var vs = Math.max(p.start, WEEK_GRID_START_MIN), ve = Math.min(p.end, WEEK_GRID_END_MIN);
+              if (ve <= vs) return;
+              var btop = Math.round((vs - WEEK_GRID_START_MIN) * WEEK_PX_MIN) + 1;
+              var bh = Math.max(Math.round((ve - vs) * WEEK_PX_MIN) - 2, 20);
               block.style.top = Math.max(btop, 1) + "px";
               block.style.height = bh + "px";
               block.style.left = "calc(100% * " + p.col + " / " + rooms + " + 100% / " + rooms + " * " + p.share + " / " + p.shareTotal + " + 2px)";
@@ -2363,17 +2381,17 @@
               var ds = hoursSegmentsFor(clinicF, doctorF, weekdayCn(d));
               if (ds.length && (firstOpen === null || ds[0][0] < firstOpen)) firstOpen = ds[0][0];
             });
-            weekScroller.scrollTop = firstOpen === null ? 0 : Math.max(0, Math.round(firstOpen * WEEK_PX_MIN) - 45);
+            weekScroller.scrollTop = firstOpen === null ? 0 : Math.max(0, Math.round((firstOpen - WEEK_GRID_START_MIN) * WEEK_PX_MIN) - 45);
           } else if (weekScroller && weekScroller.scrollTop === 0) {
-            /* v40：同日历版——第一次渲染时营业时间还没回来会停在 12:00 AM 且 key 已记下；
-               之后同条件重渲染若仍停在半夜、而现在已有开放时段，补滑到这周最早的开放时段。
+            /* v40：同日历版——第一次渲染时营业时间还没回来会停在 8:00 且 key 已记下；
+               之后同条件重渲染若仍停在 8:00、而现在已有开放时段，补滑到这周最早的开放时段。
                用户主动滚到过别处（scrollTop 非 0）时不动。 */
             var firstOpen2 = null;
             days.forEach(function (d) {
               var ds = hoursSegmentsFor(clinicF, doctorF, weekdayCn(d));
               if (ds.length && (firstOpen2 === null || ds[0][0] < firstOpen2)) firstOpen2 = ds[0][0];
             });
-            if (firstOpen2 !== null) weekScroller.scrollTop = Math.max(0, Math.round(firstOpen2 * WEEK_PX_MIN) - 45);
+            if (firstOpen2 !== null) weekScroller.scrollTop = Math.max(0, Math.round((firstOpen2 - WEEK_GRID_START_MIN) * WEEK_PX_MIN) - 45);
           }
           renderInlineDetail($("appt-week"));
         }
@@ -2497,7 +2515,7 @@
           $("wb-doctor").value = "全部";
           $("wb-date").value = date;
           $("wb-start").value = start;
-          /* v38：24 小时网格里封到半夜也要能填；<input type="time"> 最晚只到 23:59 */
+          /* 封时间表单结束最晚 23:59（v38；v45 起网格只到 20:00，表单上限不动）；<input type="time"> 最晚只到 23:59 */
           $("wb-end").value = toHHMM(Math.min(toMin(start) + 30, 23 * 60 + 59));
           $("wb-reason").value = "";
           $("wb-err").classList.remove("show");
