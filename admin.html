@@ -1764,8 +1764,14 @@
           else if (isWeek) renderWeek();
           else renderBookings();
         }
+        /* v40：先取字符串里最后一次出现的 HH:mm 再算——后端没修好之前，
+           时间格可能是 "1899-12-30 10:00" 这种日期前缀串，取最后一段才是当天时间；
+           正常 "HH:mm" 只有一个匹配，行为不变。无匹配返回 null。 */
         function toMin(hhmm) {
-          var p = String(hhmm || "").split(":");
+          var s = String(hhmm || "");
+          var m = s.match(/(\d{1,2}):(\d{2})/g);
+          if (!m) return null;
+          var p = m[m.length - 1].split(":");
           var v = parseInt(p[0], 10) * 60 + parseInt(p[1], 10);
           return isNaN(v) ? null : v;
         }
@@ -2074,6 +2080,11 @@
           if (scrollKey !== calScrollKey) {
             calScrollKey = scrollKey;
             scroller.scrollTop = segs.length ? Math.max(0, Math.round(segs[0][0] * CAL_PX_MIN) - 45) : 0;
+          } else if (prevScroll === 0 && segs.length) {
+            /* v40：第一次渲染时营业时间还没回来（segs 为空）会停在 12:00 AM 且 key 已记下；
+               之后同条件重渲染若仍停在半夜、而现在已有开放时段，补滑到第一个开放时段。
+               用户主动滚到过别处（scrollTop 非 0）时不动。 */
+            scroller.scrollTop = Math.max(0, Math.round(segs[0][0] * CAL_PX_MIN) - 45);
           } else {
             scroller.scrollTop = prevScroll;
           }
@@ -2336,6 +2347,16 @@
               if (ds.length && (firstOpen === null || ds[0][0] < firstOpen)) firstOpen = ds[0][0];
             });
             weekScroller.scrollTop = firstOpen === null ? 0 : Math.max(0, Math.round(firstOpen * WEEK_PX_MIN) - 45);
+          } else if (weekScroller && weekScroller.scrollTop === 0) {
+            /* v40：同日历版——第一次渲染时营业时间还没回来会停在 12:00 AM 且 key 已记下；
+               之后同条件重渲染若仍停在半夜、而现在已有开放时段，补滑到这周最早的开放时段。
+               用户主动滚到过别处（scrollTop 非 0）时不动。 */
+            var firstOpen2 = null;
+            days.forEach(function (d) {
+              var ds = hoursSegmentsFor(clinicF, doctorF, weekdayCn(d));
+              if (ds.length && (firstOpen2 === null || ds[0][0] < firstOpen2)) firstOpen2 = ds[0][0];
+            });
+            if (firstOpen2 !== null) weekScroller.scrollTop = Math.max(0, Math.round(firstOpen2 * WEEK_PX_MIN) - 45);
           }
           renderInlineDetail($("appt-week"));
         }
