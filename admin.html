@@ -185,6 +185,22 @@
       }
       .unblock-btn:disabled { opacity: .45; cursor: not-allowed; }
 
+      /* v26：营业时间管理 */
+      .hours-day { border-top: 1px solid var(--line); padding: 14px 0 6px; }
+      .hours-day:first-child { border-top: none; padding-top: 2px; }
+      .hours-day h3 { margin: 0 0 10px; font-size: 15px; }
+      .hours-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+      .hours-row input[type="time"] { width: 118px; padding: 7px 8px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; }
+      .hours-row input[type="time"]:disabled { opacity: .45; }
+      .hours-row .dash { color: var(--ink-soft); }
+      .hours-row label.rest { display: flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 400; }
+      .hours-rest-note { color: var(--ink-soft); font-size: 13.5px; margin: 0 0 10px; }
+      .mini-btn { padding: 6px 13px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+      .mini-btn:disabled { opacity: .45; cursor: not-allowed; }
+      .mini-btn.save { border-color: var(--accent); color: var(--accent); }
+      .mini-btn.del { border-color: var(--danger); color: var(--danger); }
+      .mini-btn.add { border-color: var(--accent); color: var(--accent); }
+
       .field { margin-bottom: 14px; }
       .field label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 5px; }
       .field input, .field textarea, .field select {
@@ -192,7 +208,7 @@
         border-radius: 10px; background: var(--surface); color: var(--ink);
         font: inherit; font-size: 15.5px;
       }
-      .field input:focus, .field textarea:focus, .field select:focus, .day-btn:focus-visible, .refresh-btn:focus-visible, .unblock-btn:focus-visible, .submit-btn:focus-visible {
+      .field input:focus, .field textarea:focus, .field select:focus, .day-btn:focus-visible, .refresh-btn:focus-visible, .unblock-btn:focus-visible, .mini-btn:focus-visible, .submit-btn:focus-visible {
         outline: 2px solid var(--accent); outline-offset: 2px;
       }
       .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -576,6 +592,25 @@
         <div class="empty hidden" id="block-empty">当天没有已封的时段。</div>
       </div>
 
+      <!-- v26：营业时间管理（管理者 / 医生 / 前台都能改） -->
+      <div class="card" id="hours-card">
+        <h2>营业时间 · Business hours</h2>
+        <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">按医生和诊所改每天的营业时间；同一天可以加多段；勾“休息”表示当天不营业。改完预约页马上跟着变。</p>
+        <div class="two-col">
+          <div class="field">
+            <label for="hours-doctor">医生 Doctor *</label>
+            <select id="hours-doctor"></select>
+          </div>
+          <div class="field">
+            <label for="hours-clinic">诊所 Clinic *</label>
+            <select id="hours-clinic"></select>
+          </div>
+        </div>
+        <div id="hours-list"></div>
+        <p class="err" id="hours-err"></p>
+        <p class="ok-note" id="hours-ok">已保存。</p>
+      </div>
+
       <div class="card" id="bulkmail-card">
         <h2>群发邮件 · Bulk mail</h2>
         <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">只发给病人资料里“订通讯 = 是”且有有效邮箱的人（同一邮箱只发一封）；已退订的人不会收到。每封信底下自动带退订链接。</p>
@@ -642,6 +677,7 @@
           <li>每条预约下面有<b>病历备注栏</b>，随手记一句，下次复诊前能翻出来；点<b>写病历</b>可写正式病历（初诊 SOAP / 复诊），舌诊脉诊辨证取穴都是下拉勾选；</li>
           <li>每条预约下面显示病人五份表（问诊表、治疗同意、隐私同意、收费授权、保险授权）填了没有，填了的点一下能看原文；</li>
           <li>临时关店、休假时可整段封掉时段，病人端自动变灰；</li>
+          <li>营业时间：按诊所和医生改每天的营业时间，同一天可加多段，改完预约页马上跟着变；</li>
           <li>候补名单：约满时登记想约的时段，有人取消时点“通知”发邮件给病人；取消预约时后台会提示有几人在等这个时段；病人自己约上了，候补会自动改成“已约”；</li>
           <li>服务项目：后台新建、改价、改时长、停用、删除服务，预约页马上跟着变；已有预约在用的服务不能改名、也不能删除（先停用）；</li>
           <li>病人管理：个别病人可禁止网上预约、设为需预付（先充余额、约上时自动扣费，取消或爽约按取消费规则退回）；</li>
@@ -655,7 +691,7 @@
 
       <footer>
         Harmony TCM Wellness · London: 279 Wharncliffe Rd N #220 · Goderich: 62A West St<br />
-        仅限诊所内部使用，请勿把管理口令告诉他人。
+        仅限诊所内部使用。
       </footer>
     </div>
 
@@ -778,7 +814,7 @@
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
         var CLINIC_LABEL = { London: "伦敦 London", Goderich: "Goderich" };
 
-        var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, noteOptions: null, formTypes: [], reportData: {}, waitlist: [], servicesAll: [], adminLoaded: false };
+        var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, noteOptions: null, formTypes: [], reportData: {}, waitlist: [], servicesAll: [], hours: [], adminLoaded: false };
         /* 封时段日期默认跟随当前查看的预约日期：用户没手动改过封时段日期时，切日期就自动同步；一旦手动改过，就尊重用户自己的选择，不再自动改（2026-12-04：用户本想封 12 月 6 日，表单却默认停在今天 12 月 4 日，封错了日子）。 */
         var blockDateTouched = false;
         function syncBlockDate() {
@@ -854,6 +890,7 @@
           if (r === "管理者") return true;
           if (perm === "note" || perm === "patients") return r === "医生";
           if (perm === "pay" || perm === "block" || perm === "waitlist") return r === "前台";
+          if (perm === "hours") return r === "管理者" || r === "医生" || r === "前台"; /* v26：营业时间三个角色都能改 */
           return false; /* services / reports / bulkmail / accounts：仅管理者 */
         }
         function setVisible(id, show) {
@@ -866,6 +903,7 @@
           setVisible("patients-card", canDo("patients"));
           setVisible("report-card", canDo("reports"));
           setVisible("block-card", canDo("block"));
+          setVisible("hours-card", canDo("hours")); /* v26：营业时间三个角色都可见 */
           setVisible("bulkmail-card", canDo("bulkmail"));
           setVisible("accounts-card", canDo("accounts"));
           var who = $("login-who");
@@ -943,6 +981,7 @@
               loadAdmin();
               loadWaitlist();
               loadServices();
+              loadHours(); /* v26：营业时间 */
               if (canDo("accounts")) loadAccounts();
             } else if (res && res.error === "bad_credentials") {
               fail("账号或密码不对，请重新输入。");
@@ -1003,6 +1042,7 @@
                 if (state.adminLoaded) { renderCurrentView(); renderBlocks(); }
                 loadWaitlist();
                 loadServices();
+                loadHours(); /* v26：营业时间 */
                 if (canDo("accounts")) loadAccounts();
               } else {
                 clearSession();
@@ -1015,19 +1055,25 @@
         function fillSelects() {
           var clinicSel = $("admin-clinic");
           var blockClinic = $("block-clinic");
+          var hoursClinic = $("hours-clinic");
           var doctorSel = $("admin-doctor");
           var blockDoctor = $("block-doctor");
+          var hoursDoctor = $("hours-doctor");
           state.clinics.forEach(function (c) {
             var o1 = document.createElement("option"); o1.value = c; o1.textContent = CLINIC_LABEL[c] || c;
             clinicSel.appendChild(o1);
             var o2 = document.createElement("option"); o2.value = c; o2.textContent = CLINIC_LABEL[c] || c;
             blockClinic.appendChild(o2);
+            var o3 = document.createElement("option"); o3.value = c; o3.textContent = CLINIC_LABEL[c] || c;
+            hoursClinic.appendChild(o3);
           });
           state.doctors.forEach(function (d) {
             var o1 = document.createElement("option"); o1.value = d.name; o1.textContent = d.name;
             doctorSel.appendChild(o1);
             var o2 = document.createElement("option"); o2.value = d.name; o2.textContent = d.name;
             blockDoctor.appendChild(o2);
+            var o3 = document.createElement("option"); o3.value = d.name; o3.textContent = d.name;
+            hoursDoctor.appendChild(o3);
           });
           /* v9：统计分析筛选栏的诊所 / 医生 / 服务下拉 */
           state.clinics.forEach(function (c) {
@@ -1060,6 +1106,8 @@
             $("wl-service").appendChild(o);
           });
           setReportRange("last30");
+          /* v26：config 回来、下拉填好后重渲染营业时间（loadHours 可能先回来，那时下拉还是空的） */
+          renderHours();
         }
 
         /* ---------- filters ---------- */
@@ -1954,6 +2002,193 @@
             list.appendChild(div);
           });
         }
+
+        /* ---------- v26：营业时间管理 ---------- */
+        /* 每行改完点「保存」才写后端（不自动保存）：改时间/勾休息后点保存，成功后重新拉取列表刷新；失败在卡片内提示原因。 */
+        var HOURS_WEEKDAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+        var HOURS_ERRORS = {
+          hours_overlap: "这段时间与同一天的已有时段重叠了，请换个时间。",
+          invalid_range: "结束时间要晚于开始时间。",
+          invalid_time: "请把开始和结束时间都填好。",
+          invalid_weekday: "星期不对，请刷新后重试。",
+          invalid_doctor: "医生不对，请刷新后重试。",
+          invalid_clinic: "诊所不对，请刷新后重试。",
+          invalid_row: "这行找不到了，请刷新后重试。"
+        };
+        function hoursErrText(res) {
+          if (res && res.error && HOURS_ERRORS[res.error]) return HOURS_ERRORS[res.error];
+          return res && res.error ? "保存失败：" + res.error : "保存失败，请再试一次。";
+        }
+        /* "9:00" → "09:00"，供 <input type="time"> 用；后端 GET hours 返回表里原样字符串 */
+        function toTimeInput(s) {
+          var p = String(s || "").split(":");
+          if (p.length < 2 || p[0] === "" || p[1] === "") return "";
+          return p[0].padStart(2, "0") + ":" + p[1].padStart(2, "0");
+        }
+        function hoursToMin(s) {
+          var p = String(s || "").split(":");
+          var h = parseInt(p[0], 10), m = parseInt(p[1], 10);
+          if (isNaN(h) || isNaN(m)) return 0;
+          return h * 60 + m;
+        }
+        function loadHours() {
+          if (!getSession()) return;
+          apiGet("hours", { sessionToken: getSession() }).then(function (res) {
+            if (res && res.ok === true) {
+              state.hours = res.hours || [];
+              renderHours();
+            } else if (res) {
+              handleAdminError(res, "读取营业时间失败");
+            }
+          }).catch(function () { showError("网络异常，营业时间没有读到，请再试一次。"); });
+        }
+        function renderHours() {
+          var list = $("hours-list");
+          if (!list) return;
+          list.innerHTML = "";
+          var doctor = $("hours-doctor") ? $("hours-doctor").value : "";
+          var clinic = $("hours-clinic") ? $("hours-clinic").value : "";
+          HOURS_WEEKDAYS.forEach(function (wd) {
+            var day = document.createElement("div");
+            day.className = "hours-day";
+            var h = document.createElement("h3");
+            h.textContent = wd;
+            day.appendChild(h);
+            var rows = (state.hours || []).filter(function (r) {
+              return r.doctor === doctor && r.clinic === clinic && r.weekday === wd;
+            }).sort(function (a, b) { return hoursToMin(a.start) - hoursToMin(b.start); });
+            if (!rows.length) {
+              var note = document.createElement("p");
+              note.className = "hours-rest-note";
+              note.textContent = "休息";
+              day.appendChild(note);
+            }
+            rows.forEach(function (r) { day.appendChild(hoursRowEl(r, doctor, clinic, wd)); });
+            var addBtn = document.createElement("button");
+            addBtn.type = "button";
+            addBtn.className = "mini-btn add";
+            addBtn.textContent = "增加时段";
+            addBtn.addEventListener("click", function () {
+              day.insertBefore(hoursRowEl(null, doctor, clinic, wd), addBtn);
+            });
+            day.appendChild(addBtn);
+            list.appendChild(day);
+          });
+        }
+        /* 一行营业时间：已有行带 row（保存调 updateHours）；新行 row 为空（保存调 addHours） */
+        function hoursRowEl(r, doctor, clinic, weekday) {
+          var wrap = document.createElement("div");
+          wrap.className = "hours-row";
+          var startInput = document.createElement("input");
+          startInput.type = "time";
+          startInput.value = r ? toTimeInput(r.start) : "09:00";
+          startInput.setAttribute("aria-label", "开始时间");
+          var dash = document.createElement("span");
+          dash.className = "dash";
+          dash.textContent = "–";
+          var endInput = document.createElement("input");
+          endInput.type = "time";
+          endInput.value = r ? toTimeInput(r.end) : "18:00";
+          endInput.setAttribute("aria-label", "结束时间");
+          var restLabel = document.createElement("label");
+          restLabel.className = "rest";
+          var restBox = document.createElement("input");
+          restBox.type = "checkbox";
+          restBox.checked = !!(r && r.closed);
+          restLabel.appendChild(restBox);
+          restLabel.appendChild(document.createTextNode("休息"));
+          function syncDisabled() {
+            startInput.disabled = restBox.checked;
+            endInput.disabled = restBox.checked;
+          }
+          restBox.addEventListener("change", syncDisabled);
+          syncDisabled();
+          var saveBtn = document.createElement("button");
+          saveBtn.type = "button";
+          saveBtn.className = "mini-btn save";
+          saveBtn.textContent = "保存";
+          saveBtn.addEventListener("click", function () {
+            var errEl = $("hours-err");
+            var okEl = $("hours-ok");
+            errEl.classList.remove("show");
+            okEl.classList.remove("show");
+            var closed = restBox.checked;
+            var start = startInput.value;
+            var end = endInput.value;
+            if (!closed && (!start || !end)) {
+              errEl.textContent = "请把开始和结束时间都填好。";
+              errEl.classList.add("show");
+              return;
+            }
+            if (!closed && end <= start) {
+              errEl.textContent = "结束时间要晚于开始时间。";
+              errEl.classList.add("show");
+              return;
+            }
+            saveBtn.disabled = true;
+            var req = r
+              ? apiPost({ action: "updateHours", row: r.row, start: start, end: end, closed: closed, sessionToken: getSession() })
+              : apiPost({ action: "addHours", doctor: doctor, clinic: clinic, weekday: weekday, start: start, end: end, closed: closed, sessionToken: getSession() });
+            req.then(function (res) {
+              saveBtn.disabled = false;
+              if (res && res.ok === true) {
+                okEl.classList.add("show");
+                loadHours();
+              } else if (res && isSessionError(res)) {
+                handleAdminError(res, "保存失败");
+              } else if (res && res.error === "forbidden") {
+                handleAdminError(res, "保存失败");
+              } else {
+                errEl.textContent = hoursErrText(res);
+                errEl.classList.add("show");
+              }
+            }).catch(function () {
+              saveBtn.disabled = false;
+              showError("网络异常，营业时间没有保存，请再试一次。");
+            });
+          });
+          wrap.appendChild(startInput);
+          wrap.appendChild(dash);
+          wrap.appendChild(endInput);
+          wrap.appendChild(restLabel);
+          wrap.appendChild(saveBtn);
+          if (r) {
+            var delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "mini-btn del";
+            delBtn.textContent = "删除";
+            delBtn.addEventListener("click", function () {
+              if (!delBtn.dataset.armed) {
+                delBtn.dataset.armed = "1";
+                delBtn.textContent = "再点一次确认删除";
+                setTimeout(function () {
+                  if (delBtn.dataset.armed) { delete delBtn.dataset.armed; delBtn.textContent = "删除"; }
+                }, 5000);
+                return;
+              }
+              delete delBtn.dataset.armed;
+              delBtn.textContent = "删除";
+              delBtn.disabled = true;
+              apiPost({ action: "deleteHours", row: r.row, sessionToken: getSession() })
+                .then(function (res) {
+                  if (res && res.ok === true) {
+                    loadHours();
+                  } else {
+                    delBtn.disabled = false;
+                    handleAdminError(res, "删除失败");
+                  }
+                })
+                .catch(function () {
+                  delBtn.disabled = false;
+                  showError("网络异常，没有删掉，请再试一次。");
+                });
+            });
+            wrap.appendChild(delBtn);
+          }
+          return wrap;
+        }
+        $("hours-doctor").addEventListener("change", renderHours);
+        $("hours-clinic").addEventListener("change", renderHours);
 
         /* ---------- v10：候补名单 ---------- */
 
