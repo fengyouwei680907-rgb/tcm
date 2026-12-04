@@ -215,6 +215,12 @@
       .pay-btn.danger { border-color: var(--danger); color: var(--danger); }
       .pay-btn:disabled { opacity: .45; cursor: not-allowed; }
       .pay-done { font-size: 13.5px; color: var(--accent); font-weight: 700; }
+      /* v19：多方式付款表单（每种方式勾选 + 金额） */
+      .pay-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .pay-opt { display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px; white-space: nowrap; }
+      .pay-opt input[type="number"] { width: 88px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13.5px; }
+      .pay-opt input[type="number"]:disabled { opacity: .45; }
+      .pay-sum { font-size: 13.5px; color: var(--ink-soft); }
       /* v18：收据弹窗 + 打印（只印收据本体） */
       .receipt-modal { max-width: 680px; max-height: 88vh; overflow-y: auto; }
       #receipt-body { border: 1px solid var(--line); border-radius: 8px; padding: 16px; background: #fff; }
@@ -950,19 +956,67 @@
                 rcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
                 payRow.appendChild(rcBtn);
               } else {
-                var paySel = document.createElement("select");
-                paySel.setAttribute("aria-label", "付款方式");
+                /* v19：多方式付款——每种方式可勾选并填金额（可随意填；合计可小于应付，差额即打折） */
+                var payForm = document.createElement("div");
+                payForm.className = "pay-form";
+                var price = Number(b.finalPrice) || 0;
+                var payInputs = {};
                 PAY_METHODS.forEach(function (m) {
-                  var o = document.createElement("option"); o.value = m; o.textContent = m;
-                  paySel.appendChild(o);
+                  var row = document.createElement("label");
+                  row.className = "pay-opt";
+                  var cb = document.createElement("input");
+                  cb.type = "checkbox"; cb.value = m;
+                  var amt = document.createElement("input");
+                  amt.type = "number"; amt.min = "0"; amt.step = "0.01"; amt.placeholder = "金额";
+                  amt.disabled = true; amt.setAttribute("aria-label", m + " 金额");
+                  row.appendChild(cb);
+                  row.appendChild(document.createTextNode(" " + m + " $"));
+                  row.appendChild(amt);
+                  payInputs[m] = { cb: cb, amt: amt };
+                  cb.addEventListener("change", function () {
+                    amt.disabled = !cb.checked;
+                    if (cb.checked) {
+                      var used = 0;
+                      PAY_METHODS.forEach(function (mm) {
+                        if (mm !== m && payInputs[mm].cb.checked) used += Number(payInputs[mm].amt.value) || 0;
+                      });
+                      amt.value = Math.max(0, Math.round((price - used) * 100) / 100).toFixed(2);
+                    } else {
+                      amt.value = "";
+                    }
+                    updatePaySummary();
+                  });
+                  amt.addEventListener("input", updatePaySummary);
+                  payForm.appendChild(row);
                 });
+                var sumLine = document.createElement("div");
+                sumLine.className = "pay-sum";
+                function updatePaySummary() {
+                  var total = 0;
+                  PAY_METHODS.forEach(function (mm) {
+                    if (payInputs[mm].cb.checked) total += Number(payInputs[mm].amt.value) || 0;
+                  });
+                  total = Math.round(total * 100) / 100;
+                  var disc = Math.round((price - total) * 100) / 100;
+                  sumLine.textContent = "应付 $" + price.toFixed(2) + " · 实收 $" + total.toFixed(2) + (disc > 0 ? " · 折扣 $" + disc.toFixed(2) : "");
+                }
+                updatePaySummary();
+                payForm.appendChild(sumLine);
                 var mark = document.createElement("button");
                 mark.type = "button";
                 mark.className = "pay-btn";
                 mark.textContent = "标记已付";
                 mark.addEventListener("click", function () {
+                  var payments = [];
+                  PAY_METHODS.forEach(function (mm) {
+                    if (payInputs[mm].cb.checked) {
+                      var a = Number(payInputs[mm].amt.value) || 0;
+                      if (a > 0) payments.push({ method: mm, amount: a });
+                    }
+                  });
+                  if (!payments.length) { showError("请至少勾选一种付款方式并填写金额。"); return; }
                   mark.disabled = true;
-                  apiPost({ action: "markPaid", bookingId: b.bookingId, method: paySel.value, adminToken: getToken() })
+                  apiPost({ action: "markPaid", bookingId: b.bookingId, payments: payments, adminToken: getToken() })
                     .then(function (res) {
                       if (res && res.ok === true) { loadAdmin(); }
                       else { mark.disabled = false; handleAdminError(res, "标记已付失败"); }
@@ -972,8 +1026,8 @@
                       showError("网络异常，标记没有成功，请再试一次。");
                     });
                 });
-                payRow.appendChild(paySel);
-                payRow.appendChild(mark);
+                payForm.appendChild(mark);
+                payRow.appendChild(payForm);
               }
               div.appendChild(payRow);
               /* v10：后台取消预约（病人端仍走自己的改期页）。取消成功且有人在等这个时段时，
@@ -2415,6 +2469,7 @@
             ["原价小计", fmtMoney(r.subtotal)],
             ["折扣", fmtMoney(r.discount)],
             ["预约金额", fmtMoney(r.revenue)],
+            ["付款折扣", fmtMoney(r.paymentDiscount || 0)],
             ["实收收入", fmtMoney(r.actualRevenue || 0)],
             ["HST", fmtMoney(r.hst)],
             ["Total Payments", fmtMoney(r.paymentsTotal)],
@@ -2433,7 +2488,7 @@
             h += '<tr class="sub"><td>　· ' + escHtml(m.method) + "（" + m.count + ' 笔）</td><td class="num">' + fmtMoney(m.total) + "</td></tr>";
           });
           h += "</tbody></table>";
-          h += '<p class="report-note">预约金额是应收口径（按折后价合计）；实收收入 = 已约且已付的折后价合计 + 已收取消费。' + escHtml(r.hstNote) + '。' + escHtml(r.redemptionsNote) + '。</p></div>';
+          h += '<p class="report-note">预约金额是应收口径（按折后价合计）；实收收入 = 已约且已付的实收合计 + 已收取消费；付款折扣 = 折后价与实收之差（打折 / 保险未全报时产生）。' + escHtml(r.hstNote) + '。' + escHtml(r.redemptionsNote) + '。</p></div>';
           return h;
         }
 
@@ -2539,7 +2594,7 @@
             var rows = [
               ["预约总数", r.appointments.total], ["已约", r.appointments.booked], ["已取消", r.appointments.cancelled], ["未到诊", (r.appointments && r.appointments.noShow) || 0],
               ["原价小计", m2(r.subtotal)], ["折扣", m2(r.discount)], ["预约金额", m2(r.revenue)],
-              ["实收收入", m2(r.actualRevenue || 0)],
+              ["付款折扣", m2(r.paymentDiscount || 0)], ["实收收入", m2(r.actualRevenue || 0)],
               ["HST", m2(r.hst)], ["Total Payments", m2(r.paymentsTotal)],
               ["Redemptions", m2(r.redemptions)], ["优惠码使用（次）", r.promoUses], ["优惠码折扣", m2(r.promoDiscount)],
               ["取消费用（未收）", m2((r.cancelFees || {}).unpaid)], ["取消费用（已收）", m2((r.cancelFees || {}).paid)], ["取消费用（豁免）", m2((r.cancelFees || {}).waived)]
