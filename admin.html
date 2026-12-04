@@ -114,6 +114,23 @@
       .appt-head .chev { margin-left: auto; color: var(--ink-soft); font-size: 14px; flex: none; }
       .appt-detail { margin-top: 12px; }
       .appt-detail.hidden { display: none; }
+      /* 列表 / 日历切换（ClinicSense 日历视图） */
+      .view-toggle { display: inline-flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; margin-bottom: 12px; }
+      .view-toggle button { border: 0; background: var(--surface); color: var(--ink); padding: 7px 18px; cursor: pointer; font: inherit; font-size: 14px; }
+      .view-toggle button.active { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+      /* 日历视图：左侧时间轴 + 每间治疗室一列，预约块按开始时间与时长绝对定位 */
+      .cal-head { font-size: 14px; font-weight: 700; color: var(--ink-soft); margin-bottom: 8px; }
+      .cal-grid { position: relative; border-top: 1px solid var(--line); border-right: 1px solid var(--line); overflow: hidden; }
+      .cal-rowline { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
+      .cal-time { position: absolute; left: 0; width: 48px; padding-right: 6px; text-align: right; font-size: 11px; color: var(--ink-soft); transform: translateY(-50%); white-space: nowrap; }
+      .cal-colsep { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); }
+      .cal-block { position: absolute; overflow: hidden; border-radius: 8px; padding: 4px 6px; text-align: left; cursor: pointer; border: 1px solid rgba(0,0,0,.08); font: inherit; line-height: 1.3; }
+      .cal-block .nm { display: block; font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .cal-block .sv, .cal-block .tm, .cal-block .pd { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .cal-block .pd { font-weight: 800; letter-spacing: .4px; }
+      .cal-block .new-tag { font-size: 10px; font-weight: 800; background: rgba(0,0,0,.22); border-radius: 3px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
+      /* 日历块颜色按服务区分（SERVICE_COLORS，见脚本）；已取消/未到诊用灰色 */
+      .cal-cancelled { background: #e5e7eb; color: #6b7280; opacity: .7; }
       /* v10：候补名单状态标签 */
       .tag.waiting { background: var(--warn-bg); color: var(--warn-ink); }
       .tag.notified { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
@@ -319,7 +336,12 @@
           </select>
           <button type="button" class="refresh-btn" id="refresh-btn">刷新</button>
         </div>
+        <div class="view-toggle" role="group" aria-label="预约显示方式">
+          <button type="button" id="view-toggle-list" class="active">列表</button>
+          <button type="button" id="view-toggle-cal">日历</button>
+        </div>
         <div id="appt-list"></div>
+        <div id="appt-cal" class="hidden"></div>
         <div class="empty hidden" id="appt-empty">这一天还没有预约。</div>
         <p class="ok-note" id="cancel-waitlist-hint" style="font-size:14px;"></p>
         <p class="loading-note" id="list-note" style="font-size:13.5px;color:var(--ink-soft);"></p>
@@ -1005,6 +1027,9 @@
         $("admin-clinic").addEventListener("change", loadAdmin);
         $("admin-doctor").addEventListener("change", loadAdmin);
         $("refresh-btn").addEventListener("click", loadAdmin);
+        /* 日历视图切换：列表 / 日历 */
+        $("view-toggle-list").addEventListener("click", function () { setView("list"); });
+        $("view-toggle-cal").addEventListener("click", function () { setView("cal"); });
         $("prev-day").addEventListener("click", function () {
           $("admin-date").value = shiftDate($("admin-date").value, -1);
           loadAdmin();
@@ -1024,6 +1049,7 @@
           /* 数据回来之前先清空上一天的列表、藏起“没有预约/没有已封时段”提示，
              只显示“正在加载…”；renderBookings/renderBlocks 会按新数据重新填表并决定显隐 */
           $("appt-list").innerHTML = "";
+          $("appt-cal").innerHTML = "";
           $("block-list").innerHTML = "";
           $("appt-empty").classList.add("hidden");
           $("block-empty").classList.add("hidden");
@@ -1041,7 +1067,7 @@
             }
             state.bookings = res.bookings || [];
             state.blocks = res.blocks || [];
-            renderBookings();
+            renderCurrentView();
             renderBlocks();
           }).catch(function () {
             $("list-note").textContent = "";
@@ -1071,6 +1097,247 @@
             var chev = row.querySelector(".chev");
             if (chev) chev.textContent = open ? "▾" : "▸";
           });
+        }
+        /* ---------- 日历视图（ClinicSense 式：时间轴 + 每间治疗室一列） ---------- */
+        /* 治疗室数与后端 v25 一致：Goderich 2 间、London 3 间。改间数只改这里。 */
+        var ROOMS_BY_CLINIC = { "Goderich": 2, "London": 3 };
+        /* 营业时间与「营业时间」表一致（改时间请改表并同步这里；只用于日历网格的起止范围，预约本身不受它限制） */
+        var HOURS_BY_CLINIC = {
+          "Goderich": { "周一": [["09:30", "18:00"]], "周五": [["10:00", "18:00"]], "周六": [["09:30", "14:30"]] },
+          "London": { "周日": [["09:00", "18:00"]], "周二": [["09:00", "13:00"]], "周三": [["09:00", "12:00"], ["16:00", "19:00"]], "周四": [["09:00", "12:00"], ["16:00", "18:30"]] }
+        };
+        var CAL_PX_MIN = 1.5; /* 日历每分钟高度（30 分钟一行 = 45px） */
+        var CAL_GUTTER = 54; /* 左侧时间轴宽度 px */
+        var apptView = "list"; /* list | cal，默认列表 */
+        function setView(v) {
+          apptView = v;
+          $("view-toggle-list").classList.toggle("active", v === "list");
+          $("view-toggle-cal").classList.toggle("active", v === "cal");
+          renderCurrentView();
+        }
+        function renderCurrentView() {
+          var isCal = apptView === "cal";
+          $("appt-list").classList.toggle("hidden", isCal);
+          $("appt-cal").classList.toggle("hidden", !isCal);
+          if (isCal) renderCalendar(); else renderBookings();
+        }
+        function toMin(hhmm) {
+          var p = String(hhmm || "").split(":");
+          var v = parseInt(p[0], 10) * 60 + parseInt(p[1], 10);
+          return isNaN(v) ? null : v;
+        }
+        function toHHMM(min) {
+          return String(Math.floor(min / 60)).padStart(2, "0") + ":" + String(min % 60).padStart(2, "0");
+        }
+        /* "09:30" -> "9:30 AM"，与 ClinicSense 日历块里的时间写法一致 */
+        function fmt12(hhmm) {
+          var p = String(hhmm || "").split(":");
+          var h = parseInt(p[0], 10);
+          if (isNaN(h)) return hhmm || "";
+          var ap = h >= 12 ? "PM" : "AM";
+          var h12 = h % 12; if (h12 === 0) h12 = 12;
+          return h12 + ":" + (p[1] || "00") + " " + ap;
+        }
+        function weekdayCn(iso) {
+          var d = new Date(iso + "T12:00:00");
+          return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][d.getDay()] || "";
+        }
+        /* 日历当前看的是哪家诊所：筛选项优先；没筛时看当天预约是哪家；都没有时看当天哪家开门 */
+        function calClinic() {
+          var f = $("admin-clinic").value;
+          if (f) return f;
+          if (state.bookings.length) return state.bookings[0].clinic || "Goderich";
+          var wd = weekdayCn($("admin-date").value);
+          if ((HOURS_BY_CLINIC.London || {})[wd]) return "London";
+          if ((HOURS_BY_CLINIC.Goderich || {})[wd]) return "Goderich";
+          return "Goderich";
+        }
+        /* 日历块颜色：按服务区分，7 项服务各一种颜色（用户 2026-12-04 定：颜色不同服务不同颜色，好区别）。
+           改颜色只改这里。文字颜色按底色选，保证可读（浅底深字、深底白字）。 */
+        var SERVICE_COLORS = {
+          "TCM Assessment": { bg: "#ddd6fe", fg: "#5b21b6" },
+          "Assessment & Acupuncture Treatment": { bg: "#c026d3", fg: "#ffffff" },
+          "Acupuncture Follow-up": { bg: "#fda4af", fg: "#7f1d1d" },
+          "Acupuncture & Electric Cupping": { bg: "#86efac", fg: "#14532d" },
+          "Acupuncture & Electric Moxibustion": { bg: "#fdba74", fg: "#7c2d12" },
+          "Electro-acupuncture": { bg: "#fde047", fg: "#713f12" },
+          "Extended Acupuncture Treatment": { bg: "#93c5fd", fg: "#1e3a8a" }
+        };
+        var SERVICE_COLOR_DEFAULT = { bg: "#d6d3d1", fg: "#44403c" };
+        /* 初诊（新病人）块上加 NEW 文字标签（颜色仍按服务走，不按新老区分） */
+        function isInitialAppt(b) {
+          var cat = state.serviceCategory[b.type];
+          if (cat) return cat === "initial";
+          return b.type === "TCM Assessment" || b.type === "Assessment & Acupuncture Treatment";
+        }
+        function isCancelledAppt(b) {
+          var st = (b.status || "");
+          return st === "已取消" || st.toLowerCase() === "cancelled" || st === "未到诊";
+        }
+        /* 给预约分治疗室列：按开始时间贪心放进第一间空闲的治疗室；超过间数的挤在最后一列（按 v25 不应发生，兜底） */
+        function assignCalColumns(rows, rooms) {
+          var sorted = rows.slice().sort(function (a, b) {
+            return (toMin(a.start) - toMin(b.start)) || (toMin(a.end) - toMin(b.end));
+          });
+          var colEnd = [];
+          var placed = [];
+          sorted.forEach(function (b) {
+            var s = toMin(b.start), e = toMin(b.end);
+            if (s === null) { s = 0; e = 0; }
+            if (e === null || e <= s) e = s + 30;
+            var col = -1;
+            for (var c = 0; c < rooms; c++) {
+              if (colEnd[c] === undefined || colEnd[c] <= s) { col = c; break; }
+            }
+            if (col < 0) col = rooms - 1;
+            colEnd[col] = Math.max(colEnd[col] || 0, e);
+            placed.push({ b: b, col: col, start: s, end: e, share: 0, shareTotal: 1 });
+          });
+          /* 同一列里仍重叠的块（只可能发生在兜底挤列时）并排平分该列 */
+          var byCol = {};
+          placed.forEach(function (p) { (byCol[p.col] = byCol[p.col] || []).push(p); });
+          Object.keys(byCol).forEach(function (c) {
+            var arr = byCol[c].slice().sort(function (x, y) { return x.start - y.start; });
+            var group = [], groupEnd = -1;
+            arr.forEach(function (p) {
+              if (group.length && p.start >= groupEnd) {
+                group.forEach(function (g, i) { g.share = i; g.shareTotal = group.length; });
+                group = [];
+              }
+              group.push(p);
+              groupEnd = Math.max(groupEnd, p.end);
+            });
+            group.forEach(function (g, i) { g.share = i; g.shareTotal = group.length; });
+          });
+          var out = {};
+          placed.forEach(function (p) { out[p.b.bookingId || p.b.id || ""] = p; });
+          return out;
+        }
+        function renderCalendar() {
+          var cal = $("appt-cal");
+          cal.innerHTML = "";
+          var rows = state.bookings.slice().sort(function (a, b) {
+            return (a.start || "") < (b.start || "") ? -1 : 1;
+          });
+          $("appt-empty").classList.toggle("hidden", rows.length > 0);
+          var clinic = calClinic();
+          var rooms = ROOMS_BY_CLINIC[clinic] || 2;
+          var wd = weekdayCn($("admin-date").value);
+          var segs = (HOURS_BY_CLINIC[clinic] || {})[wd] || [];
+          var gmin = null, gmax = null;
+          segs.forEach(function (sg) {
+            var a = toMin(sg[0]), b = toMin(sg[1]);
+            if (a !== null) gmin = gmin === null ? a : Math.min(gmin, a);
+            if (b !== null) gmax = gmax === null ? b : Math.max(gmax, b);
+          });
+          rows.forEach(function (b) {
+            var s = toMin(b.start), e = toMin(b.end);
+            if (s !== null) gmin = gmin === null ? s : Math.min(gmin, Math.floor(s / 30) * 30);
+            if (e !== null) gmax = gmax === null ? e : Math.max(gmax, Math.ceil(e / 30) * 30);
+          });
+          if (gmin === null) {
+            var closed = document.createElement("div");
+            closed.className = "empty";
+            closed.textContent = "这一天不营业。";
+            cal.appendChild(closed);
+            return;
+          }
+          /* 标题：日期 + 星期 + 营业时间 + 间数 */
+          var head = document.createElement("div");
+          head.className = "cal-head";
+          var hoursTxt = segs.length ? segs.map(function (sg) { return sg[0] + " – " + sg[1]; }).join("、") : "（营业时间未填）";
+          head.textContent = $("admin-date").value + " " + wd + " · " + hoursTxt + " · " + rooms + " 间治疗室";
+          cal.appendChild(head);
+          var grid = document.createElement("div");
+          grid.className = "cal-grid";
+          grid.style.height = Math.round((gmax - gmin) * CAL_PX_MIN) + "px";
+          /* 时间轴刻度与横线（每 30 分钟一行） */
+          for (var t = gmin; t <= gmax; t += 30) {
+            var top = Math.round((t - gmin) * CAL_PX_MIN);
+            var line = document.createElement("div");
+            line.className = "cal-rowline";
+            line.style.top = top + "px";
+            grid.appendChild(line);
+            var lab = document.createElement("div");
+            lab.className = "cal-time";
+            lab.style.top = top + "px";
+            if (t === gmin) lab.style.transform = "none";
+            else if (t === gmax) lab.style.transform = "translateY(-100%)";
+            lab.textContent = fmt12(toHHMM(t));
+            grid.appendChild(lab);
+          }
+          /* 治疗室列分隔线 */
+          for (var ci = 0; ci <= rooms; ci++) {
+            var sep = document.createElement("div");
+            sep.className = "cal-colsep";
+            sep.style.left = "calc(" + CAL_GUTTER + "px + (100% - " + CAL_GUTTER + "px) * " + ci + " / " + rooms + ")";
+            grid.appendChild(sep);
+          }
+          var placed = assignCalColumns(rows, rooms);
+          rows.forEach(function (b) {
+            var p = placed[b.bookingId || b.id || ""];
+            if (!p) return;
+            var cancelled = isCancelledAppt(b);
+            var block = document.createElement("button");
+            block.type = "button";
+            block.className = "cal-block" + (cancelled ? " cal-cancelled" : "");
+            if (!cancelled) {
+              var sc = SERVICE_COLORS[b.type] || SERVICE_COLOR_DEFAULT;
+              block.style.background = sc.bg;
+              block.style.color = sc.fg;
+            }
+            var btop = Math.round((p.start - gmin) * CAL_PX_MIN) + 1;
+            var bh = Math.max(Math.round((p.end - p.start) * CAL_PX_MIN) - 2, 20);
+            var base = "(100% - " + CAL_GUTTER + "px)";
+            var colLeft = "(" + CAL_GUTTER + "px + " + base + " * " + p.col + " / " + rooms + ")";
+            var colW = "(" + base + " / " + rooms + ")";
+            block.style.top = btop + "px";
+            block.style.height = bh + "px";
+            block.style.left = "calc(" + colLeft + " + " + colW + " * " + p.share + " / " + p.shareTotal + " + 2px)";
+            block.style.width = "calc(" + colW + " / " + p.shareTotal + " - 4px)";
+            var nm = document.createElement("span");
+            nm.className = "nm";
+            nm.textContent = b.name || "";
+            if (!cancelled && isInitialAppt(b)) {
+              var nw = document.createElement("span");
+              nw.className = "new-tag";
+              nw.textContent = "NEW";
+              nm.appendChild(nw);
+            }
+            block.appendChild(nm);
+            var sv = document.createElement("span");
+            sv.className = "sv";
+            sv.textContent = typeLabel(b.type);
+            block.appendChild(sv);
+            var tm = document.createElement("span");
+            tm.className = "tm";
+            tm.textContent = fmt12(b.start) + " – " + fmt12(b.end);
+            block.appendChild(tm);
+            if (b.payStatus === "已付") {
+              var pd = document.createElement("span");
+              pd.className = "pd";
+              pd.textContent = "PAID";
+              block.appendChild(pd);
+            }
+            if (cancelled) {
+              var cx = document.createElement("span");
+              cx.className = "pd";
+              cx.textContent = (b.status || "") === "未到诊" ? "未到诊" : "已取消";
+              block.appendChild(cx);
+            }
+            /* 点日历块：回列表视图，展开同一预约的详情并滚动到那一行（详情与操作复用列表的渲染，不另写一套） */
+            block.addEventListener("click", function () {
+              var id = b.bookingId || b.id || "";
+              expandedBookingId = id;
+              setView("list");
+              var listRows = document.querySelectorAll("#appt-list .appt");
+              for (var i = 0; i < listRows.length; i++) {
+                if (listRows[i].dataset.bookingId === id) { listRows[i].scrollIntoView({ block: "nearest" }); break; }
+              }
+            });
+            grid.appendChild(block);
+          });
+          cal.appendChild(grid);
         }
         function renderBookings() {
           var list = $("appt-list");
