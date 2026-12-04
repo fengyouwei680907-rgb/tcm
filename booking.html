@@ -113,6 +113,12 @@
       .date-chip .mo { font-size: 11.5px; color: var(--ink-soft); display: block; }
       .date-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
       .date-chip:disabled { opacity: .38; cursor: not-allowed; }
+      .date-toggle {
+        margin-top: 10px; padding: 8px 14px; border: 1.5px solid var(--accent);
+        border-radius: 999px; background: transparent; color: var(--accent);
+        font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer;
+      }
+      .date-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
       /* slots */
       .slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 14px; }
@@ -255,6 +261,7 @@
         <div class="card" id="step-datetime">
           <div class="step-head"><span class="step-num"></span><h2>Date &amp; time</h2><span class="hint">Greyed-out times are taken</span></div>
           <div class="date-row" id="date-row" aria-label="Choose a date"></div>
+          <button type="button" class="date-toggle hidden" id="date-toggle" aria-expanded="false">Show more dates</button>
           <div class="slot-grid" id="slot-grid" aria-label="Choose a time"></div>
           <p class="slot-note" id="slot-note"></p>
         </div>
@@ -420,6 +427,7 @@
           clinics: [],          // 该医生有出诊日的诊所
           doctor: null, clinic: null, service: null,  // service 为服务 id
           days: [],             // dates 接口返回 [{date, weekday, closed}]
+          datesExpanded: false, // 日期默认只显示一周，点开再展开全部
           dateISO: null, dateLabel: "",
           slot: null,
           promo: null,          // 已验证通过的优惠码 {code, originalPrice, finalPrice}，否则 null
@@ -827,11 +835,45 @@
 
         /* ---------- step: dates ---------- */
         var dateRow = $("date-row");
+        /* 日期默认只显示一周，点开再展开全部（~60 天）：
+           收起时若已选日期在第一周之外，显示包含已选日期的那一周，
+           保证已选日期始终可见、选中状态不丢。 */
+        var DATES_COLLAPSED_COUNT = 7;
+        function visibleDateCount() {
+          if (state.datesExpanded) return state.days.length;
+          if (state.dateISO) {
+            var idx = -1;
+            state.days.forEach(function (d, i) { if (d.date === state.dateISO) idx = i; });
+            if (idx >= DATES_COLLAPSED_COUNT) {
+              return (Math.floor(idx / DATES_COLLAPSED_COUNT) + 1) * DATES_COLLAPSED_COUNT;
+            }
+          }
+          return DATES_COLLAPSED_COUNT;
+        }
+        function renderDateVisibility() {
+          var count = visibleDateCount();
+          dateRow.querySelectorAll(".date-chip").forEach(function (c, i) {
+            c.classList.toggle("hidden", i >= count);
+          });
+          var toggle = $("date-toggle");
+          if (state.days.length > DATES_COLLAPSED_COUNT) {
+            toggle.classList.remove("hidden");
+            toggle.setAttribute("aria-expanded", state.datesExpanded ? "true" : "false");
+            toggle.textContent = state.datesExpanded ? "Show fewer dates" : "Show more dates";
+          } else {
+            toggle.classList.add("hidden");
+          }
+        }
+        $("date-toggle").addEventListener("click", function () {
+          state.datesExpanded = !state.datesExpanded;
+          renderDateVisibility();
+        });
         function loadDates() {
           dateRow.innerHTML = "";
           $("slot-grid").innerHTML = "";
           $("slot-note").textContent = "";
           state.days = [];
+          state.datesExpanded = false;
           apiGet("dates", { doctor: state.doctor, clinic: state.clinic }).then(function (res) {
             if (!res || res.ok !== true) {
               showError("Failed to load dates: " + (res && res.error ? res.error : "please try again later."));
@@ -854,6 +896,7 @@
               dateRow.appendChild(btn);
             });
             /* 时间档默认隐藏：病人点了日期才加载显示，避免一打开就满屏时间 */
+            renderDateVisibility();
             var first = dateRow.querySelector(".date-chip:not(:disabled)");
             if (first) {
               $("slot-note").textContent = "Choose a date above to see available times.";
@@ -871,6 +914,7 @@
           state.dateLabel = fmtDateEn(day.date);
           state.slot = null;
           clearPromo();
+          renderDateVisibility();
           loadSlots();
           updateSummary();
         }
