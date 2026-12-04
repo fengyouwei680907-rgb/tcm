@@ -775,7 +775,7 @@
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
         var CLINIC_LABEL = { London: "伦敦 London", Goderich: "Goderich" };
 
-        var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, noteOptions: null, formTypes: [], reportData: {}, waitlist: [], servicesAll: [] };
+        var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, noteOptions: null, formTypes: [], reportData: {}, waitlist: [], servicesAll: [], adminLoaded: false };
         var $ = function (id) { return document.getElementById(id); };
 
         function todayToronto() {
@@ -982,14 +982,17 @@
           if (!getSession()) {
             askLogin();
           } else {
-            /* v22：有会话令牌时先校验身份（拿角色），再按角色显示界面、加载数据 */
+            /* 性能：预约列表只凭会话令牌，不等角色校验——与 authStatus 并行发，省一次往返。
+               角色回来后按角色重渲染一次（备注/付款按钮按角色显示；若列表还没回来，
+               loadAdmin 自己的回包渲染时角色已就位，不用重渲染）。 */
+            loadAdmin();
             apiGet("authStatus", { sessionToken: getSession() }).then(function (res) {
               if (res && res.ok === true) {
                 state.role = res.role;
                 state.userName = res.name;
                 state.userAccount = res.account;
                 applyRoleUI();
-                loadAdmin();
+                if (state.adminLoaded) { renderCurrentView(); renderBlocks(); }
                 loadWaitlist();
                 loadServices();
                 if (canDo("accounts")) loadAccounts();
@@ -1239,6 +1242,7 @@
             }
             state.bookings = res.bookings || [];
             state.blocks = res.blocks || [];
+            state.adminLoaded = true;
             renderCurrentView();
             renderBlocks();
           }).catch(function () {
