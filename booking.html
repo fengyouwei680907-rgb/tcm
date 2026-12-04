@@ -113,6 +113,12 @@
       .date-chip .mo { font-size: 11.5px; color: var(--ink-soft); display: block; }
       .date-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
       .date-chip:disabled { opacity: .38; cursor: not-allowed; }
+      .date-toggle {
+        margin-top: 10px; padding: 8px 14px; border: 1.5px solid var(--accent);
+        border-radius: 999px; background: transparent; color: var(--accent);
+        font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer;
+      }
+      .date-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
       /* slots */
       .slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 14px; }
@@ -237,15 +243,25 @@
 
         <div class="card" id="step-service">
           <div class="step-head"><span class="step-num"></span><h2>Choose a service</h2></div>
-          <h3 class="group-title">Initial visit</h3>
+          <div class="field">
+            <label>Is this your first visit to our clinic?</label>
+            <div class="choice-grid" id="first-visit-grid">
+              <button type="button" class="choice" data-first="yes"><span class="t">Yes, first visit</span><span class="d">New patient</span></button>
+              <button type="button" class="choice" data-first="no"><span class="t">No, I've been before</span><span class="d">Returning patient</span></button>
+            </div>
+            <p class="slot-note" id="first-visit-note"></p>
+          </div>
+          <p class="slot-note" id="service-pick-first">Please answer the question above first — we'll show the services for you.</p>
+          <h3 class="group-title" id="service-initial-title">Initial visit</h3>
           <div class="choice-grid" id="service-initial"></div>
-          <h3 class="group-title">Follow-up</h3>
+          <h3 class="group-title" id="service-follow-title">Follow-up</h3>
           <div class="choice-grid" id="service-follow"></div>
         </div>
 
         <div class="card" id="step-datetime">
           <div class="step-head"><span class="step-num"></span><h2>Date &amp; time</h2><span class="hint">Greyed-out times are taken</span></div>
           <div class="date-row" id="date-row" aria-label="Choose a date"></div>
+          <button type="button" class="date-toggle hidden" id="date-toggle" aria-expanded="false">Show more dates</button>
           <div class="slot-grid" id="slot-grid" aria-label="Choose a time"></div>
           <p class="slot-note" id="slot-note"></p>
         </div>
@@ -411,9 +427,14 @@
           clinics: [],          // 该医生有出诊日的诊所
           doctor: null, clinic: null, service: null,  // service 为服务 id
           days: [],             // dates 接口返回 [{date, weekday, closed}]
+          datesExpanded: false, // 日期默认只显示一周，点开再展开全部
           dateISO: null, dateLabel: "",
           slot: null,
-          promo: null           // 已验证通过的优惠码 {code, originalPrice, finalPrice}，否则 null
+          promo: null,          // 已验证通过的优惠码 {code, originalPrice, finalPrice}，否则 null
+          isFirstVisit: null,   // v20：是否首次来诊（true 新病人 / false 老病人 / null 未选）
+          emailChecked: "",     // v20：已查过新/老病人判定的邮箱（避免重复查）
+          clinicManual: false,  // 病人自己点过诊所（点过后不再自动切换默认诊所）
+          clinicAutoPicked: false // 已尝试过按今天是否开门自动切诊所（只试一次）
         };
 
         var $ = function (id) { return document.getElementById(id); };
@@ -536,6 +557,20 @@
           if (first) first.click();
         }
 
+        /* 点选诊所：manual=true 为病人自己点的，false 为默认选中。病人自己点过后不再自动切换。 */
+        function selectClinic(clinic, manual) {
+          if (manual) state.clinicManual = true;
+          var grid = $("loc-grid");
+          grid.querySelectorAll(".choice").forEach(function (c) {
+            c.setAttribute("aria-pressed", String(c.dataset.clinic === clinic));
+          });
+          if (state.clinic !== clinic) {
+            state.clinic = clinic;
+            state.dateISO = null; state.slot = null;
+            loadDates();
+          }
+        }
+
         /* ---------- step: clinic（只显示该医生有出诊日的诊所） ---------- */
         function loadClinicsForDoctor() {
           /*
@@ -567,20 +602,12 @@
             b.innerHTML = '<span class="t"></span><span class="d"></span>';
             b.querySelector(".t").textContent = info.label;
             b.querySelector(".d").textContent = info.addr;
-            b.addEventListener("click", function () {
-              grid.querySelectorAll(".choice").forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
-              b.setAttribute("aria-pressed", "true");
-              if (state.clinic !== clinic) {
-                state.clinic = clinic;
-                state.dateISO = null; state.slot = null;
-                loadDates();
-              }
-            });
+            b.addEventListener("click", function () { selectClinic(clinic, true); });
             grid.appendChild(b);
           });
-          /* 默认选中第一家店 */
+          /* 默认选中第一家店；loadDates 回来后若今天这家不开门、另一家开门，会自动切过去（见 maybeAutoSwitchClinic） */
           var first = grid.querySelector(".choice");
-          if (first) first.click();
+          if (first) selectClinic(first.dataset.clinic, false);
         }
 
         /* ---------- step: service（从 config.services 来，分初诊/复诊两组） ---------- */
@@ -599,15 +626,24 @@
 
         function renderServices() {
           var groups = [
-            { key: "initial", grid: $("service-initial") },
-            { key: "follow", grid: $("service-follow") }
+            { key: "initial", grid: $("service-initial"), title: $("service-initial-title") },
+            { key: "follow", grid: $("service-follow"), title: $("service-follow-title") }
           ];
           var services = serviceList();
           if (services.length === 0) {
             showError("Services are not configured yet. Please call the clinic to book.");
             return;
           }
+          /* v24：新/老病人服务分流——未选是否首次来诊时两组都隐藏（须先选）；选新病人只显示初诊类，选老病人只显示复诊类，另一类自动隐藏 */
+          var visible = state.isFirstVisit === true ? ["initial"]
+            : state.isFirstVisit === false ? ["follow"] : [];
+          var pickFirst = $("service-pick-first");
+          if (pickFirst) pickFirst.style.display = visible.length === 0 ? "" : "none";
           groups.forEach(function (g) {
+            var show = visible.indexOf(g.key) >= 0;
+            g.grid.style.display = show ? "" : "none";
+            if (g.title) g.title.style.display = show ? "" : "none";
+            if (!show) return;
             var grid = g.grid;
             grid.innerHTML = "";
             services.filter(function (s) { return s.category === g.key; }).forEach(function (s) {
@@ -620,7 +656,7 @@
               b.querySelector(".t").textContent = s.name;
               b.querySelector(".d").textContent = s.displayMinutes + " · $" + s.price;
               b.addEventListener("click", function () {
-                document.querySelectorAll("#step-service .choice").forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
+                document.querySelectorAll("#service-initial .choice, #service-follow .choice").forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
                 b.setAttribute("aria-pressed", "true");
                 if (state.service !== s.id) {
                   state.service = s.id;
@@ -633,13 +669,74 @@
               grid.appendChild(b);
             });
           });
-          /* 默认选中第一个服务（初诊组第一项） */
-          if (!state.service && services.length > 0) {
-            state.service = services[0].id;
-            var first = document.querySelector("#step-service .choice");
-            if (first) first.setAttribute("aria-pressed", "true");
+          /* 当前已选服务不在可见组里时清空重选（默认选中可见组第一项） */
+          var cur = serviceObj();
+          if (cur && visible.indexOf(cur.category) < 0) state.service = null;
+          if (!state.service) {
+            var firstVisible = services.filter(function (s) { return visible.indexOf(s.category) >= 0; })[0];
+            if (firstVisible) {
+              state.service = firstVisible.id;
+              var first = document.querySelector("#step-service .choice[data-service=\"" + firstVisible.id + "\"]");
+              if (first) first.setAttribute("aria-pressed", "true");
+            }
           }
         }
+
+        /* v20：是否首次来诊——点选后按新/老过滤服务列表 */
+        document.querySelectorAll("#first-visit-grid .choice").forEach(function (b) {
+          b.addEventListener("click", function () {
+            document.querySelectorAll("#first-visit-grid .choice").forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
+            b.setAttribute("aria-pressed", "true");
+            state.isFirstVisit = (b.dataset.first === "yes");
+            $("first-visit-note").textContent = "";
+            state.slot = null;
+            clearPromo();
+            renderServices();
+            if (state.dateISO) loadSlots();
+            updateSummary();
+          });
+        });
+
+        /* v20：按邮箱查新/老病人判定（patientType），与自报不一致时以记录为准并切换服务列表 */
+        function checkPatientTypeByEmail() {
+          var email = $("f-email").value.trim().toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === state.emailChecked) return;
+          state.emailChecked = email;
+          apiGet("patientType", { email: email }).then(function (res) {
+            if (!res || res.ok !== true) return;
+            var isNew = (res.patientType === "new");
+            var note = $("first-visit-note");
+            if (isNew && state.isFirstVisit === false) {
+              state.isFirstVisit = true;
+              note.textContent = res.lastVisit
+                ? "Our records show your last visit was over 2 years ago, so this counts as a first visit. Please choose an initial visit option."
+                : "We couldn't find a recent visit under this email, so this counts as a first visit. Please choose an initial visit option.";
+              syncFirstVisitButtons();
+              state.slot = null;
+              clearPromo();
+              renderServices();
+              if (state.dateISO) loadSlots();
+              updateSummary();
+            } else if (!isNew && state.isFirstVisit === true) {
+              state.isFirstVisit = false;
+              note.textContent = "Our records show you've visited before. Returning patients book follow-up treatments.";
+              syncFirstVisitButtons();
+              state.slot = null;
+              clearPromo();
+              renderServices();
+              if (state.dateISO) loadSlots();
+              updateSummary();
+            }
+          }).catch(function () { /* 查不到不阻塞预约，后端提交时再校验 */ });
+        }
+        function syncFirstVisitButtons() {
+          document.querySelectorAll("#first-visit-grid .choice").forEach(function (c) {
+            var want = (state.isFirstVisit === true && c.dataset.first === "yes") ||
+              (state.isFirstVisit === false && c.dataset.first === "no");
+            c.setAttribute("aria-pressed", String(want));
+          });
+        }
+        $("f-email").addEventListener("blur", checkPatientTypeByEmail);
 
         /* ---------- complaint: multi-select + Other + intake fields ---------- */
         function renderComplaintOptions() {
@@ -746,11 +843,45 @@
 
         /* ---------- step: dates ---------- */
         var dateRow = $("date-row");
+        /* 日期默认只显示一周，点开再展开全部（~60 天）：
+           收起时若已选日期在第一周之外，显示包含已选日期的那一周，
+           保证已选日期始终可见、选中状态不丢。 */
+        var DATES_COLLAPSED_COUNT = 7;
+        function visibleDateCount() {
+          if (state.datesExpanded) return state.days.length;
+          if (state.dateISO) {
+            var idx = -1;
+            state.days.forEach(function (d, i) { if (d.date === state.dateISO) idx = i; });
+            if (idx >= DATES_COLLAPSED_COUNT) {
+              return (Math.floor(idx / DATES_COLLAPSED_COUNT) + 1) * DATES_COLLAPSED_COUNT;
+            }
+          }
+          return DATES_COLLAPSED_COUNT;
+        }
+        function renderDateVisibility() {
+          var count = visibleDateCount();
+          dateRow.querySelectorAll(".date-chip").forEach(function (c, i) {
+            c.classList.toggle("hidden", i >= count);
+          });
+          var toggle = $("date-toggle");
+          if (state.days.length > DATES_COLLAPSED_COUNT) {
+            toggle.classList.remove("hidden");
+            toggle.setAttribute("aria-expanded", state.datesExpanded ? "true" : "false");
+            toggle.textContent = state.datesExpanded ? "Show fewer dates" : "Show more dates";
+          } else {
+            toggle.classList.add("hidden");
+          }
+        }
+        $("date-toggle").addEventListener("click", function () {
+          state.datesExpanded = !state.datesExpanded;
+          renderDateVisibility();
+        });
         function loadDates() {
           dateRow.innerHTML = "";
           $("slot-grid").innerHTML = "";
           $("slot-note").textContent = "";
           state.days = [];
+          state.datesExpanded = false;
           apiGet("dates", { doctor: state.doctor, clinic: state.clinic }).then(function (res) {
             if (!res || res.ok !== true) {
               showError("Failed to load dates: " + (res && res.error ? res.error : "please try again later."));
@@ -773,6 +904,8 @@
               dateRow.appendChild(btn);
             });
             /* 时间档默认隐藏：病人点了日期才加载显示，避免一打开就满屏时间 */
+            renderDateVisibility();
+            maybeAutoSwitchClinic();
             var first = dateRow.querySelector(".date-chip:not(:disabled)");
             if (first) {
               $("slot-note").textContent = "Choose a date above to see available times.";
@@ -783,6 +916,25 @@
             showError("Network error. Dates could not be loaded. Please refresh and try again.");
           });
         }
+        /* 默认选今天开门的那家店：刚打开时若默认这家今天不开门、另一家开门，且病人还没手动选过诊所、没选过日期，就自动切过去。只尝试一次。 */
+        function maybeAutoSwitchClinic() {
+          if (state.clinicManual || state.clinicAutoPicked || state.dateISO) return;
+          var today = todayToronto();
+          var todayEntry = null;
+          state.days.forEach(function (d) { if (d.date === today) todayEntry = d; });
+          if (!todayEntry || !todayEntry.closed) return;
+          var others = state.clinics.filter(function (c) { return c !== state.clinic; });
+          if (others.length === 0) return;
+          state.clinicAutoPicked = true;
+          others.forEach(function (c) {
+            apiGet("dates", { doctor: state.doctor, clinic: c }).then(function (res) {
+              if (state.clinicManual || state.dateISO) return;
+              var openToday = false;
+              ((res && res.days) || []).forEach(function (d) { if (d.date === today && !d.closed) openToday = true; });
+              if (openToday) selectClinic(c, true);
+            }).catch(function () { /* 探测失败就留在当前诊所 */ });
+          });
+        }
         function selectDate(btn, day) {
           dateRow.querySelectorAll(".date-chip").forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
           btn.setAttribute("aria-pressed", "true");
@@ -790,6 +942,7 @@
           state.dateLabel = fmtDateEn(day.date);
           state.slot = null;
           clearPromo();
+          renderDateVisibility();
           loadSlots();
           updateSummary();
         }
@@ -801,6 +954,13 @@
            否则旧时段会在新结果到来前短暂可点。 */
         var slotRequestSeq = 0;
         function loadSlots() {
+          /* 没选服务时不调接口：之前会拿空 service 去请求，后端报 invalid_service，页面挂红条、一个时间都不出 */
+          if (!state.service) {
+            slotGrid.innerHTML = "";
+            slotNote.textContent = "Please choose a service above first to see available times.";
+            hideError();
+            return;
+          }
           var seq = ++slotRequestSeq;
           slotGrid.innerHTML = "";
           slotNote.textContent = "Checking available times…";
@@ -922,6 +1082,26 @@
                 showError("Online booking is not available for this account. Please contact the clinic to book.");
               } else if (err === "prepayment_required") {
                 showError("A prepayment is required before booking online. Please contact the clinic.");
+              } else if (err === "service_follow_for_new") {
+                state.isFirstVisit = true;
+                syncFirstVisitButtons();
+                $("first-visit-note").textContent = "This treatment is for returning patients. Your first visit should be an assessment — please choose one of the initial visit options.";
+                state.slot = null;
+                clearPromo();
+                renderServices();
+                if (state.dateISO) loadSlots();
+                updateSummary();
+                showError("This treatment is for returning patients. Your first visit should be an assessment — please choose one of the initial visit options.");
+              } else if (err === "service_initial_for_returning") {
+                state.isFirstVisit = false;
+                syncFirstVisitButtons();
+                $("first-visit-note").textContent = "Our records show you've visited before, so please choose a follow-up treatment. If you need a new assessment, please call the clinic.";
+                state.slot = null;
+                clearPromo();
+                renderServices();
+                if (state.dateISO) loadSlots();
+                updateSummary();
+                showError("Our records show you've visited before, so please choose a follow-up treatment. If you need a new assessment, please call the clinic.");
               } else if (err === "invalid_format" || err === "expired" || err === "not_yet_valid") {
                 clearPromo();
                 showError(promoErrorText(err));
