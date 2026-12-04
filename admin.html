@@ -314,6 +314,9 @@
       .check-grid label { display: flex; align-items: center; gap: 6px; font-weight: 400; font-size: 14px; margin: 0; }
       .check-grid input { width: auto; min-height: 0; }
       .note-modal .field { margin-bottom: 12px; }
+      /* 病历表头：只读的基本资料，两列网格；空值显示 — */
+      .note-header { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; font-size: 14px; margin-bottom: 4px; }
+      .note-header .nh-label { font-weight: 700; color: var(--ink-soft); margin-right: 6px; }
       .form-view-dl { margin: 0; }
       .form-view-dl dt { font-weight: 700; font-size: 13.5px; margin-top: 10px; }
       .form-view-dl dd { margin: 2px 0 0; font-size: 14.5px; white-space: pre-wrap; word-break: break-word; }
@@ -2758,7 +2761,7 @@
         });
 
         /* ---------- v7：在线病历 ---------- */
-        var noteState = { booking: null, type: "initial", draft: null, includeMenstrual: false, consent: "", viewLang: "en", translatedHeadings: null, translatedDraft: null, translatedConsent: "" };
+        var noteState = { booking: null, type: "initial", draft: null, includeMenstrual: false, consent: "", viewLang: "en", translatedHeadings: null, translatedDraft: null, translatedConsent: "", patient: null };
 
         /* v23：病历英文原文的字段标签（存档与编辑一律英文；切中文时整批送后端翻译）。 */
         var NOTE_LABELS_EN = {
@@ -2786,7 +2789,12 @@
           retentionLine: "Retention time", changeLine: "Change since last visit",
           findingsLine: "New findings", signatureLine: "Practitioner signature",
           patientLabel: "Patient", dateLabel: "Date", serviceLabel: "Service",
-          practitionerLabel: "Practitioner"
+          practitionerLabel: "Practitioner",
+          headerSection: "Patient Information",
+          headerName: "Name", headerAge: "Age", headerGender: "Gender",
+          headerMaritalStatus: "Marital Status", headerDob: "Date of Birth",
+          headerApptDate: "Appointment Date", headerOccupation: "Occupation",
+          headerAddress: "Address"
         };
         /* v23：取字段标签（中文模式用后端译文，取不到时回英文原文）。 */
         function noteLabel(key) {
@@ -2962,12 +2970,39 @@
           wrap.innerHTML = h;
         }
 
+        /* 病历表头 8 个字段（顺序固定）：姓名、年龄、性别、婚姻状况、生日、预约日期、职业、地址。
+           数据来自后端 getNote / noteDraft 的 patient 块；没给时用预约里的姓名与日期兜底。
+           只显示、不编辑、不保存；空值显示 —。 */
+        function noteHeaderFields() {
+          var b = noteState.booking || {};
+          var p = noteState.patient || {};
+          return [
+            ["headerName", p.name || b.name || ""],
+            ["headerAge", p.age || ""],
+            ["headerGender", p.gender || ""],
+            ["headerMaritalStatus", p.maritalStatus || ""],
+            ["headerDob", p.dateOfBirth || ""],
+            ["headerApptDate", p.appointmentDate || b.date || ""],
+            ["headerOccupation", p.occupation || ""],
+            ["headerAddress", p.address || ""]
+          ];
+        }
+        function notePatientHeaderHtml() {
+          var h = '<div class="note-sec">' + escHtml(noteLabel("headerSection")) + '</div><div class="note-header">';
+          noteHeaderFields().forEach(function (f) {
+            var v = String(f[1] || "").trim();
+            h += '<div><span class="nh-label">' + escHtml(noteLabel(f[0])) + ':</span><span>' + escHtml(v || "—") + '</span></div>';
+          });
+          return h + "</div>";
+        }
+
         function renderNoteForm() {
           var d = displayDraft();
           var o = state.noteOptions;
           var toggles = document.querySelectorAll("#note-type-toggle button");
           toggles.forEach(function (btn) { btn.classList.toggle("on", btn.dataset.type === noteState.type); });
           var h = "";
+          h += notePatientHeaderHtml();
           if (noteState.type === "initial") {
             h += '<div class="note-sec">' + escHtml(noteLabel("subjective")) + '</div>';
             h += areaHtml("nf-complaint", noteLabel("complaint"), d.complaint, "Patient's main concern…", 3);
@@ -3116,6 +3151,7 @@
           noteState.type = cat === "initial" ? "initial" : "follow";
           noteState.includeMenstrual = false;
           noteState.consent = "";
+          noteState.patient = null;
           noteState.viewLang = "en";
           noteState.translatedHeadings = null;
           noteState.translatedDraft = null;
@@ -3137,12 +3173,14 @@
             var note = res.note || null;
             if (note && note.type) noteState.type = note.type;
             noteState.draft = noteToDraft(note, b);
+            noteState.patient = res.patient || null;
             /* v23：无病历时用自动生成的草稿预填（主诉/现病史/既往史/月经生育史）；
                知情同意书（已签）留给下载/打印，附在病历末尾。草稿接口失败时不挡编辑器。 */
             apiGet("noteDraft", { bookingId: b.bookingId, sessionToken: getSession() }).then(function (dr) {
               if (dr && dr.ok === true && dr.draft) {
                 noteState.includeMenstrual = !!dr.includeMenstrual;
                 noteState.consent = dr.draft.consent || "";
+                if (!noteState.patient && dr.patient) noteState.patient = dr.patient;
                 if (!note) {
                   var d = noteState.draft;
                   if (dr.draft.complaint) d.complaint = dr.draft.complaint;
@@ -3257,10 +3295,14 @@
           var d = noteState.viewLang === "zh" ? displayDraft() : collectDraft();
           var b = noteState.booking || {};
           var addr = b.clinic === "Goderich" ? "62A West St, Goderich" : "279 Wharncliffe Rd N, Unit 220, London";
+          /* 表头：病人基本资料 8 项（顺序与编辑器一致），空值显示 —；其后是服务与医师 */
+          var headerLines = noteHeaderFields().map(function (f) {
+            var v = String(f[1] || "").trim() || "—";
+            return "<strong>" + escHtml(noteLabel(f[0])) + ":</strong> " + escHtml(v);
+          }).join("<br>");
           var h = '<h1>Harmony TCM Wellness</h1><h2>Youwei Feng Acupuncture &amp; TCM Clinic</h2>' +
             '<div class="meta">' + escHtml(addr) + '<br>Tel: (226) 503-7258</div>' +
-            '<div class="meta"><strong>' + escHtml(noteLabel("patientLabel")) + ':</strong> ' + escHtml(b.name || "") + '<br>' +
-            '<strong>' + escHtml(noteLabel("dateLabel")) + ':</strong> ' + escHtml(b.date || "") + ' ' + escHtml(b.start || "") + '<br>' +
+            '<div class="meta">' + headerLines + '<br>' +
             '<strong>' + escHtml(noteLabel("serviceLabel")) + ':</strong> ' + escHtml(b.type || "") + '<br>' +
             '<strong>' + escHtml(noteLabel("practitionerLabel")) + ':</strong> ' + escHtml(d.signature || b.doctor || "") + '</div>';
           var complaint = d.complaint;
