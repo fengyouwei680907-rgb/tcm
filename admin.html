@@ -215,6 +215,19 @@
       .pay-btn.danger { border-color: var(--danger); color: var(--danger); }
       .pay-btn:disabled { opacity: .45; cursor: not-allowed; }
       .pay-done { font-size: 13.5px; color: var(--accent); font-weight: 700; }
+      /* v18：收据弹窗 + 打印（只印收据本体） */
+      .receipt-modal { max-width: 680px; max-height: 88vh; overflow-y: auto; }
+      #receipt-body { border: 1px solid var(--line); border-radius: 8px; padding: 16px; background: #fff; }
+      #receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+      #receipt-status { font-size: 13.5px; color: var(--accent); margin-top: 8px; min-height: 18px; }
+      @media print {
+        body { background: #fff; }
+        body > *:not(#receipt-modal) { display: none !important; }
+        #receipt-modal { display: block !important; position: static; background: none; padding: 0; }
+        #receipt-modal .modal { box-shadow: none; max-width: none; padding: 0; }
+        #receipt-actions, #receipt-status { display: none !important; }
+        #receipt-body { border: none; padding: 0; }
+      }
 
       /* v7：病历与问卷 */
       .v7-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
@@ -550,6 +563,20 @@
         <p id="form-view-meta"></p>
         <div id="form-view-body" style="font-size:14.5px;"></div>
         <div style="margin-top:14px;"><button type="button" class="day-btn" id="form-view-close" style="padding:12px 18px;">关闭</button></div>
+      </div>
+    </div>
+
+    <!-- v18：收据弹窗（打印 / 发邮件） -->
+    <div class="modal-backdrop" id="receipt-modal">
+      <div class="modal receipt-modal" role="dialog" aria-modal="true" aria-labelledby="receipt-title">
+        <h2 id="receipt-title">收据</h2>
+        <div id="receipt-body">正在生成收据…</div>
+        <div id="receipt-actions">
+          <button type="button" class="day-btn" id="receipt-print" style="padding:12px 18px;">打印</button>
+          <button type="button" class="day-btn" id="receipt-email" style="padding:12px 18px;">发邮件给病人</button>
+          <button type="button" class="day-btn" id="receipt-close" style="padding:12px 18px;">关闭</button>
+        </div>
+        <div id="receipt-status"></div>
       </div>
     </div>
 
@@ -915,6 +942,13 @@
                 });
                 /* v13：预付预约的已付标记不能撤销（扣款已发生；要退钱请取消预约） */
                 if (b.payMethod !== "预付") payRow.appendChild(undo);
+                /* v18：已付预约可开收据（打印 / 发邮件）；收据号接着 ClinicSense 的号编 */
+                var rcBtn = document.createElement("button");
+                rcBtn.type = "button";
+                rcBtn.className = "pay-btn";
+                rcBtn.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
+                rcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
+                payRow.appendChild(rcBtn);
               } else {
                 var paySel = document.createElement("select");
                 paySel.setAttribute("aria-label", "付款方式");
@@ -2182,6 +2216,54 @@
           });
         }
         $("form-view-close").addEventListener("click", function () { $("form-view-modal").classList.remove("show"); });
+
+        /* v18：收据（打印 / 发邮件） */
+        var receiptBookingId = null;
+        function openReceipt(bookingId) {
+          receiptBookingId = bookingId;
+          $("receipt-body").innerHTML = "正在生成收据…";
+          $("receipt-status").textContent = "";
+          $("receipt-email").disabled = false;
+          $("receipt-modal").classList.add("show");
+          apiPost({ action: "getReceipt", bookingId: bookingId, adminToken: getToken() })
+            .then(function (res) {
+              if (res && res.ok === true) {
+                $("receipt-body").innerHTML = res.html || "";
+                if (res.receiptEmailed === "是") $("receipt-status").textContent = "这张收据已经发过邮件给病人了。";
+              } else {
+                $("receipt-modal").classList.remove("show");
+                handleAdminError(res, "收据生成失败");
+              }
+            })
+            .catch(function () {
+              $("receipt-modal").classList.remove("show");
+              showError("网络异常，收据没有生成，请再试一次。");
+            });
+        }
+        $("receipt-close").addEventListener("click", function () { $("receipt-modal").classList.remove("show"); });
+        $("receipt-print").addEventListener("click", function () { window.print(); });
+        $("receipt-email").addEventListener("click", function () {
+          if (!receiptBookingId) return;
+          var btn = $("receipt-email");
+          btn.disabled = true;
+          btn.textContent = "正在发送…";
+          apiPost({ action: "emailReceipt", bookingId: receiptBookingId, adminToken: getToken() })
+            .then(function (res) {
+              btn.disabled = false;
+              btn.textContent = "发邮件给病人";
+              if (res && res.ok === true) {
+                $("receipt-status").textContent = "收据已发到 " + (res.emailedTo || "病人邮箱") + "。";
+                loadAdmin();
+              } else {
+                handleAdminError(res, "收据邮件发送失败");
+              }
+            })
+            .catch(function () {
+              btn.disabled = false;
+              btn.textContent = "发邮件给病人";
+              showError("网络异常，收据邮件没有发出去，请再试一次。");
+            });
+        });
 
         /* ---------- v9：统计分析 ---------- */
         var PAY_METHODS = ["Cash", "Interac Debit", "e-Transfer", "Credit Card", "Insurance"];
