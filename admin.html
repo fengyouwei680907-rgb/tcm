@@ -144,7 +144,7 @@
       .month-grid .close-row { margin-top: 10px; text-align: right; }
       /* 日历视图：左侧时间轴 + 每间治疗室一列，预约块按开始时间与时长绝对定位 */
       .cal-head { font-size: 14px; font-weight: 700; color: var(--ink-soft); margin-bottom: 8px; }
-      .cal-grid { position: relative; border-top: 1px solid var(--line); border-right: 1px solid var(--line); overflow: hidden; }
+      .cal-grid { position: relative; border-top: 1px solid var(--line); border-right: 1px solid var(--line); overflow: hidden; cursor: pointer; }
       .cal-rowline { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
       .cal-time { position: absolute; left: 0; width: 48px; padding-right: 6px; text-align: right; font-size: 11px; color: var(--ink-soft); transform: translateY(-50%); white-space: nowrap; }
       .cal-colsep { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); }
@@ -380,6 +380,7 @@
           <select id="admin-doctor" aria-label="选择医生">
             <option value="">全部医生</option>
           </select>
+          <button type="button" class="refresh-btn" id="new-booking-btn">新建预约</button>
           <button type="button" class="refresh-btn" id="refresh-btn">刷新</button>
         </div>
         <div class="month-grid hidden" id="month-grid"></div>
@@ -808,6 +809,64 @@
       </div>
     </div>
 
+    <!-- v29：后台代客预约 -->
+    <div class="modal-backdrop" id="admin-book-modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="admin-book-title">
+        <h2 id="admin-book-title">新建预约</h2>
+        <p>帮病人约一个时间段。工作人员代约只校验这个时间段有没有空，不拦新老病人分流、禁约与预付（电话约本来就走这条路）。</p>
+        <form id="admin-book-form" novalidate>
+          <div class="two-col">
+            <div class="field">
+              <label for="ab-clinic">诊所 Clinic *</label>
+              <select id="ab-clinic"></select>
+            </div>
+            <div class="field">
+              <label for="ab-doctor">医生 Doctor *</label>
+              <select id="ab-doctor"></select>
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="field">
+              <label for="ab-date">日期 Date *</label>
+              <input type="date" id="ab-date" />
+            </div>
+            <div class="field">
+              <label for="ab-start">开始时间 Start *</label>
+              <select id="ab-start"></select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="ab-service">服务 Service *</label>
+            <select id="ab-service"></select>
+          </div>
+          <div class="two-col">
+            <div class="field">
+              <label for="ab-name">病人姓名 Name *</label>
+              <input type="text" id="ab-name" placeholder="例：张三" />
+            </div>
+            <div class="field">
+              <label for="ab-phone">电话 Phone *</label>
+              <input type="tel" id="ab-phone" placeholder="例：519-555-0100" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="ab-email">邮箱 Email（选填，没有邮箱可留空）</label>
+            <input type="email" id="ab-email" placeholder="确认邮件发到这个邮箱" />
+          </div>
+          <div class="field">
+            <label for="ab-complaint">就诊原因 Reason（选填）</label>
+            <select id="ab-complaint"></select>
+          </div>
+          <p class="err" id="ab-err"></p>
+          <p class="ok-note" id="ab-ok">已预约 ✓</p>
+          <div style="display:flex;gap:8px;">
+            <button type="submit" class="submit-btn" id="ab-submit" style="flex:1;">创建预约</button>
+            <button type="button" class="submit-btn" id="ab-cancel" style="flex:1;background:#888;">取消</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <script>
       (function () {
         "use strict";
@@ -819,7 +878,7 @@
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
         var CLINIC_LABEL = { London: "伦敦 London", Goderich: "Goderich" };
 
-        var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, noteOptions: null, formTypes: [], reportData: {}, waitlist: [], servicesAll: [], hours: [], adminLoaded: false };
+        var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, complaintOptions: null, noteOptions: null, formTypes: [], reportData: {}, waitlist: [], servicesAll: [], hours: [], adminLoaded: false };
         /* 封时段日期默认跟随当前查看的预约日期：用户没手动改过封时段日期时，切日期就自动同步；一旦手动改过，就尊重用户自己的选择，不再自动改（2026-12-04：用户本想封 12 月 6 日，表单却默认停在今天 12 月 4 日，封错了日子）。 */
         var blockDateTouched = false;
         function syncBlockDate() {
@@ -1026,6 +1085,7 @@
               state.services = res.services || [];
               state.serviceCategory = {};
               state.services.forEach(function (s) { state.serviceCategory[s.name] = s.category; });
+              state.complaintOptions = res.complaintOptions || null; /* v29：代客预约就诊原因下拉 */
               state.noteOptions = res.noteOptions || null;
               state.formTypes = res.formTypes || [];
             }
@@ -1489,6 +1549,18 @@
           var grid = document.createElement("div");
           grid.className = "cal-grid";
           grid.style.height = Math.round((gmax - gmin) * CAL_PX_MIN) + "px";
+          /* v29：点日历空白时间段 → 打开代客预约表单，诊所/日期/开始时间按点的格子预填；
+             点到预约色块上时不触发（色块自己有点击处理，回列表展开详情）。 */
+          grid.addEventListener("click", function (ev) {
+            if (ev.target && ev.target.closest && ev.target.closest(".cal-block")) return;
+            var rect = grid.getBoundingClientRect();
+            var y = ev.clientY - rect.top;
+            if (y < 0) return;
+            var row = Math.floor(y / (30 * CAL_PX_MIN));
+            var startMin = gmin + row * 30;
+            if (startMin < gmin || startMin >= gmax) return;
+            openAdminBook({ clinic: clinic, date: $("admin-date").value, start: toHHMM(startMin) });
+          });
           /* 时间轴刻度与横线（每 30 分钟一行） */
           for (var t = gmin; t <= gmax; t += 30) {
             var top = Math.round((t - gmin) * CAL_PX_MIN);
@@ -1577,6 +1649,156 @@
           });
           cal.appendChild(grid);
         }
+        /* ---------- v29：后台代客预约（管理者 / 医生 / 前台都能用） ---------- */
+        /* 就诊原因下拉：优先用 config 回来的列表；拿不到时用与病人端相同的 7 个选项兜底 */
+        var COMPLAINT_OPTIONS_FALLBACK = [
+          "Relieve pain", "Relieve tension", "Relieve stress", "Relieve anxiety",
+          "Improve mobility", "Improve quality of life (sleep, mood, etc.)", "Relaxation"
+        ];
+        var ADMIN_BOOK_ERR = {
+          slot_taken: "这个时间段已被约满，请换个时间。",
+          invalid_slot: "这个开始时间不在营业时间或不在 30 分钟档位上。",
+          invalid_service: "服务不存在或已停用。",
+          invalid_date: "日期格式不对。",
+          date_in_past: "不能约过去的日期。",
+          invalid_start: "开始时间格式不对。",
+          missing_name: "请填写病人姓名。",
+          invalid_phone: "电话至少 7 位数字。",
+          invalid_email: "邮箱格式不对。",
+          missing_doctor: "请选择医生。",
+          invalid_clinic: "诊所不对。",
+          doctor_not_available: "这位医生不接诊或已停用。",
+          closed: "这天不营业。",
+          busy_retry: "系统正忙，请再试一次。"
+        };
+        function fillAdminBookSelects() {
+          var clinicSel = $("ab-clinic"), doctorSel = $("ab-doctor"),
+            serviceSel = $("ab-service"), complaintSel = $("ab-complaint");
+          clinicSel.innerHTML = "";
+          state.clinics.forEach(function (c) {
+            var o = document.createElement("option"); o.value = c; o.textContent = CLINIC_LABEL[c] || c;
+            clinicSel.appendChild(o);
+          });
+          doctorSel.innerHTML = "";
+          state.doctors.forEach(function (d) {
+            var o = document.createElement("option"); o.value = d.name; o.textContent = d.name;
+            doctorSel.appendChild(o);
+          });
+          serviceSel.innerHTML = "";
+          state.services.forEach(function (s) {
+            var o = document.createElement("option");
+            o.value = s.name;
+            o.textContent = s.name + (s.price !== undefined && s.price !== "" ? " · $" + s.price : "");
+            serviceSel.appendChild(o);
+          });
+          complaintSel.innerHTML = "";
+          var blank = document.createElement("option"); blank.value = ""; blank.textContent = "（未填）";
+          complaintSel.appendChild(blank);
+          (state.complaintOptions || COMPLAINT_OPTIONS_FALLBACK).forEach(function (c) {
+            var o = document.createElement("option"); o.value = c; o.textContent = c;
+            complaintSel.appendChild(o);
+          });
+        }
+        /* 开始时间下拉：按所选诊所当天的营业段，每 30 分钟一档；已选的时间不在营业段里时
+           也保留为一个选项（点日历格子预填的时间不能丢），最终以后的端校验为准。 */
+        function adminBookStartOptions() {
+          var clinic = $("ab-clinic").value;
+          var wd = weekdayCn($("ab-date").value);
+          var segs = (HOURS_BY_CLINIC[clinic] || {})[wd] || [];
+          var opts = [];
+          segs.forEach(function (sg) {
+            var a = toMin(sg[0]), b = toMin(sg[1]);
+            if (a === null || b === null) return;
+            for (var t = a; t < b; t += 30) opts.push(toHHMM(t));
+          });
+          return opts;
+        }
+        function fillAdminBookStartTimes(keep) {
+          var sel = $("ab-start");
+          var cur = keep || sel.value;
+          sel.innerHTML = "";
+          var opts = adminBookStartOptions();
+          if (cur && opts.indexOf(cur) < 0) opts = [cur].concat(opts);
+          if (!cur) {
+            var ph = document.createElement("option"); ph.value = ""; ph.textContent = "请选择时间";
+            sel.appendChild(ph);
+          }
+          opts.forEach(function (t) {
+            var o = document.createElement("option"); o.value = t; o.textContent = t;
+            sel.appendChild(o);
+          });
+          sel.value = cur || "";
+        }
+        function openAdminBook(prefill) {
+          prefill = prefill || {};
+          fillAdminBookSelects();
+          var clinic = prefill.clinic || $("admin-clinic").value || calClinic();
+          var doctor = prefill.doctor || $("admin-doctor").value ||
+            (state.doctors[0] && state.doctors[0].name) || "";
+          $("ab-clinic").value = clinic;
+          $("ab-doctor").value = doctor;
+          $("ab-date").value = prefill.date || $("admin-date").value;
+          fillAdminBookStartTimes(prefill.start || "");
+          $("ab-service").value = prefill.service ||
+            ($("ab-service").options[0] ? $("ab-service").options[0].value : "");
+          $("ab-name").value = prefill.name || "";
+          $("ab-phone").value = prefill.phone || "";
+          $("ab-email").value = prefill.email || "";
+          $("ab-complaint").value = prefill.complaint || "";
+          $("ab-err").classList.remove("show");
+          $("ab-ok").classList.remove("show");
+          $("admin-book-modal").classList.add("show");
+          $("ab-name").focus();
+        }
+        function closeAdminBook() {
+          $("admin-book-modal").classList.remove("show");
+        }
+        /* 换诊所/日期时重算开始时间档位，尽量保留已选的时间 */
+        $("ab-clinic").addEventListener("change", function () { fillAdminBookStartTimes($("ab-start").value); });
+        $("ab-date").addEventListener("change", function () { fillAdminBookStartTimes($("ab-start").value); });
+        $("ab-cancel").addEventListener("click", closeAdminBook);
+        /* 预约区「新建预约」按钮：诊所/日期默认当前查看的，开始时间空着选 */
+        $("new-booking-btn").addEventListener("click", function () {
+          openAdminBook({ clinic: $("admin-clinic").value || calClinic(), date: $("admin-date").value });
+        });
+        $("admin-book-form").addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          var err = $("ab-err");
+          function fail(msg) { err.textContent = msg; err.classList.add("show"); }
+          var name = $("ab-name").value.trim();
+          var phone = $("ab-phone").value.trim();
+          var email = $("ab-email").value.trim();
+          if (!name) return fail("请填写病人姓名。");
+          if (phone.replace(/\D/g, "").length < 7) return fail("电话至少 7 位数字。");
+          if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("邮箱格式不对。");
+          var btn = $("ab-submit");
+          btn.disabled = true;
+          btn.textContent = "正在创建…";
+          apiPost({
+            action: "adminBook", sessionToken: getSession(),
+            clinic: $("ab-clinic").value, doctor: $("ab-doctor").value,
+            date: $("ab-date").value, start: $("ab-start").value,
+            service: $("ab-service").value, name: name, phone: phone,
+            email: email, complaint: $("ab-complaint").value
+          }).then(function (res) {
+            btn.disabled = false;
+            btn.textContent = "创建预约";
+            if (res && res.ok === true) {
+              $("ab-ok").classList.add("show");
+              loadAdmin();
+              setTimeout(closeAdminBook, 800);
+            } else if (res && (isSessionError(res) || res.error === "forbidden")) {
+              handleAdminError(res, "创建预约失败");
+            } else {
+              fail(ADMIN_BOOK_ERR[(res && res.error) || ""] ||
+                ("创建失败" + (res && res.error ? "：" + res.error : "，请再试一次。")));
+            }
+          }).catch(function () {
+            btn.disabled = false;
+            btn.textContent = "创建预约";
+            fail("网络异常，请再试一次。");
+          });
+        });
         function renderBookings() {
           var list = $("appt-list");
           list.innerHTML = "";
