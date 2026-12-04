@@ -432,7 +432,9 @@
           slot: null,
           promo: null,          // 已验证通过的优惠码 {code, originalPrice, finalPrice}，否则 null
           isFirstVisit: null,   // v20：是否首次来诊（true 新病人 / false 老病人 / null 未选）
-          emailChecked: ""      // v20：已查过新/老病人判定的邮箱（避免重复查）
+          emailChecked: "",     // v20：已查过新/老病人判定的邮箱（避免重复查）
+          clinicManual: false,  // 病人自己点过诊所（点过后不再自动切换默认诊所）
+          clinicAutoPicked: false // 已尝试过按今天是否开门自动切诊所（只试一次）
         };
 
         var $ = function (id) { return document.getElementById(id); };
@@ -555,6 +557,20 @@
           if (first) first.click();
         }
 
+        /* 点选诊所：manual=true 为病人自己点的，false 为默认选中。病人自己点过后不再自动切换。 */
+        function selectClinic(clinic, manual) {
+          if (manual) state.clinicManual = true;
+          var grid = $("loc-grid");
+          grid.querySelectorAll(".choice").forEach(function (c) {
+            c.setAttribute("aria-pressed", String(c.dataset.clinic === clinic));
+          });
+          if (state.clinic !== clinic) {
+            state.clinic = clinic;
+            state.dateISO = null; state.slot = null;
+            loadDates();
+          }
+        }
+
         /* ---------- step: clinic（只显示该医生有出诊日的诊所） ---------- */
         function loadClinicsForDoctor() {
           /*
@@ -586,20 +602,12 @@
             b.innerHTML = '<span class="t"></span><span class="d"></span>';
             b.querySelector(".t").textContent = info.label;
             b.querySelector(".d").textContent = info.addr;
-            b.addEventListener("click", function () {
-              grid.querySelectorAll(".choice").forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
-              b.setAttribute("aria-pressed", "true");
-              if (state.clinic !== clinic) {
-                state.clinic = clinic;
-                state.dateISO = null; state.slot = null;
-                loadDates();
-              }
-            });
+            b.addEventListener("click", function () { selectClinic(clinic, true); });
             grid.appendChild(b);
           });
-          /* 默认选中第一家店 */
+          /* 默认选中第一家店；loadDates 回来后若今天这家不开门、另一家开门，会自动切过去（见 maybeAutoSwitchClinic） */
           var first = grid.querySelector(".choice");
-          if (first) first.click();
+          if (first) selectClinic(first.dataset.clinic, false);
         }
 
         /* ---------- step: service（从 config.services 来，分初诊/复诊两组） ---------- */
@@ -897,6 +905,7 @@
             });
             /* 时间档默认隐藏：病人点了日期才加载显示，避免一打开就满屏时间 */
             renderDateVisibility();
+            maybeAutoSwitchClinic();
             var first = dateRow.querySelector(".date-chip:not(:disabled)");
             if (first) {
               $("slot-note").textContent = "Choose a date above to see available times.";
@@ -905,6 +914,25 @@
             }
           }).catch(function () {
             showError("Network error. Dates could not be loaded. Please refresh and try again.");
+          });
+        }
+        /* 默认选今天开门的那家店：刚打开时若默认这家今天不开门、另一家开门，且病人还没手动选过诊所、没选过日期，就自动切过去。只尝试一次。 */
+        function maybeAutoSwitchClinic() {
+          if (state.clinicManual || state.clinicAutoPicked || state.dateISO) return;
+          var today = todayToronto();
+          var todayEntry = null;
+          state.days.forEach(function (d) { if (d.date === today) todayEntry = d; });
+          if (!todayEntry || !todayEntry.closed) return;
+          var others = state.clinics.filter(function (c) { return c !== state.clinic; });
+          if (others.length === 0) return;
+          state.clinicAutoPicked = true;
+          others.forEach(function (c) {
+            apiGet("dates", { doctor: state.doctor, clinic: c }).then(function (res) {
+              if (state.clinicManual || state.dateISO) return;
+              var openToday = false;
+              ((res && res.days) || []).forEach(function (d) { if (d.date === today && !d.closed) openToday = true; });
+              if (openToday) selectClinic(c, true);
+            }).catch(function () { /* 探测失败就留在当前诊所 */ });
           });
         }
         function selectDate(btn, day) {
@@ -926,6 +954,13 @@
            否则旧时段会在新结果到来前短暂可点。 */
         var slotRequestSeq = 0;
         function loadSlots() {
+          /* 没选服务时不调接口：之前会拿空 service 去请求，后端报 invalid_service，页面挂红条、一个时间都不出 */
+          if (!state.service) {
+            slotGrid.innerHTML = "";
+            slotNote.textContent = "Please choose a service above first to see available times.";
+            hideError();
+            return;
+          }
           var seq = ++slotRequestSeq;
           slotGrid.innerHTML = "";
           slotNote.textContent = "Checking available times…";
