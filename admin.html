@@ -117,6 +117,14 @@
       .appt-head .chev { margin-left: auto; color: var(--ink-soft); font-size: 14px; flex: none; }
       .appt-detail { margin-top: 12px; }
       .appt-detail.hidden { display: none; }
+      /* v36：日历/周视图就地展开的详情（外层套 .appt，复用列表展开详情的样式） */
+      .cal-detail { margin-top: 14px; }
+      .cal-detail-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; margin-bottom: 4px; }
+      .cal-detail-head .t { font-size: 16px; font-weight: 800; }
+      .cal-detail-head .n { font-size: 16px; font-weight: 700; color: var(--accent); }
+      .cal-detail-head .collapse-btn { margin-left: auto; }
+      /* v36：列表展开详情里的“病人面板”入口，靠右放 */
+      .appt-detail .panel-btn { margin-left: auto; }
       /* 列表 / 日历切换（ClinicSense 日历视图） */
       .view-toggle { display: inline-flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; margin-bottom: 12px; }
       .view-toggle button { border: 0; background: var(--surface); color: var(--ink); padding: 7px 18px; cursor: pointer; font: inherit; font-size: 14px; }
@@ -1549,6 +1557,39 @@
         $("month-expand-btn").addEventListener("click", toggleMonthGrid);
 
         /* ---------- admin list ---------- */
+        /* v30：周视图一次拉整周（后端 admin 支持 dateFrom/dateTo）；列表/日历仍拉单日 */
+        function adminParams_() {
+          var p = {
+            clinic: $("admin-clinic").value,
+            doctor: $("admin-doctor").value,
+            sessionToken: getSession()
+          };
+          if (apptView === "week") {
+            var mon = weekMonday($("admin-date").value);
+            p.dateFrom = mon;
+            p.dateTo = shiftDate(mon, 6);
+          } else {
+            p.date = $("admin-date").value;
+          }
+          return p;
+        }
+        /* admin 回包写进 state 并重渲染当前视图（loadAdmin 与 refreshAdminData 共用） */
+        function applyAdminResponse(res) {
+          if (apptView === "week") {
+            state.weekBookings = res.bookings || [];
+            state.weekBlocks = res.blocks || [];
+            /* 列表/日历与封时段列表仍按当天显示：从整周数据里切出当天那份 */
+            var sel = $("admin-date").value;
+            state.bookings = state.weekBookings.filter(function (b) { return b.date === sel; });
+            state.blocks = state.weekBlocks.filter(function (bl) { return bl.date === sel; });
+          } else {
+            state.bookings = res.bookings || [];
+            state.blocks = res.blocks || [];
+          }
+          state.adminLoaded = true;
+          renderCurrentView();
+          renderBlocks();
+        }
         function loadAdmin() {
           syncBlockDate();
           renderWeekStrip();
@@ -1567,41 +1608,29 @@
           $("appt-empty").classList.add("hidden");
           $("block-empty").classList.add("hidden");
           $("list-note").textContent = "正在加载…";
-          /* v30：周视图一次拉整周（后端 admin 支持 dateFrom/dateTo）；列表/日历仍拉单日 */
-          var adminParams = {
-            clinic: $("admin-clinic").value,
-            doctor: $("admin-doctor").value,
-            sessionToken: getSession()
-          };
-          if (apptView === "week") {
-            var mon = weekMonday($("admin-date").value);
-            adminParams.dateFrom = mon;
-            adminParams.dateTo = shiftDate(mon, 6);
-          } else {
-            adminParams.date = $("admin-date").value;
-          }
-          apiGet("admin", adminParams).then(function (res) {
+          apiGet("admin", adminParams_()).then(function (res) {
             $("list-note").textContent = "";
             if (!res || res.ok !== true) {
               handleAdminError(res, "加载预约列表失败");
               return;
             }
-            if (apptView === "week") {
-              state.weekBookings = res.bookings || [];
-              state.weekBlocks = res.blocks || [];
-              /* 列表/日历与封时段列表仍按当天显示：从整周数据里切出当天那份 */
-              var sel = $("admin-date").value;
-              state.bookings = state.weekBookings.filter(function (b) { return b.date === sel; });
-              state.blocks = state.weekBlocks.filter(function (bl) { return bl.date === sel; });
-            } else {
-              state.bookings = res.bookings || [];
-              state.blocks = res.blocks || [];
-            }
-            state.adminLoaded = true;
-            renderCurrentView();
-            renderBlocks();
+            applyAdminResponse(res);
           }).catch(function () {
             $("list-note").textContent = "";
+            showError("网络异常，预约列表没能加载出来，请刷新重试。");
+          });
+        }
+        /* v36：操作后轻量刷新——不清空三个视图、不显示“正在加载…”、不丢滚动位置与展开状态；
+           只重拉一次 admin 数据（参考数据一律不碰） */
+        function refreshAdminData() {
+          if (!getSession()) { askLogin(); return; }
+          apiGet("admin", adminParams_()).then(function (res) {
+            if (!res || res.ok !== true) {
+              handleAdminError(res, "加载预约列表失败");
+              return;
+            }
+            applyAdminResponse(res);
+          }).catch(function () {
             showError("网络异常，预约列表没能加载出来，请刷新重试。");
           });
         }
@@ -1757,6 +1786,58 @@
           placed.forEach(function (p) { out[p.b.bookingId || p.b.id || ""] = p; });
           return out;
         }
+        /* v36：按 bookingId 在当天/整周数据里找预约（日历就地展开用） */
+        function findBookingById(id) {
+          if (!id) return null;
+          var arr = state.bookings || [];
+          for (var i = 0; i < arr.length; i++) {
+            if ((arr[i].bookingId || arr[i].id || "") === id) return arr[i];
+          }
+          arr = state.weekBookings || [];
+          for (var j = 0; j < arr.length; j++) {
+            if ((arr[j].bookingId || arr[j].id || "") === id) return arr[j];
+          }
+          return null;
+        }
+        /* v36：日历/周视图就地展开详情——不离开当前视图，详情内容复用列表展开详情的 buildBookingDetail */
+        function renderInlineDetail(container) {
+          if (!expandedBookingId) return;
+          var b = findBookingById(expandedBookingId);
+          if (!b) return;
+          var wrap = document.createElement("div");
+          wrap.className = "appt cal-detail";
+          wrap.dataset.bookingId = b.bookingId || b.id || "";
+          var head = document.createElement("div");
+          head.className = "cal-detail-head";
+          var t = document.createElement("span");
+          t.className = "t";
+          t.textContent = (b.date || "") + " " + (b.start || "") + (b.end ? " – " + b.end : "");
+          head.appendChild(t);
+          var n = document.createElement("span");
+          n.className = "n";
+          n.textContent = b.name || "";
+          head.appendChild(n);
+          var s = document.createElement("span");
+          s.className = "tag";
+          s.textContent = typeLabel(b.type);
+          head.appendChild(s);
+          var c = document.createElement("button");
+          c.type = "button";
+          c.className = "pay-btn collapse-btn";
+          c.textContent = "收起";
+          c.addEventListener("click", function () {
+            expandedBookingId = null;
+            renderCurrentView();
+          });
+          head.appendChild(c);
+          wrap.appendChild(head);
+          wrap.appendChild(buildBookingDetail(b));
+          container.appendChild(wrap);
+        }
+        function scrollInlineDetailIntoView() {
+          var d = document.querySelector(".cal-detail");
+          if (d && d.scrollIntoView) d.scrollIntoView({ block: "nearest" });
+        }
         function renderCalendar() {
           var cal = $("appt-cal");
           cal.innerHTML = "";
@@ -1894,19 +1975,17 @@
               cx.textContent = (b.status || "") === "未到诊" ? "未到诊" : "已取消";
               block.appendChild(cx);
             }
-            /* 点日历块：回列表视图，展开同一预约的详情并滚动到那一行（详情与操作复用列表的渲染，不另写一套） */
+            /* v36：点日历块：不再跳回列表，就地展开详情（再点一次收起）；点病人名仍开病人面板 */
             block.addEventListener("click", function () {
               var id = b.bookingId || b.id || "";
-              expandedBookingId = id;
-              setView("list");
-              var listRows = document.querySelectorAll("#appt-list .appt");
-              for (var i = 0; i < listRows.length; i++) {
-                if (listRows[i].dataset.bookingId === id) { listRows[i].scrollIntoView({ block: "nearest" }); break; }
-              }
+              expandedBookingId = (expandedBookingId === id) ? null : id;
+              renderCalendar();
+              scrollInlineDetailIntoView();
             });
             grid.appendChild(block);
           });
           cal.appendChild(grid);
+          renderInlineDetail(cal);
         }
 
         /* ---------- v30：周视图（横屏：一周 7 天作列 / 一天 1 列，时间作行） ---------- */
@@ -1914,7 +1993,7 @@
         var WEEK_END_MIN = 19 * 60; /* 19:00 */
         var WEEK_PX_MIN = 1.5; /* 与日历视图同高：30 分钟一行 = 45px */
         var weekMode = "week"; /* week | day */
-        /* 周视图点色块回列表时用：列表是异步重拉的，渲染完再滚动到那一行 */
+        /* v36 起周视图点色块不再跳回列表，weekJumpToBookingId 不再赋值；保留变量供列表渲染尾部兼容 */
         var weekJumpToBookingId = null;
         var WEEK_RESCHED_ERR = {
           slot_taken: "这个时间段已被约满，请换个时间。",
@@ -2132,11 +2211,11 @@
               }
               block.addEventListener("click", function () {
                 if (!canDo("reschedule") || cancelled) {
-                  /* 医生或已取消/未到诊：没有改时间入口，回列表视图展开详情（与日历视图一致） */
+                  /* v36：医生或已取消/未到诊：没有改时间入口，不再跳回列表，就地展开详情 */
                   var id = b.bookingId || b.id || "";
-                  expandedBookingId = id;
-                  weekJumpToBookingId = id;
-                  setView("list");
+                  expandedBookingId = (expandedBookingId === id) ? null : id;
+                  renderWeek();
+                  scrollInlineDetailIntoView();
                   return;
                 }
                 openWeekResched(b);
@@ -2146,6 +2225,7 @@
             col.appendChild(body);
             grid.appendChild(col);
           });
+          renderInlineDetail($("appt-week"));
         }
         /* 周视图导航：一天模式按天翻，一周模式按周翻；「本周/今天」回到今天 */
         $("week-prev").addEventListener("click", function () {
@@ -2230,7 +2310,7 @@
             btn.textContent = "保存";
             if (res && res.ok === true) {
               $("wr-ok").classList.add("show");
-              loadAdmin();
+              refreshAdminData();
               setTimeout(closeWeekResched, 800);
             } else if (res && (isSessionError(res) || res.error === "forbidden")) {
               handleAdminError(res, "改时间失败");
@@ -2296,7 +2376,7 @@
             btn.disabled = false;
             if (res && res.ok === true) {
               $("wb-ok").classList.add("show");
-              loadAdmin();
+              refreshAdminData();
               setTimeout(closeWeekBlock, 800);
             } else if (res && (isSessionError(res) || res.error === "forbidden")) {
               handleAdminError(res, "封时段失败");
@@ -2416,6 +2496,12 @@
         function closeAdminBook() {
           abHideSuggest();
           $("admin-book-modal").classList.remove("show");
+          /* v36：从病人面板打开的代客预约，关掉后回到面板（仍在日历视图） */
+          if (panelReturnTo) {
+            var p = panelReturnTo;
+            panelReturnTo = null;
+            openPatientPanel(p.email, p.name);
+          }
         }
         /* v32：代客预约姓名/电话自动补全——输老病人名字（≥2 字）或电话（≥3 位数字），
          * 下拉列出匹配的病人，点选后姓名、电话、邮箱自动填上；搜不到可继续手动填。 */
@@ -2517,7 +2603,7 @@
               $("ab-ok").textContent = res.confirmChannel === "sms" ? "已预约 ✓（确认短信已发）" :
                 res.confirmChannel === "email" ? "已预约 ✓（确认邮件已发）" : "已预约 ✓";
               $("ab-ok").classList.add("show");
-              loadAdmin();
+              refreshAdminData();
               setTimeout(closeAdminBook, 800);
             } else if (res && (isSessionError(res) || res.error === "forbidden")) {
               handleAdminError(res, "创建预约失败");
@@ -2562,6 +2648,11 @@
           return t;
         }
         var patientPanel = { email: "", name: "", data: null, stmt: null };
+        /* v36：从面板打开病历/代客预约时记下是哪个病人，弹窗关掉后回到面板（仍在日历视图） */
+        var panelReturnTo = null;
+        /* v35 备：面板内容（renderPatientPanel，只写 pp-sub/pp-body）与弹窗外壳是分开的——
+           v35 把面板改成整页时，只需换掉下面 show/close 两个外壳调用，内容渲染与数据刷新原样复用。 */
+        function showPatientPanel() { $("patient-panel-modal").classList.add("show"); }
         function openPatientPanel(email, name) {
           patientPanel.email = email;
           patientPanel.name = name || "";
@@ -2570,11 +2661,45 @@
           $("pp-title").textContent = name || email;
           $("pp-sub").textContent = "正在加载…";
           $("pp-body").innerHTML = "";
-          $("patient-panel-modal").classList.add("show");
+          showPatientPanel();
           refreshPatientPanel();
         }
         function closePatientPanel() { $("patient-panel-modal").classList.remove("show"); }
         $("pp-close").addEventListener("click", closePatientPanel);
+        /* v36：面板数据回来后，用该病人的最新预约就地更新日历/周视图（不再另拉 admin）：
+           同一条预约原地替换；改期改走了日期的移出当前视图、改进来的按当前诊所/医生筛选补上 */
+        function patchBookingsFromPanel(list) {
+          var today = $("admin-date").value;
+          var clinicF = $("admin-clinic").value;
+          var doctorF = $("admin-doctor").value;
+          var days = weekSevenDays();
+          var byId = {};
+          (list || []).forEach(function (b) { byId[b.bookingId || b.id || ""] = b; });
+          function merge(arr, inRange) {
+            var out = [];
+            arr.forEach(function (old) {
+              var id = old.bookingId || old.id || "";
+              if (byId[id]) { if (inRange(byId[id])) out.push(byId[id]); }
+              else out.push(old);
+            });
+            (list || []).forEach(function (b) {
+              var id = b.bookingId || b.id || "";
+              if (!inRange(b)) return;
+              if (clinicF && b.clinic !== clinicF) return;
+              if (doctorF && b.doctor !== doctorF) return;
+              var exists = out.some(function (x) { return (x.bookingId || x.id || "") === id; });
+              if (!exists) out.push(b);
+            });
+            return out;
+          }
+          state.weekBookings = merge(state.weekBookings || [], function (b) { return days.indexOf(b.date) >= 0; });
+          if (apptView === "week") {
+            var sel = $("admin-date").value;
+            state.bookings = state.weekBookings.filter(function (b) { return b.date === sel; });
+          } else {
+            state.bookings = merge(state.bookings || [], function (b) { return b.date === today; });
+          }
+        }
         function refreshPatientPanel() {
           var email = patientPanel.email;
           if (!email) return;
@@ -2590,6 +2715,8 @@
             }
             patientPanel.data = res;
             renderPatientPanel(res);
+            patchBookingsFromPanel(res.appointments || []);
+            renderCurrentView();
           }).catch(function () {
             $("pp-sub").textContent = "";
             var err = document.createElement("p");
@@ -2599,8 +2726,8 @@
             $("pp-body").appendChild(err);
           });
         }
-        /* 面板里做完一项后：刷新面板数据，同时刷新身后的日历/列表 */
-        function refreshPanelAndCalendar() { refreshPatientPanel(); loadAdmin(); }
+        /* v36：面板里做完一项后只刷新面板数据（patientDetail 一次），日历色块由面板数据就地更新，不再另拉 admin */
+        function refreshPanelAndCalendar() { refreshPatientPanel(); }
         /* 点预约标题跳到当天：关面板、切到那天（仍在日历/周视图），列表里那一行保持展开 */
         function ppJumpToDay(b) {
           expandedBookingId = b.bookingId || b.id || "";
@@ -2620,6 +2747,8 @@
           btn.disabled = true;
           fn(function () { btn.disabled = false; btn.textContent = label; });
         }
+        /* v35 备：面板内容渲染——只写 pp-sub（副标题）与 pp-body（内容区），不碰弹窗外壳；
+           v35 整页化时把这份内容原样搬到病人页里。 */
         function renderPatientPanel(res) {
           var pt = res.patient || null;
           var list = res.appointments || [];
@@ -2791,6 +2920,7 @@
           newBtn.className = "pay-btn";
           newBtn.textContent = "给TA新建预约";
           newBtn.addEventListener("click", function () {
+            panelReturnTo = { email: patientPanel.email, name: patientPanel.name };
             closePatientPanel();
             openAdminBook({ name: (pt && pt.name) || patientPanel.name, phone: (pt && pt.phone) || "", email: patientPanel.email });
           });
@@ -2883,6 +3013,7 @@
               nb.className = "pay-btn";
               nb.textContent = b.hasNote ? "查看病历" : "写病历";
               nb.addEventListener("click", function () {
+                panelReturnTo = { email: patientPanel.email, name: patientPanel.name };
                 closePatientPanel();
                 openNoteEditor(b);
               });
@@ -3314,6 +3445,396 @@
           setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
         }
 
+        /* v36：展开详情的共用 builder——列表行与日历/周视图就地展开共用同一份，不另写一套；
+           操作成功后调 refreshAdminData（轻量刷新，不清空视图、不显示“正在加载…”） */
+        function buildBookingDetail(b) {
+          var cancelled = (b.status || "") === "已取消" || (b.status || "").toLowerCase() === "cancelled";
+          var noshow = (b.status || "") === "未到诊";
+          var detail = document.createElement("div");
+          detail.className = "appt-detail";
+          detail.innerHTML =
+            '<div class="top">' +
+            /* v14：已付时显示绿色 PAID 角标（payStatus=已付才渲染；预付方式同样显示） */
+            (b.payStatus === "已付" ? '<span class="paid-badge">PAID</span>' : "") +
+            '<span class="tag"></span><span class="tag"></span><span class="tag"></span>' +
+            (cancelled ? '<span class="tag cancel">已取消</span>' : "") +
+            (noshow ? '<span class="tag cancel">未到诊</span>' : "") +
+            /* v36：列表展开详情里加“病人面板”入口（有邮箱才有；与日历/周视图点名开面板同一入口） */
+            (b.email ? '<button type="button" class="pay-btn panel-btn">病人面板</button>' : "") + '</div>' +
+            '<div class="meta"></div>' +
+            '<div class="note-label">病历备注 <span style="font-weight:400;color:var(--ink-soft)">（只有诊所能看）</span><span class="note-saved">已记下 ✓</span></div>';
+          var tags = detail.querySelectorAll(".tag");
+          tags[0].textContent = CLINIC_LABEL[b.clinic] || b.clinic || "";
+          tags[1].textContent = b.doctor || "";
+          tags[2].textContent = typeLabel(b.type);
+          /* v36：点“病人面板”只打开面板，不收起本行、不切视图；面板关掉后仍在列表、同一行保持展开 */
+          var panelBtn = detail.querySelector(".panel-btn");
+          if (panelBtn) {
+            panelBtn.addEventListener("click", function () {
+              openPatientPanel(b.email, b.name || "");
+            });
+          }
+          var meta = [];
+          if (b.phone) meta.push("电话 " + b.phone);
+          if (b.email) meta.push("邮箱 " + b.email);
+          meta.push("主诉：" + (b.complaint || "（未填）"));
+          meta.push((b.promoCode ? "优惠码 " + b.promoCode + " · " : "") + "应付 $" + b.finalPrice);
+          /* v11：取消类型与取消费用（W/X/Y 列） */
+          if (b.cancelType) {
+            meta.push("取消：" + b.cancelType + (Number(b.cancelFee) > 0 ? " · 取消费 " + fmtMoney(b.cancelFee) + " " + (b.cancelFeeStatus || "") : ""));
+          }
+          detail.querySelector(".meta").textContent = meta.join("　");
+          /* v22：病历备注栏只给医生/管理者看（前台不看病人资料） */
+          if (!canDo("note")) {
+            var nl = detail.querySelector(".note-label");
+            if (nl) nl.style.display = "none";
+          } else {
+            var ta = document.createElement("textarea");
+            ta.placeholder = "例：针后反应、上次处方、注意事项…";
+            ta.value = b.note || "";
+            ta.setAttribute("aria-label", "病历备注 " + (b.name || ""));
+            ta.disabled = cancelled || noshow;
+            var saved = detail.querySelector(".note-saved");
+            var timer = null;
+            ta.addEventListener("change", function () {
+              var bookingId = b.bookingId || b.id;
+              if (!bookingId) return;
+              saved.classList.remove("err");
+              apiPost({ action: "note", bookingId: bookingId, note: ta.value, sessionToken: getSession() })
+                .then(function (res) {
+                  if (res && res.ok === true) {
+                    saved.textContent = "已记下 ✓";
+                    saved.style.display = "inline";
+                    clearTimeout(timer);
+                    timer = setTimeout(function () { saved.style.display = "none"; }, 1500);
+                  } else {
+                    handleAdminError(res, "备注保存失败");
+                    saved.textContent = "保存失败，请重试";
+                    saved.classList.add("err");
+                    saved.style.display = "inline";
+                  }
+                })
+                .catch(function () {
+                  saved.textContent = "保存失败，请重试";
+                  saved.classList.add("err");
+                  saved.style.display = "inline";
+                });
+            });
+            detail.appendChild(ta);
+          }
+          /* v7：五份病人表单状态 + 写病历按钮（v8 补 insurance）。v22：表单内容只给医生/管理者看，写病历只给医生/管理者。 */
+          var v7row = document.createElement("div");
+          v7row.className = "v7-row";
+          var fs = document.createElement("div");
+          fs.className = "form-status";
+          [["intake", "问诊表"], ["consent-treatment", "治疗同意"], ["consent-privacy", "隐私同意"], ["policies", "收费授权"], ["insurance", "保险授权"]].forEach(function (fl) {
+            var st = (b.forms && b.forms[fl[0]]) || { done: false };
+            var tag = document.createElement(st.done && canDo("patients") ? "button" : "span");
+            if (st.done && canDo("patients")) tag.type = "button";
+            tag.className = "form-tag" + (st.done ? " done" : "");
+            tag.textContent = (st.done ? "✓ " : "○ ") + fl[1];
+            if (st.done && st.formId && canDo("patients")) {
+              tag.addEventListener("click", function () { viewForm(st.formId, fl[1]); });
+            }
+            fs.appendChild(tag);
+          });
+          v7row.appendChild(fs);
+          if (canDo("note")) {
+            var nb = document.createElement("button");
+            nb.type = "button";
+            nb.className = "note-btn";
+            nb.textContent = b.hasNote ? (cancelled ? "查看病历" : "编辑病历 ✓") : "写病历";
+            nb.addEventListener("click", function () { openNoteEditor(b); });
+            /* 已取消 / 未到诊且无病历的预约不显示写病历按钮（后端也会拒绝给已取消预约新建病历） */
+            if ((!cancelled && !noshow) || b.hasNote) v7row.appendChild(nb);
+          }
+          detail.appendChild(v7row);
+          /* v9：收款标记（已取消 / 未到诊的预约不显示，后端也会拒绝已取消的）。v22：只给前台/管理者。 */
+          if (!cancelled && !noshow && canDo("pay")) {
+            var payRow = document.createElement("div");
+            payRow.className = "pay-row";
+            if (b.payStatus === "已付") {
+              var done = document.createElement("span");
+              done.className = "pay-done";
+              /* v27：已付时如有中药金额一并显示（中药 + HST 13%）。 */
+              var herbShown = Number(b.herbAmount) || 0;
+              done.textContent = "已付 · " + (b.payMethod || "未注明方式") +
+                (herbShown > 0 ? " · 中药 $" + herbShown.toFixed(2) + "（HST $" + (Math.round(herbShown * 13) / 100).toFixed(2) + "）" : "");
+              payRow.appendChild(done);
+              var undo = document.createElement("button");
+              undo.type = "button";
+              undo.className = "pay-btn danger";
+              undo.textContent = "撤销已付";
+              undo.addEventListener("click", function () {
+                if (!undo.dataset.armed) {
+                  undo.dataset.armed = "1";
+                  undo.textContent = "再点一次确认撤销";
+                  setTimeout(function () {
+                    if (undo.dataset.armed) { delete undo.dataset.armed; undo.textContent = "撤销已付"; }
+                  }, 5000);
+                  return;
+                }
+                delete undo.dataset.armed;
+                undo.disabled = true;
+                apiPost({ action: "markUnpaid", bookingId: b.bookingId, sessionToken: getSession() })
+                  .then(function (res) {
+                    if (res && res.ok === true) { refreshAdminData(); }
+                    else { undo.disabled = false; undo.textContent = "撤销已付"; handleAdminError(res, "撤销失败"); }
+                  })
+                  .catch(function () {
+                    undo.disabled = false; undo.textContent = "撤销已付";
+                    showError("网络异常，撤销没有成功，请再试一次。");
+                  });
+              });
+              /* v13：预付预约的已付标记不能撤销（扣款已发生；要退钱请取消预约） */
+              if (b.payMethod !== "预付") payRow.appendChild(undo);
+              /* v18：已付预约可开收据（打印 / 发邮件）；收据号接着 ClinicSense 的号编 */
+              var rcBtn = document.createElement("button");
+              rcBtn.type = "button";
+              rcBtn.className = "pay-btn";
+              rcBtn.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
+              rcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
+              payRow.appendChild(rcBtn);
+            } else {
+              /* v19：多方式付款——每种方式可勾选并填金额（可随意填；合计可小于应付，差额即打折） */
+              var payForm = document.createElement("div");
+              payForm.className = "pay-form";
+              var price = Number(b.finalPrice) || 0;
+              var payInputs = {};
+              PAY_METHODS.forEach(function (m) {
+                var row = document.createElement("label");
+                row.className = "pay-opt";
+                var cb = document.createElement("input");
+                cb.type = "checkbox"; cb.value = m;
+                var amt = document.createElement("input");
+                amt.type = "number"; amt.min = "0"; amt.step = "0.01"; amt.placeholder = "金额";
+                amt.disabled = true; amt.setAttribute("aria-label", m + " 金额");
+                row.appendChild(cb);
+                row.appendChild(document.createTextNode(" " + m + " $"));
+                row.appendChild(amt);
+                payInputs[m] = { cb: cb, amt: amt };
+                cb.addEventListener("change", function () {
+                  amt.disabled = !cb.checked;
+                  if (cb.checked) {
+                    var used = 0;
+                    PAY_METHODS.forEach(function (mm) {
+                      if (mm !== m && payInputs[mm].cb.checked) used += Number(payInputs[mm].amt.value) || 0;
+                    });
+                    amt.value = Math.max(0, Math.round((price - used) * 100) / 100).toFixed(2);
+                  } else {
+                    amt.value = "";
+                  }
+                  updatePaySummary();
+                });
+                amt.addEventListener("input", updatePaySummary);
+                payForm.appendChild(row);
+              });
+              /* v27：中药金额——收款时手动填本次实际收的金额（中药无固定价目；没有中药就留空；HST 按 13% 自动算）。 */
+              var herbRow = document.createElement("label");
+              herbRow.className = "pay-opt";
+              var herbInput = document.createElement("input");
+              herbInput.type = "number"; herbInput.min = "0"; herbInput.step = "0.01"; herbInput.placeholder = "0.00";
+              herbInput.setAttribute("aria-label", "中药金额");
+              herbRow.appendChild(document.createTextNode("中药金额 $"));
+              herbRow.appendChild(herbInput);
+              herbRow.appendChild(document.createTextNode("（没有中药就留空；HST 按 13% 自动算）"));
+              herbInput.addEventListener("input", updatePaySummary);
+              payForm.appendChild(herbRow);
+              var sumLine = document.createElement("div");
+              sumLine.className = "pay-sum";
+              function updatePaySummary() {
+                var total = 0;
+                PAY_METHODS.forEach(function (mm) {
+                  if (payInputs[mm].cb.checked) total += Number(payInputs[mm].amt.value) || 0;
+                });
+                total = Math.round(total * 100) / 100;
+                var disc = Math.round((price - total) * 100) / 100;
+                var herb = Math.max(0, Number(herbInput.value) || 0);
+                var hst = Math.round(herb * 13) / 100;
+                sumLine.textContent = "应付 $" + price.toFixed(2) + " · 实收 $" + total.toFixed(2) + (disc > 0 ? " · 折扣 $" + disc.toFixed(2) : "") +
+                  (herb > 0 ? " · 中药 $" + herb.toFixed(2) + " · HST $" + hst.toFixed(2) : "");
+              }
+              updatePaySummary();
+              payForm.appendChild(sumLine);
+              var mark = document.createElement("button");
+              mark.type = "button";
+              mark.className = "pay-btn";
+              mark.textContent = "标记已付";
+              mark.addEventListener("click", function () {
+                var payments = [];
+                PAY_METHODS.forEach(function (mm) {
+                  if (payInputs[mm].cb.checked) {
+                    var a = Number(payInputs[mm].amt.value) || 0;
+                    if (a > 0) payments.push({ method: mm, amount: a });
+                  }
+                });
+                if (!payments.length) { showError("请至少勾选一种付款方式并填写金额。"); return; }
+                /* v27：中药金额随收款一起提交（> 0 才传；留空/0 表示没有中药）。 */
+                var herbAmt = Math.max(0, Number(herbInput.value) || 0);
+                var payBody = { action: "markPaid", bookingId: b.bookingId, payments: payments, sessionToken: getSession() };
+                if (herbAmt > 0) payBody.herbAmount = Math.round(herbAmt * 100) / 100;
+                mark.disabled = true;
+                apiPost(payBody)
+                  .then(function (res) {
+                    if (res && res.ok === true) { refreshAdminData(); }
+                    else { mark.disabled = false; handleAdminError(res, "标记已付失败"); }
+                  })
+                  .catch(function () {
+                    mark.disabled = false;
+                    showError("网络异常，标记没有成功，请再试一次。");
+                  });
+              });
+              payForm.appendChild(mark);
+              payRow.appendChild(payForm);
+            }
+            detail.appendChild(payRow);
+            /* v10：后台取消预约（病人端仍走自己的改期页）。取消成功且有人在等这个时段时，
+               在列表上方提示“有 N 人在等这个时段”，并把候补名单筛到这一天/诊所/医生。 */
+            var cancelRow = document.createElement("div");
+            cancelRow.className = "pay-row";
+            var cancelBtn = document.createElement("button");
+            cancelBtn.type = "button";
+            cancelBtn.className = "pay-btn danger";
+            cancelBtn.textContent = "取消预约";
+            cancelBtn.addEventListener("click", function () {
+              if (!cancelBtn.dataset.armed) {
+                cancelBtn.dataset.armed = "1";
+                cancelBtn.textContent = "再点一次确认取消";
+                setTimeout(function () {
+                  if (cancelBtn.dataset.armed) { delete cancelBtn.dataset.armed; cancelBtn.textContent = "取消预约"; }
+                }, 5000);
+                return;
+              }
+              delete cancelBtn.dataset.armed;
+              cancelBtn.disabled = true;
+              apiPost({ action: "adminCancel", bookingId: b.bookingId, sessionToken: getSession() })
+                .then(function (res) {
+                  if (res && res.ok === true) {
+                    refreshAdminData();
+                    showCancelWaitlistHint(b, res.waitlist || [], res.cancelFee, res.cancelFeeStatus);
+                  } else {
+                    cancelBtn.disabled = false; cancelBtn.textContent = "取消预约";
+                    handleAdminError(res, "取消失败");
+                  }
+                })
+                .catch(function () {
+                  cancelBtn.disabled = false; cancelBtn.textContent = "取消预约";
+                  showError("网络异常，取消没有成功，请再试一次。");
+                });
+            });
+            cancelRow.appendChild(cancelBtn);
+            /* v11：标记爽约（取消费自动算一半；不删日历事件、不触发候补匹配） */
+            var nsBtn = document.createElement("button");
+            nsBtn.type = "button";
+            nsBtn.className = "pay-btn danger";
+            nsBtn.textContent = "标记爽约";
+            nsBtn.addEventListener("click", function () {
+              if (!nsBtn.dataset.armed) {
+                nsBtn.dataset.armed = "1";
+                nsBtn.textContent = "再点一次确认爽约";
+                setTimeout(function () {
+                  if (nsBtn.dataset.armed) { delete nsBtn.dataset.armed; nsBtn.textContent = "标记爽约"; }
+                }, 5000);
+                return;
+              }
+              delete nsBtn.dataset.armed;
+              nsBtn.disabled = true;
+              apiPost({ action: "markNoShow", bookingId: b.bookingId, sessionToken: getSession() })
+                .then(function (res) {
+                  if (res && res.ok === true) { refreshAdminData(); }
+                  else { nsBtn.disabled = false; nsBtn.textContent = "标记爽约"; handleAdminError(res, "标记爽约失败"); }
+                })
+                .catch(function () {
+                  nsBtn.disabled = false; nsBtn.textContent = "标记爽约";
+                  showError("网络异常，标记没有成功，请再试一次。");
+                });
+            });
+            cancelRow.appendChild(nsBtn);
+            /* v34：改服务（管理者+前台；可改任意服务，含已付的；成功后 loadAdmin，展开状态由 expandedBookingId 保持） */
+            if (canDo("reschedule")) {
+              var csBtn = document.createElement("button");
+              csBtn.type = "button";
+              csBtn.className = "pay-btn";
+              csBtn.textContent = "改服务";
+              csBtn.addEventListener("click", function () { showChangeServiceForm(detail, b, refreshAdminData); });
+              cancelRow.appendChild(csBtn);
+            }
+            detail.appendChild(cancelRow);
+          }
+          /* v11：取消费用操作（已取消 / 未到诊且有费用的单）。v22：只给前台/管理者。 */
+          if ((cancelled || noshow) && Number(b.cancelFee) > 0 && canDo("pay")) {
+            var feeRow = document.createElement("div");
+            feeRow.className = "pay-row";
+            var feeTag = document.createElement("span");
+            feeTag.className = "pay-done";
+            feeTag.textContent = "取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收") +
+              (b.payMethod === "预付" ? "（已从预付余额扣留）" : "");
+            feeRow.appendChild(feeTag);
+            if (b.cancelFeeStatus === "未收") {
+              var reasonInput = document.createElement("input");
+              reasonInput.type = "text";
+              reasonInput.placeholder = "豁免原因（选填，如：生病）";
+              reasonInput.setAttribute("aria-label", "豁免原因");
+              reasonInput.style.cssText = "flex:1;min-width:140px;";
+              feeRow.appendChild(reasonInput);
+              var waiveBtn = document.createElement("button");
+              waiveBtn.type = "button";
+              waiveBtn.className = "pay-btn";
+              waiveBtn.textContent = "豁免";
+              waiveBtn.addEventListener("click", function () {
+                waiveBtn.disabled = true;
+                apiPost({ action: "waiveCancelFee", bookingId: b.bookingId, reason: reasonInput.value, sessionToken: getSession() })
+                  .then(function (res) {
+                    if (res && res.ok === true) { refreshAdminData(); }
+                    else { waiveBtn.disabled = false; handleAdminError(res, "豁免失败"); }
+                  })
+                  .catch(function () {
+                    waiveBtn.disabled = false;
+                    showError("网络异常，豁免没有成功，请再试一次。");
+                  });
+              });
+              feeRow.appendChild(waiveBtn);
+              var feePaidBtn = document.createElement("button");
+              feePaidBtn.type = "button";
+              feePaidBtn.className = "pay-btn";
+              feePaidBtn.textContent = "标记已收";
+              feePaidBtn.addEventListener("click", function () {
+                feePaidBtn.disabled = true;
+                apiPost({ action: "markCancelFeePaid", bookingId: b.bookingId, sessionToken: getSession() })
+                  .then(function (res) {
+                    if (res && res.ok === true) { refreshAdminData(); }
+                    else { feePaidBtn.disabled = false; handleAdminError(res, "标记已收失败"); }
+                  })
+                  .catch(function () {
+                    feePaidBtn.disabled = false;
+                    showError("网络异常，标记没有成功，请再试一次。");
+                  });
+              });
+              feeRow.appendChild(feePaidBtn);
+            } else {
+              var feeUndoBtn = document.createElement("button");
+              feeUndoBtn.type = "button";
+              feeUndoBtn.className = "pay-btn danger";
+              feeUndoBtn.textContent = "改回未收";
+              feeUndoBtn.addEventListener("click", function () {
+                feeUndoBtn.disabled = true;
+                apiPost({ action: "unmarkCancelFee", bookingId: b.bookingId, sessionToken: getSession() })
+                  .then(function (res) {
+                    if (res && res.ok === true) { refreshAdminData(); }
+                    else { feeUndoBtn.disabled = false; handleAdminError(res, "改回未收失败"); }
+                  })
+                  .catch(function () {
+                    feeUndoBtn.disabled = false;
+                    showError("网络异常，操作没有成功，请再试一次。");
+                  });
+              });
+              feeRow.appendChild(feeUndoBtn);
+            }
+            detail.appendChild(feeRow);
+          }
+          return detail;
+        }
+
         function renderBookings() {
           var list = $("appt-list");
           list.innerHTML = "";
@@ -3334,385 +3855,14 @@
             div.innerHTML =
               '<button type="button" class="appt-head" aria-expanded="false">' +
               '<span class="time"></span><span class="name"></span>' + confirmedBadge +
-              '<span class="chev" aria-hidden="true">▸</span></button>' +
-              '<div class="appt-detail hidden">' +
-              '<div class="top">' +
-              /* v14：已付时显示绿色 PAID 角标（payStatus=已付才渲染；预付方式同样显示） */
-              (b.payStatus === "已付" ? '<span class="paid-badge">PAID</span>' : "") +
-              '<span class="tag"></span><span class="tag"></span><span class="tag"></span>' +
-              (cancelled ? '<span class="tag cancel">已取消</span>' : "") +
-              (noshow ? '<span class="tag cancel">未到诊</span>' : "") + '</div>' +
-              '<div class="meta"></div>' +
-              '<div class="note-label">病历备注 <span style="font-weight:400;color:var(--ink-soft)">（只有诊所能看）</span><span class="note-saved">已记下 ✓</span></div>' +
-              '</div>';
-            var detail = div.querySelector(".appt-detail");
+              '<span class="chev" aria-hidden="true">▸</span></button>';
+            var detail = buildBookingDetail(b);
+            div.appendChild(detail);
             div.querySelector(".appt-head").addEventListener("click", function () {
               toggleBooking(b.bookingId || b.id || "");
             });
             div.querySelector(".time").textContent = time;
             div.querySelector(".name").textContent = b.name || "";
-            var tags = div.querySelectorAll(".tag");
-            tags[0].textContent = CLINIC_LABEL[b.clinic] || b.clinic || "";
-            tags[1].textContent = b.doctor || "";
-            tags[2].textContent = typeLabel(b.type);
-            var meta = [];
-            if (b.phone) meta.push("电话 " + b.phone);
-            if (b.email) meta.push("邮箱 " + b.email);
-            meta.push("主诉：" + (b.complaint || "（未填）"));
-            meta.push((b.promoCode ? "优惠码 " + b.promoCode + " · " : "") + "应付 $" + b.finalPrice);
-            /* v11：取消类型与取消费用（W/X/Y 列） */
-            if (b.cancelType) {
-              meta.push("取消：" + b.cancelType + (Number(b.cancelFee) > 0 ? " · 取消费 " + fmtMoney(b.cancelFee) + " " + (b.cancelFeeStatus || "") : ""));
-            }
-            div.querySelector(".meta").textContent = meta.join("　");
-            /* v22：病历备注栏只给医生/管理者看（前台不看病人资料） */
-            if (!canDo("note")) {
-              var nl = div.querySelector(".note-label");
-              if (nl) nl.style.display = "none";
-            } else {
-              var ta = document.createElement("textarea");
-              ta.placeholder = "例：针后反应、上次处方、注意事项…";
-              ta.value = b.note || "";
-              ta.setAttribute("aria-label", "病历备注 " + (b.name || ""));
-              ta.disabled = cancelled || noshow;
-              var saved = div.querySelector(".note-saved");
-              var timer = null;
-              ta.addEventListener("change", function () {
-                var bookingId = b.bookingId || b.id;
-                if (!bookingId) return;
-                saved.classList.remove("err");
-                apiPost({ action: "note", bookingId: bookingId, note: ta.value, sessionToken: getSession() })
-                  .then(function (res) {
-                    if (res && res.ok === true) {
-                      saved.textContent = "已记下 ✓";
-                      saved.style.display = "inline";
-                      clearTimeout(timer);
-                      timer = setTimeout(function () { saved.style.display = "none"; }, 1500);
-                    } else {
-                      handleAdminError(res, "备注保存失败");
-                      saved.textContent = "保存失败，请重试";
-                      saved.classList.add("err");
-                      saved.style.display = "inline";
-                    }
-                  })
-                  .catch(function () {
-                    saved.textContent = "保存失败，请重试";
-                    saved.classList.add("err");
-                    saved.style.display = "inline";
-                  });
-              });
-              detail.appendChild(ta);
-            }
-            /* v7：五份病人表单状态 + 写病历按钮（v8 补 insurance）。v22：表单内容只给医生/管理者看，写病历只给医生/管理者。 */
-            var v7row = document.createElement("div");
-            v7row.className = "v7-row";
-            var fs = document.createElement("div");
-            fs.className = "form-status";
-            [["intake", "问诊表"], ["consent-treatment", "治疗同意"], ["consent-privacy", "隐私同意"], ["policies", "收费授权"], ["insurance", "保险授权"]].forEach(function (fl) {
-              var st = (b.forms && b.forms[fl[0]]) || { done: false };
-              var tag = document.createElement(st.done && canDo("patients") ? "button" : "span");
-              if (st.done && canDo("patients")) tag.type = "button";
-              tag.className = "form-tag" + (st.done ? " done" : "");
-              tag.textContent = (st.done ? "✓ " : "○ ") + fl[1];
-              if (st.done && st.formId && canDo("patients")) {
-                tag.addEventListener("click", function () { viewForm(st.formId, fl[1]); });
-              }
-              fs.appendChild(tag);
-            });
-            v7row.appendChild(fs);
-            if (canDo("note")) {
-              var nb = document.createElement("button");
-              nb.type = "button";
-              nb.className = "note-btn";
-              nb.textContent = b.hasNote ? (cancelled ? "查看病历" : "编辑病历 ✓") : "写病历";
-              nb.addEventListener("click", function () { openNoteEditor(b); });
-              /* 已取消 / 未到诊且无病历的预约不显示写病历按钮（后端也会拒绝给已取消预约新建病历） */
-              if ((!cancelled && !noshow) || b.hasNote) v7row.appendChild(nb);
-            }
-            detail.appendChild(v7row);
-            /* v9：收款标记（已取消 / 未到诊的预约不显示，后端也会拒绝已取消的）。v22：只给前台/管理者。 */
-            if (!cancelled && !noshow && canDo("pay")) {
-              var payRow = document.createElement("div");
-              payRow.className = "pay-row";
-              if (b.payStatus === "已付") {
-                var done = document.createElement("span");
-                done.className = "pay-done";
-                /* v27：已付时如有中药金额一并显示（中药 + HST 13%）。 */
-                var herbShown = Number(b.herbAmount) || 0;
-                done.textContent = "已付 · " + (b.payMethod || "未注明方式") +
-                  (herbShown > 0 ? " · 中药 $" + herbShown.toFixed(2) + "（HST $" + (Math.round(herbShown * 13) / 100).toFixed(2) + "）" : "");
-                payRow.appendChild(done);
-                var undo = document.createElement("button");
-                undo.type = "button";
-                undo.className = "pay-btn danger";
-                undo.textContent = "撤销已付";
-                undo.addEventListener("click", function () {
-                  if (!undo.dataset.armed) {
-                    undo.dataset.armed = "1";
-                    undo.textContent = "再点一次确认撤销";
-                    setTimeout(function () {
-                      if (undo.dataset.armed) { delete undo.dataset.armed; undo.textContent = "撤销已付"; }
-                    }, 5000);
-                    return;
-                  }
-                  delete undo.dataset.armed;
-                  undo.disabled = true;
-                  apiPost({ action: "markUnpaid", bookingId: b.bookingId, sessionToken: getSession() })
-                    .then(function (res) {
-                      if (res && res.ok === true) { loadAdmin(); }
-                      else { undo.disabled = false; undo.textContent = "撤销已付"; handleAdminError(res, "撤销失败"); }
-                    })
-                    .catch(function () {
-                      undo.disabled = false; undo.textContent = "撤销已付";
-                      showError("网络异常，撤销没有成功，请再试一次。");
-                    });
-                });
-                /* v13：预付预约的已付标记不能撤销（扣款已发生；要退钱请取消预约） */
-                if (b.payMethod !== "预付") payRow.appendChild(undo);
-                /* v18：已付预约可开收据（打印 / 发邮件）；收据号接着 ClinicSense 的号编 */
-                var rcBtn = document.createElement("button");
-                rcBtn.type = "button";
-                rcBtn.className = "pay-btn";
-                rcBtn.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
-                rcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
-                payRow.appendChild(rcBtn);
-              } else {
-                /* v19：多方式付款——每种方式可勾选并填金额（可随意填；合计可小于应付，差额即打折） */
-                var payForm = document.createElement("div");
-                payForm.className = "pay-form";
-                var price = Number(b.finalPrice) || 0;
-                var payInputs = {};
-                PAY_METHODS.forEach(function (m) {
-                  var row = document.createElement("label");
-                  row.className = "pay-opt";
-                  var cb = document.createElement("input");
-                  cb.type = "checkbox"; cb.value = m;
-                  var amt = document.createElement("input");
-                  amt.type = "number"; amt.min = "0"; amt.step = "0.01"; amt.placeholder = "金额";
-                  amt.disabled = true; amt.setAttribute("aria-label", m + " 金额");
-                  row.appendChild(cb);
-                  row.appendChild(document.createTextNode(" " + m + " $"));
-                  row.appendChild(amt);
-                  payInputs[m] = { cb: cb, amt: amt };
-                  cb.addEventListener("change", function () {
-                    amt.disabled = !cb.checked;
-                    if (cb.checked) {
-                      var used = 0;
-                      PAY_METHODS.forEach(function (mm) {
-                        if (mm !== m && payInputs[mm].cb.checked) used += Number(payInputs[mm].amt.value) || 0;
-                      });
-                      amt.value = Math.max(0, Math.round((price - used) * 100) / 100).toFixed(2);
-                    } else {
-                      amt.value = "";
-                    }
-                    updatePaySummary();
-                  });
-                  amt.addEventListener("input", updatePaySummary);
-                  payForm.appendChild(row);
-                });
-                /* v27：中药金额——收款时手动填本次实际收的金额（中药无固定价目；没有中药就留空；HST 按 13% 自动算）。 */
-                var herbRow = document.createElement("label");
-                herbRow.className = "pay-opt";
-                var herbInput = document.createElement("input");
-                herbInput.type = "number"; herbInput.min = "0"; herbInput.step = "0.01"; herbInput.placeholder = "0.00";
-                herbInput.setAttribute("aria-label", "中药金额");
-                herbRow.appendChild(document.createTextNode("中药金额 $"));
-                herbRow.appendChild(herbInput);
-                herbRow.appendChild(document.createTextNode("（没有中药就留空；HST 按 13% 自动算）"));
-                herbInput.addEventListener("input", updatePaySummary);
-                payForm.appendChild(herbRow);
-                var sumLine = document.createElement("div");
-                sumLine.className = "pay-sum";
-                function updatePaySummary() {
-                  var total = 0;
-                  PAY_METHODS.forEach(function (mm) {
-                    if (payInputs[mm].cb.checked) total += Number(payInputs[mm].amt.value) || 0;
-                  });
-                  total = Math.round(total * 100) / 100;
-                  var disc = Math.round((price - total) * 100) / 100;
-                  var herb = Math.max(0, Number(herbInput.value) || 0);
-                  var hst = Math.round(herb * 13) / 100;
-                  sumLine.textContent = "应付 $" + price.toFixed(2) + " · 实收 $" + total.toFixed(2) + (disc > 0 ? " · 折扣 $" + disc.toFixed(2) : "") +
-                    (herb > 0 ? " · 中药 $" + herb.toFixed(2) + " · HST $" + hst.toFixed(2) : "");
-                }
-                updatePaySummary();
-                payForm.appendChild(sumLine);
-                var mark = document.createElement("button");
-                mark.type = "button";
-                mark.className = "pay-btn";
-                mark.textContent = "标记已付";
-                mark.addEventListener("click", function () {
-                  var payments = [];
-                  PAY_METHODS.forEach(function (mm) {
-                    if (payInputs[mm].cb.checked) {
-                      var a = Number(payInputs[mm].amt.value) || 0;
-                      if (a > 0) payments.push({ method: mm, amount: a });
-                    }
-                  });
-                  if (!payments.length) { showError("请至少勾选一种付款方式并填写金额。"); return; }
-                  /* v27：中药金额随收款一起提交（> 0 才传；留空/0 表示没有中药）。 */
-                  var herbAmt = Math.max(0, Number(herbInput.value) || 0);
-                  var payBody = { action: "markPaid", bookingId: b.bookingId, payments: payments, sessionToken: getSession() };
-                  if (herbAmt > 0) payBody.herbAmount = Math.round(herbAmt * 100) / 100;
-                  mark.disabled = true;
-                  apiPost(payBody)
-                    .then(function (res) {
-                      if (res && res.ok === true) { loadAdmin(); }
-                      else { mark.disabled = false; handleAdminError(res, "标记已付失败"); }
-                    })
-                    .catch(function () {
-                      mark.disabled = false;
-                      showError("网络异常，标记没有成功，请再试一次。");
-                    });
-                });
-                payForm.appendChild(mark);
-                payRow.appendChild(payForm);
-              }
-              detail.appendChild(payRow);
-              /* v10：后台取消预约（病人端仍走自己的改期页）。取消成功且有人在等这个时段时，
-                 在列表上方提示“有 N 人在等这个时段”，并把候补名单筛到这一天/诊所/医生。 */
-              var cancelRow = document.createElement("div");
-              cancelRow.className = "pay-row";
-              var cancelBtn = document.createElement("button");
-              cancelBtn.type = "button";
-              cancelBtn.className = "pay-btn danger";
-              cancelBtn.textContent = "取消预约";
-              cancelBtn.addEventListener("click", function () {
-                if (!cancelBtn.dataset.armed) {
-                  cancelBtn.dataset.armed = "1";
-                  cancelBtn.textContent = "再点一次确认取消";
-                  setTimeout(function () {
-                    if (cancelBtn.dataset.armed) { delete cancelBtn.dataset.armed; cancelBtn.textContent = "取消预约"; }
-                  }, 5000);
-                  return;
-                }
-                delete cancelBtn.dataset.armed;
-                cancelBtn.disabled = true;
-                apiPost({ action: "adminCancel", bookingId: b.bookingId, sessionToken: getSession() })
-                  .then(function (res) {
-                    if (res && res.ok === true) {
-                      loadAdmin();
-                      showCancelWaitlistHint(b, res.waitlist || [], res.cancelFee, res.cancelFeeStatus);
-                    } else {
-                      cancelBtn.disabled = false; cancelBtn.textContent = "取消预约";
-                      handleAdminError(res, "取消失败");
-                    }
-                  })
-                  .catch(function () {
-                    cancelBtn.disabled = false; cancelBtn.textContent = "取消预约";
-                    showError("网络异常，取消没有成功，请再试一次。");
-                  });
-              });
-              cancelRow.appendChild(cancelBtn);
-              /* v11：标记爽约（取消费自动算一半；不删日历事件、不触发候补匹配） */
-              var nsBtn = document.createElement("button");
-              nsBtn.type = "button";
-              nsBtn.className = "pay-btn danger";
-              nsBtn.textContent = "标记爽约";
-              nsBtn.addEventListener("click", function () {
-                if (!nsBtn.dataset.armed) {
-                  nsBtn.dataset.armed = "1";
-                  nsBtn.textContent = "再点一次确认爽约";
-                  setTimeout(function () {
-                    if (nsBtn.dataset.armed) { delete nsBtn.dataset.armed; nsBtn.textContent = "标记爽约"; }
-                  }, 5000);
-                  return;
-                }
-                delete nsBtn.dataset.armed;
-                nsBtn.disabled = true;
-                apiPost({ action: "markNoShow", bookingId: b.bookingId, sessionToken: getSession() })
-                  .then(function (res) {
-                    if (res && res.ok === true) { loadAdmin(); }
-                    else { nsBtn.disabled = false; nsBtn.textContent = "标记爽约"; handleAdminError(res, "标记爽约失败"); }
-                  })
-                  .catch(function () {
-                    nsBtn.disabled = false; nsBtn.textContent = "标记爽约";
-                    showError("网络异常，标记没有成功，请再试一次。");
-                  });
-              });
-              cancelRow.appendChild(nsBtn);
-              /* v34：改服务（管理者+前台；可改任意服务，含已付的；成功后 loadAdmin，展开状态由 expandedBookingId 保持） */
-              if (canDo("reschedule")) {
-                var csBtn = document.createElement("button");
-                csBtn.type = "button";
-                csBtn.className = "pay-btn";
-                csBtn.textContent = "改服务";
-                csBtn.addEventListener("click", function () { showChangeServiceForm(detail, b, loadAdmin); });
-                cancelRow.appendChild(csBtn);
-              }
-              detail.appendChild(cancelRow);
-            }
-            /* v11：取消费用操作（已取消 / 未到诊且有费用的单）。v22：只给前台/管理者。 */
-            if ((cancelled || noshow) && Number(b.cancelFee) > 0 && canDo("pay")) {
-              var feeRow = document.createElement("div");
-              feeRow.className = "pay-row";
-              var feeTag = document.createElement("span");
-              feeTag.className = "pay-done";
-              feeTag.textContent = "取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收") +
-                (b.payMethod === "预付" ? "（已从预付余额扣留）" : "");
-              feeRow.appendChild(feeTag);
-              if (b.cancelFeeStatus === "未收") {
-                var reasonInput = document.createElement("input");
-                reasonInput.type = "text";
-                reasonInput.placeholder = "豁免原因（选填，如：生病）";
-                reasonInput.setAttribute("aria-label", "豁免原因");
-                reasonInput.style.cssText = "flex:1;min-width:140px;";
-                feeRow.appendChild(reasonInput);
-                var waiveBtn = document.createElement("button");
-                waiveBtn.type = "button";
-                waiveBtn.className = "pay-btn";
-                waiveBtn.textContent = "豁免";
-                waiveBtn.addEventListener("click", function () {
-                  waiveBtn.disabled = true;
-                  apiPost({ action: "waiveCancelFee", bookingId: b.bookingId, reason: reasonInput.value, sessionToken: getSession() })
-                    .then(function (res) {
-                      if (res && res.ok === true) { loadAdmin(); }
-                      else { waiveBtn.disabled = false; handleAdminError(res, "豁免失败"); }
-                    })
-                    .catch(function () {
-                      waiveBtn.disabled = false;
-                      showError("网络异常，豁免没有成功，请再试一次。");
-                    });
-                });
-                feeRow.appendChild(waiveBtn);
-                var feePaidBtn = document.createElement("button");
-                feePaidBtn.type = "button";
-                feePaidBtn.className = "pay-btn";
-                feePaidBtn.textContent = "标记已收";
-                feePaidBtn.addEventListener("click", function () {
-                  feePaidBtn.disabled = true;
-                  apiPost({ action: "markCancelFeePaid", bookingId: b.bookingId, sessionToken: getSession() })
-                    .then(function (res) {
-                      if (res && res.ok === true) { loadAdmin(); }
-                      else { feePaidBtn.disabled = false; handleAdminError(res, "标记已收失败"); }
-                    })
-                    .catch(function () {
-                      feePaidBtn.disabled = false;
-                      showError("网络异常，标记没有成功，请再试一次。");
-                    });
-                });
-                feeRow.appendChild(feePaidBtn);
-              } else {
-                var feeUndoBtn = document.createElement("button");
-                feeUndoBtn.type = "button";
-                feeUndoBtn.className = "pay-btn danger";
-                feeUndoBtn.textContent = "改回未收";
-                feeUndoBtn.addEventListener("click", function () {
-                  feeUndoBtn.disabled = true;
-                  apiPost({ action: "unmarkCancelFee", bookingId: b.bookingId, sessionToken: getSession() })
-                    .then(function (res) {
-                      if (res && res.ok === true) { loadAdmin(); }
-                      else { feeUndoBtn.disabled = false; handleAdminError(res, "改回未收失败"); }
-                    })
-                    .catch(function () {
-                      feeUndoBtn.disabled = false;
-                      showError("网络异常，操作没有成功，请再试一次。");
-                    });
-                });
-                feeRow.appendChild(feeUndoBtn);
-              }
-              detail.appendChild(feeRow);
-            }
             list.appendChild(div);
           });
           /* 重新渲染后恢复之前展开的那一行（有则展开，无则全收起） */
@@ -3773,7 +3923,7 @@
               apiPost({ action: "unblock", row: bl.row, sessionToken: getSession() })
                 .then(function (res) {
                   if (res && res.ok === true) {
-                    loadAdmin();
+                    refreshAdminData();
                   } else {
                     btn.disabled = false;
                     handleAdminError(res, "解除失败");
@@ -5202,7 +5352,7 @@
           apiGet("getNote", { bookingId: b.bookingId, sessionToken: getSession() }).then(function (res) {
             if (!res || res.ok !== true) {
               handleAdminError(res, "病历加载失败");
-              $("note-modal").classList.remove("show");
+              closeNoteEditor();
               return;
             }
             var note = res.note || null;
@@ -5232,7 +5382,7 @@
             });
           }).catch(function () {
             showError("网络异常，病历没能加载出来，请重试。");
-            $("note-modal").classList.remove("show");
+            closeNoteEditor();
           });
         }
 
@@ -5260,14 +5410,23 @@
             }
             $("note-ok").classList.add("show");
             $("note-title").textContent = "编辑病历";
-            loadAdmin();
+            refreshAdminData();
           }).catch(function () {
             btn.disabled = false;
             $("note-err").textContent = "网络异常，保存没有成功，请再试一次。";
             $("note-err").classList.add("show");
           });
         });
-        $("note-close").addEventListener("click", function () { $("note-modal").classList.remove("show"); });
+        /* v36：关病历编辑器；从病人面板打开的，关掉后回到面板（仍在日历视图） */
+        function closeNoteEditor() {
+          $("note-modal").classList.remove("show");
+          if (panelReturnTo) {
+            var p = panelReturnTo;
+            panelReturnTo = null;
+            openPatientPanel(p.email, p.name);
+          }
+        }
+        $("note-close").addEventListener("click", function () { closeNoteEditor(); });
 
         /* ---------- v23：病历中英文切换（英文是存档原文；中文是后端翻译显示，供阅读/打印，翻译不准时以英文原文为准） ---------- */
         var NOTE_TRANSLATE_FIELDS = ["complaint", "hpi", "pastHistory", "menstrualHistory",
@@ -5518,7 +5677,7 @@
               btn.textContent = "发邮件给病人";
               if (res && res.ok === true) {
                 $("receipt-status").textContent = "收据已发到 " + (res.emailedTo || "病人邮箱") + "。";
-                loadAdmin();
+                refreshAdminData();
               } else {
                 handleAdminError(res, "收据邮件发送失败");
               }
@@ -5941,7 +6100,7 @@
             if (res && res.ok === true) {
               okEl.classList.add("show");
               $("block-reason").value = "";
-              loadAdmin();
+              refreshAdminData();
             } else {
               handleAdminError(res, "封时段失败");
             }
