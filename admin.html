@@ -160,6 +160,8 @@
       .cal-scroll { height: 640px; overflow-y: auto; }
       /* v38：关闭时段斜线底纹（反向浅斜线；与已封灰块区分：已封是灰块，关闭是斜线底） */
       .cal-closed { position: absolute; left: 54px; right: 0; background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(0,0,0,.06) 6px 12px); }
+      /* v44：已封时段黑色块（日历版与周视图一致，白字显示“已封 · 原因”） */
+      .cal-blocked { position: absolute; left: 54px; right: 0; background: #111; color: #fff; font-size: 11px; font-weight: 700; padding: 4px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; z-index: 1; }
       .week-cell.cal-closed { background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(0,0,0,.06) 6px 12px); }
       .week-cell.cal-closed:hover { background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(0,0,0,.10) 6px 12px); }
       .cal-rowline { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
@@ -419,7 +421,7 @@
       .week-appt .pd, .week-appt .cf { font-weight: 800; letter-spacing: .4px; }
       .week-appt .new-tag { font-size: 10px; font-weight: 800; background: rgba(0,0,0,.22); border-radius: 3px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
       .week-appt.cal-cancelled { cursor: default; }
-      .week-blocked { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(45deg, #e5e7eb, #e5e7eb 8px, #d1d5db 8px, #d1d5db 16px); color: #6b7280; font-size: 11px; font-weight: 700; padding: 4px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; z-index: 1; }
+      .week-blocked { position: absolute; left: 0; right: 0; background: #111; color: #fff; font-size: 11px; font-weight: 700; padding: 4px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; z-index: 1; }
       /* v30：病历编辑器横屏双栏（宽屏 ≥900px 时 .note-wide 由 JS 按窗口宽挂上） */
       .note-modal.note-wide { max-width: 960px; }
       .note-cols { display: block; }
@@ -1959,7 +1961,7 @@
           /* v37：点日历空白时间段 → 先弹二选一（预约 / 封时间），再按选择开对应表单；
              点到预约色块上时不触发（色块自己有点击处理，回列表展开详情）。 */
           grid.addEventListener("click", function (ev) {
-            if (ev.target && ev.target.closest && ev.target.closest(".cal-block")) return;
+            if (ev.target && ev.target.closest && (ev.target.closest(".cal-block") || ev.target.closest(".cal-blocked"))) return;
             var rect = grid.getBoundingClientRect();
             var y = ev.clientY - rect.top;
             if (y < 0) return;
@@ -1968,13 +1970,28 @@
             if (startMin < 0 || startMin >= 24 * 60) return;
             openBlankChoice(clinic, date, toHHMM(startMin));
           });
-          /* v38：关闭时段画斜线底纹（开放时段之间的空隙各一块；已封时段不在日历画灰块，见周视图） */
+          /* v38：关闭时段画斜线底纹（开放时段之间的空隙各一块）；
+             v44：已封时段画黑色块（与周视图一致，点黑块不弹二选一，见上面 grid 点击处理里的 .cal-blocked 守卫） */
           closedRunsFor(segs).forEach(function (run) {
             var dv = document.createElement("div");
             dv.className = "cal-closed";
             dv.style.top = Math.round(run[0] * CAL_PX_MIN) + "px";
             dv.style.height = Math.round((run[1] - run[0]) * CAL_PX_MIN) + "px";
             grid.appendChild(dv);
+          });
+          (state.blocks || []).forEach(function (bl) {
+            if (bl.date && bl.date !== date) return;
+            if (bl.clinic !== clinic) return;
+            if (doctorF && bl.doctor !== "全部" && bl.doctor !== doctorF) return;
+            var bs = toMin(bl.start), be = toMin(bl.end);
+            if (bs === null || be === null || be <= bs) return;
+            var ov = document.createElement("div");
+            ov.className = "cal-blocked";
+            ov.style.top = Math.round(bs * CAL_PX_MIN) + "px";
+            ov.style.height = Math.max(Math.round((be - bs) * CAL_PX_MIN) - 1, 20) + "px";
+            ov.textContent = "已封" + (bl.reason ? " · " + bl.reason : "");
+            ov.title = (bl.clinic || "") + " " + bl.start + "–" + bl.end + (bl.reason ? " " + bl.reason : "");
+            grid.appendChild(ov);
           });
           /* 时间轴刻度与横线（每 30 分钟一行） */
           for (var t = 0; t <= 24 * 60; t += 30) {
@@ -2227,7 +2244,7 @@
                 body.appendChild(cell);
               })(m);
             }
-            /* 已封时段：灰显；被封住的格子标成不可点 */
+            /* v44：已封时段：黑色块；被封住的格子标成不可点 */
             state.weekBlocks.forEach(function (bl) {
               if (bl.date !== iso) return;
               if (clinicF && bl.clinic !== clinicF) return;
