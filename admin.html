@@ -618,6 +618,10 @@
             <option value="year">实收按年</option>
             <option value="custom">实收自选时间段</option>
           </select>
+          <select id="report-groupby" aria-label="实收收入表的分组方式">
+            <option value="clinicDoctor">实收按诊所/医生</option>
+            <option value="service">实收按服务项目</option>
+          </select>
           <select id="report-clinic" aria-label="选择诊所">
             <option value="">全部诊所</option>
           </select>
@@ -4607,10 +4611,12 @@
           var st = $("report-appt-status");
           var ct = $("report-appt-type");
           var gr = $("report-granularity");
+          var gb = $("report-groupby");
           return {
             start: $("report-start").value,
             end: $("report-end").value,
             granularity: gr ? gr.value : "month",
+            groupBy: gb ? gb.value : "clinicDoctor",
             clinic: $("report-clinic").value,
             doctor: $("report-doctor").value,
             service: $("report-service").value,
@@ -4673,7 +4679,8 @@
             if (p.doctor) q.doctor = p.doctor;
             if (p.service) q.service = p.service;
             /* v27：实收收入表按时间维度分组（按月 / 按年 / 自选时间段按月拆行）。 */
-            if (t === "actualRevenue") q.granularity = p.granularity || "month";
+            /* v31：实收收入表按分组方式拉数（按诊所/医生 / 按服务项目）。 */
+            if (t === "actualRevenue") { q.granularity = p.granularity || "month"; q.groupBy = p.groupBy || "clinicDoctor"; }
             if (t === "appointments") { q.status = p.status; q.clientType = p.clientType; }
             return apiGet("report", q).catch(function () { return { ok: false, type: t, error: "network" }; });
           })).then(function (results) {
@@ -4693,6 +4700,27 @@
           });
         }
         $("report-run").addEventListener("click", loadReport);
+        /* v31：切换实收收入分组方式时只重拉实收收入表（不重拉其他报表）。 */
+        $("report-groupby").addEventListener("change", reloadActualRevenueOnly);
+        function reloadActualRevenueOnly() {
+          if (!state.reportData || !state.reportData.actualRevenue) return;
+          var p = reportParams();
+          var q = { type: "actualRevenue", start: p.start, end: p.end, sessionToken: p.sessionToken, granularity: p.granularity || "month", groupBy: p.groupBy || "clinicDoctor" };
+          if (p.clinic) q.clinic = p.clinic;
+          if (p.doctor) q.doctor = p.doctor;
+          if (p.service) q.service = p.service;
+          apiGet("report", q).then(function (res) {
+            if (!res || res.ok !== true) { handleAdminError(res, "实收收入加载失败"); return; }
+            state.reportData.actualRevenue = res;
+            var holder = $("report-sec-actualRevenue");
+            if (holder) {
+              var tmp = document.createElement("div");
+              tmp.innerHTML = renderActualRevenue(res);
+              holder.replaceWith(tmp.firstChild);
+              wireReportSection($("report-sec-actualRevenue"));
+            }
+          }).catch(function () { showError("网络异常，实收收入没能加载出来，请重试。"); });
+        }
 
         function wireReportSection(root) {
           root.querySelectorAll(".csv-btn").forEach(function (btn) {
@@ -4790,12 +4818,14 @@
         function renderActualRevenue(r) {
           var h = '<div class="report-sec" id="report-sec-actualRevenue"><h3>实收收入 Actual revenue <button type="button" class="csv-btn" data-csv="actualRevenue">下载 CSV</button></h3>';
           if (!r || !r.rows || !r.rows.length) { return h + '<p class="report-note">这段时间没有预约。</p></div>'; }
-          h += '<table class="report-table"><thead><tr><th>时间段</th><th>诊所</th><th>医生</th><th class="num">针灸实收</th><th class="num">中药</th><th class="num">HST 代收</th><th class="num">合计实收</th><th class="num">诊所收入</th><th class="num">预约数</th><th class="num">到诊数</th></tr></thead><tbody>';
+          /* v31：按服务项目分组时列为时间段、服务；按诊所/医生分组时列为时间段、诊所、医生。 */
+          var byService = r.groupBy === "service";
+          h += '<table class="report-table"><thead><tr><th>时间段</th>' + (byService ? '<th>服务</th>' : '<th>诊所</th><th>医生</th>') + '<th class="num">针灸实收</th><th class="num">中药</th><th class="num">HST 代收</th><th class="num">合计实收</th><th class="num">诊所收入</th><th class="num">预约数</th><th class="num">到诊数</th></tr></thead><tbody>';
           r.rows.forEach(function (row) {
-            h += "<tr><td>" + escHtml(row.period) + "</td><td>" + escHtml(row.clinic) + "</td><td>" + escHtml(row.doctor) + '</td><td class="num">' + fmtMoney(row.acupuncture) + '</td><td class="num">' + fmtMoney(row.herb || 0) + '</td><td class="num">' + fmtMoney(row.hst || 0) + '</td><td class="num">' + fmtMoney(row.totalCollected) + '</td><td class="num">' + fmtMoney(row.clinicRevenue) + "</td><td class=\"num\">" + row.appointments + "</td><td class=\"num\">" + row.attended + "</td></tr>";
+            h += "<tr><td>" + escHtml(row.period) + "</td><td>" + escHtml(byService ? (row.service || "") : row.clinic) + "</td>" + (byService ? "" : "<td>" + escHtml(row.doctor) + "</td>") + '<td class="num">' + fmtMoney(row.acupuncture) + '</td><td class="num">' + fmtMoney(row.herb || 0) + '</td><td class="num">' + fmtMoney(row.hst || 0) + '</td><td class="num">' + fmtMoney(row.totalCollected) + '</td><td class="num">' + fmtMoney(row.clinicRevenue) + "</td><td class=\"num\">" + row.appointments + "</td><td class=\"num\">" + row.attended + "</td></tr>";
           });
           var t = r.totals || {};
-          h += '<tr class="total"><td colspan="3">合计</td><td class="num">' + fmtMoney(t.acupuncture || 0) + '</td><td class="num">' + fmtMoney(t.herb || 0) + '</td><td class="num">' + fmtMoney(t.hst || 0) + '</td><td class="num">' + fmtMoney(t.totalCollected || 0) + '</td><td class="num">' + fmtMoney(t.clinicRevenue || 0) + '</td><td class="num">' + (t.appointments || 0) + '</td><td class="num">' + (t.attended || 0) + "</td></tr>";
+          h += '<tr class="total"><td colspan="' + (byService ? 2 : 3) + '">合计</td><td class="num">' + fmtMoney(t.acupuncture || 0) + '</td><td class="num">' + fmtMoney(t.herb || 0) + '</td><td class="num">' + fmtMoney(t.hst || 0) + '</td><td class="num">' + fmtMoney(t.totalCollected || 0) + '</td><td class="num">' + fmtMoney(t.clinicRevenue || 0) + '</td><td class="num">' + (t.appointments || 0) + '</td><td class="num">' + (t.attended || 0) + "</td></tr>";
           h += "</tbody></table>";
           h += '<p class="report-note">' + escHtml(r.note || "") + "</p></div>";
           return h;
@@ -4906,9 +4936,16 @@
                 .concat([["合计", r.totals.units, m2(r.totals.subtotal), m2(r.totals.discount), m2(r.totals.total), m2(r.totals.actual || 0)]]));
           } else if (key === "actualRevenue") {
             /* v27：实收收入表——时间段、诊所、医生、针灸实收、中药、HST 代收、合计实收、诊所收入、预约数、到诊数。 */
-            downloadCsv("actual-revenue" + suffix + ".csv", ["时间段", "诊所", "医生", "针灸实收", "中药", "HST代收", "合计实收", "诊所收入", "预约数", "到诊数"],
-              r.rows.map(function (x) { return [x.period, x.clinic, x.doctor, m2(x.acupuncture), m2(x.herb || 0), m2(x.hst || 0), m2(x.totalCollected), m2(x.clinicRevenue), x.appointments, x.attended]; })
-                .concat([["合计", "", "", m2((r.totals || {}).acupuncture || 0), m2((r.totals || {}).herb || 0), m2((r.totals || {}).hst || 0), m2((r.totals || {}).totalCollected || 0), m2((r.totals || {}).clinicRevenue || 0), (r.totals || {}).appointments || 0, (r.totals || {}).attended || 0]]));
+            /* v31：按服务项目分组时文件名带 -by-service，列为时间段、服务；否则 -by-clinic-doctor，列为时间段、诊所、医生。 */
+            if (r.groupBy === "service") {
+              downloadCsv("actual-revenue" + suffix + "-by-service.csv", ["时间段", "服务", "针灸实收", "中药", "HST代收", "合计实收", "诊所收入", "预约数", "到诊数"],
+                r.rows.map(function (x) { return [x.period, x.service || "", m2(x.acupuncture), m2(x.herb || 0), m2(x.hst || 0), m2(x.totalCollected), m2(x.clinicRevenue), x.appointments, x.attended]; })
+                  .concat([["合计", "", m2((r.totals || {}).acupuncture || 0), m2((r.totals || {}).herb || 0), m2((r.totals || {}).hst || 0), m2((r.totals || {}).totalCollected || 0), m2((r.totals || {}).clinicRevenue || 0), (r.totals || {}).appointments || 0, (r.totals || {}).attended || 0]]));
+            } else {
+              downloadCsv("actual-revenue" + suffix + "-by-clinic-doctor.csv", ["时间段", "诊所", "医生", "针灸实收", "中药", "HST代收", "合计实收", "诊所收入", "预约数", "到诊数"],
+                r.rows.map(function (x) { return [x.period, x.clinic, x.doctor, m2(x.acupuncture), m2(x.herb || 0), m2(x.hst || 0), m2(x.totalCollected), m2(x.clinicRevenue), x.appointments, x.attended]; })
+                  .concat([["合计", "", "", m2((r.totals || {}).acupuncture || 0), m2((r.totals || {}).herb || 0), m2((r.totals || {}).hst || 0), m2((r.totals || {}).totalCollected || 0), m2((r.totals || {}).clinicRevenue || 0), (r.totals || {}).appointments || 0, (r.totals || {}).attended || 0]]));
+            }
           } else if (key === "appointments") {
             downloadCsv("appointments" + suffix + ".csv", ["日期", "姓名", "诊所", "医生", "服务", "状态", "取消类型", "取消费", "取消费状态", "折后价"],
               r.rows.map(function (x) { return [x.date, x.name, x.clinic, x.doctor, x.service, x.status, x.cancelType || "", m2(x.cancelFee || 0), x.cancelFeeStatus || "", m2(x.finalPrice)]; }));
