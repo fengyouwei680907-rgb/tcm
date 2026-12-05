@@ -796,9 +796,11 @@
           <button type="button" class="range-btn" data-range="yesterday">昨天</button>
           <button type="button" class="range-btn" data-range="last7">最近7天</button>
           <button type="button" class="range-btn on" data-range="last30">最近30天</button>
+          <button type="button" class="range-btn" id="report-day-prev" aria-label="前一天">‹</button>
           <input type="date" id="report-start" aria-label="开始日期" />
           <span>至</span>
           <input type="date" id="report-end" aria-label="结束日期" />
+          <button type="button" class="range-btn" id="report-day-next" aria-label="后一天">›</button>
           <select id="report-granularity" aria-label="实收收入表的时间维度">
             <option value="month">实收按月</option>
             <option value="year">实收按年</option>
@@ -6772,9 +6774,26 @@
             b.classList.toggle("on", b.dataset.range === kind);
           });
         }
-        document.querySelectorAll(".range-btn").forEach(function (b) {
+        /* v68：箭头只绑带 data-range 的范围按钮；单日翻页按钮另绑（见下）。 */
+        document.querySelectorAll(".range-btn[data-range]").forEach(function (b) {
           b.addEventListener("click", function () { setReportRange(b.dataset.range); });
         });
+        /* v68：统计单日翻页——‹ › 按天切，定到某一天并看当天全部预约（含已取消/未到诊；改约过来的单按新日期正常显示）。
+         * 基准：已是单日时从那天起步，否则从今天起步；翻页后起止都定到那天、状态筛回到全部，并立即重算报表。 */
+        function setReportDay(day) {
+          $("report-start").value = day;
+          $("report-end").value = day;
+          document.querySelectorAll(".range-btn[data-range]").forEach(function (b) { b.classList.remove("on"); });
+          var st = $("report-appt-status");
+          if (st) st.value = "all";
+          loadReport();
+        }
+        function reportDayBase() {
+          var s = $("report-start").value, e = $("report-end").value;
+          return (s && s === e) ? s : todayToronto();
+        }
+        $("report-day-prev").addEventListener("click", function () { setReportDay(shiftDate(reportDayBase(), -1)); });
+        $("report-day-next").addEventListener("click", function () { setReportDay(shiftDate(reportDayBase(), 1)); });
         ["report-start", "report-end"].forEach(function (id) {
           $(id).addEventListener("change", function () {
             document.querySelectorAll(".range-btn").forEach(function (b) { b.classList.remove("on"); });
