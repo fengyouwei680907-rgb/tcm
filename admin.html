@@ -3087,12 +3087,19 @@
         }
         /* v43：代客预约默认服务改为第一个复诊服务（Acupuncture Follow-up，$100/50 分钟）；
          * 大多数电话约的都是老病人，默认复诊省一次选择；新病人仍可手动改回初诊。
+         * 2026-12-05 修正：按名找 Follow-up，不按类别找第一个——服务下拉是字母序（services 接口按 createdAt 再按名排），
+         * 类别 follow 的第一项是 Acupuncture & Electric Cupping，不是 Follow-up，之前默认错成了电拔罐。
          * 没有复诊服务时回落到第一项；prefill.service 指定时优先用指定的。 */
         function defaultAdminBookService() {
           var name = "";
           state.services.forEach(function (s) {
-            if (!name && s.category === "follow") name = s.name;
+            if (!name && s.name === "Acupuncture Follow-up") name = s.name;
           });
+          if (!name) {
+            state.services.forEach(function (s) {
+              if (!name && s.category === "follow") name = s.name;
+            });
+          }
           return name || ($("ab-service").options[0] ? $("ab-service").options[0].value : "");
         }
         /* v54：推荐来源选朋友/家人时才显示推荐人姓名栏，改选别的来源时清空姓名。 */
