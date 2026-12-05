@@ -2338,7 +2338,7 @@
         var weekJumpToBookingId = null;
         var WEEK_RESCHED_ERR = {
           slot_taken: "这个时间段已被约满，请换个时间。",
-          invalid_slot: "这个开始时间不在 30 分钟档位上。",
+          invalid_slot: "这个开始时间不在可选档位上，请从下拉里选一个时间。",
           invalid_date: "日期格式不对。",
           date_in_past: "不能改到过去的日期。",
           invalid_start: "开始时间格式不对。",
@@ -2616,19 +2616,30 @@
 
         /* ---------- v30：周视图改时间（点预约色块） ---------- */
         var weekReschedBooking = null;
-        /* 改时间框的开始时间档位：该诊所当天营业段内每 30 分钟一档；当天不营业时给 9:00–19:00；
+        /* v55：London 按服务分档起步间隔（分钟）：初诊两项与针灸电拔罐 30，加长针灸 40，其余复诊 20；Goderich 仍 30。
+           serviceName 是服务名（ab-service 的值、b.type），先按名查 id 再查档。 */
+        var LONDON_STEP_BY_SERVICE_ID = { "tcm-assessment": 30, "assessment-acupuncture": 30, "acupuncture-cupping": 30, "extended-acupuncture": 40 };
+        function serviceStepFor(clinic, serviceName) {
+          if (clinic !== "London") return 30;
+          var id = "";
+          (state.services || []).forEach(function (s) { if (s.name === serviceName) id = s.id; });
+          if (id && LONDON_STEP_BY_SERVICE_ID[id]) return LONDON_STEP_BY_SERVICE_ID[id];
+          return 20;
+        }
+        /* 改时间框的开始时间档位：该诊所当天营业段内按服务起步间隔一档；当天不营业时给 9:00–19:00；
            当前开始时间不在档位里时也保留为一个选项（最终以后端校验为准） */
-        function weekReschedStartOptions(clinic, date, keep) {
+        function weekReschedStartOptions(clinic, date, keep, serviceName) {
           var wd = weekdayCn(date);
           var segs = (HOURS_BY_CLINIC[clinic] || {})[wd] || [];
+          var step = serviceStepFor(clinic, serviceName);
           var opts = [];
           segs.forEach(function (sg) {
             var a = toMin(sg[0]), b = toMin(sg[1]);
             if (a === null || b === null) return;
-            for (var t = a; t < b; t += 30) opts.push(toHHMM(t));
+            for (var t = a; t < b; t += step) opts.push(toHHMM(t));
           });
           if (!opts.length) {
-            for (var t2 = WEEK_START_MIN; t2 < WEEK_END_MIN; t2 += 30) opts.push(toHHMM(t2));
+            for (var t2 = WEEK_START_MIN; t2 < WEEK_END_MIN; t2 += step) opts.push(toHHMM(t2));
           }
           if (keep && opts.indexOf(keep) < 0) opts = [keep].concat(opts);
           return opts;
@@ -2639,7 +2650,7 @@
           sel.innerHTML = "";
           var b = weekReschedBooking;
           if (!b) return;
-          weekReschedStartOptions(b.clinic, $("wr-date").value, cur || b.start).forEach(function (t) {
+          weekReschedStartOptions(b.clinic, $("wr-date").value, cur || b.start, b.type).forEach(function (t) {
             var o = document.createElement("option"); o.value = t; o.textContent = t;
             sel.appendChild(o);
           });
@@ -2808,7 +2819,7 @@
         ];
         var ADMIN_BOOK_ERR = {
           slot_taken: "这个时间段已被约满，请换个时间。",
-          invalid_slot: "这个开始时间不在 30 分钟档位上。",
+          invalid_slot: "这个开始时间不在可选档位上，请从下拉里选一个时间。",
           invalid_service: "服务不存在或已停用。",
           invalid_date: "日期格式不对。",
           date_in_past: "不能约过去的日期。",
@@ -2850,17 +2861,18 @@
             complaintSel.appendChild(o);
           });
         }
-        /* 开始时间下拉：按所选诊所当天的营业段，每 30 分钟一档；已选的时间不在营业段里时
-           也保留为一个选项（点日历格子预填的时间不能丢），最终以后的端校验为准。 */
+        /* 开始时间下拉：按所选诊所当天的营业段，按所选服务的起步间隔（v55）一档；
+           已选的时间不在档位里时吸附到下一个档（点日历格子预填的时间不能丢），最终以后端校验为准。 */
         function adminBookStartOptions() {
           var clinic = $("ab-clinic").value;
           var wd = weekdayCn($("ab-date").value);
           var segs = (HOURS_BY_CLINIC[clinic] || {})[wd] || [];
+          var step = serviceStepFor(clinic, $("ab-service").value);
           var opts = [];
           segs.forEach(function (sg) {
             var a = toMin(sg[0]), b = toMin(sg[1]);
             if (a === null || b === null) return;
-            for (var t = a; t < b; t += 30) opts.push(toHHMM(t));
+            for (var t = a; t < b; t += step) opts.push(toHHMM(t));
           });
           return opts;
         }
@@ -2869,7 +2881,18 @@
           var cur = keep || sel.value;
           sel.innerHTML = "";
           var opts = adminBookStartOptions();
-          if (cur && opts.indexOf(cur) < 0) opts = [cur].concat(opts);
+          if (cur && opts.indexOf(cur) < 0) {
+            /* v55：已选时间不在新档位上时，吸附到最近的下一个档（改服务/改诊所/改日期后自动修正）；
+               已晚于最后一档时保留原值，后端会报 invalid_slot。 */
+            var curMin = toMin(cur), next = null;
+            if (curMin !== null) {
+              for (var i = 0; i < opts.length; i++) {
+                if (toMin(opts[i]) >= curMin) { next = opts[i]; break; }
+              }
+            }
+            cur = next || cur;
+            if (opts.indexOf(cur) < 0) opts = [cur].concat(opts);
+          }
           if (!cur) {
             var ph = document.createElement("option"); ph.value = ""; ph.textContent = "请选择时间";
             sel.appendChild(ph);
@@ -2906,8 +2929,8 @@
           $("ab-clinic").value = clinic;
           $("ab-doctor").value = doctor;
           $("ab-date").value = prefill.date || $("admin-date").value;
-          fillAdminBookStartTimes(prefill.start || "");
           $("ab-service").value = prefill.service || defaultAdminBookService();
+          fillAdminBookStartTimes(prefill.start || "");
           $("ab-name").value = prefill.name || "";
           $("ab-phone").value = prefill.phone || "";
           $("ab-email").value = prefill.email || "";
@@ -3000,6 +3023,7 @@
         /* 换诊所/日期时重算开始时间档位，尽量保留已选的时间 */
         $("ab-clinic").addEventListener("change", function () { fillAdminBookStartTimes($("ab-start").value); });
         $("ab-date").addEventListener("change", function () { fillAdminBookStartTimes($("ab-start").value); });
+        $("ab-service").addEventListener("change", function () { fillAdminBookStartTimes($("ab-start").value); });
         $("ab-cancel").addEventListener("click", closeAdminBook);
         /* 预约区「新建预约」按钮：诊所/日期默认当前查看的，开始时间空着选 */
         $("new-booking-btn").addEventListener("click", function () {
@@ -3724,7 +3748,7 @@
           form.appendChild(startSel);
           function fillStarts(keep) {
             startSel.innerHTML = "";
-            weekReschedStartOptions(b.clinic, dateInput.value, keep || b.start).forEach(function (t) {
+            weekReschedStartOptions(b.clinic, dateInput.value, keep || b.start, b.type).forEach(function (t) {
               var o = document.createElement("option");
               o.value = t;
               o.textContent = t;
