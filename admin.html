@@ -285,6 +285,9 @@
 
       /* v9：统计分析 */
       .report-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+      /* v69：日期与左右箭头绑成一组不换行，箭头放大一眼可见；窄屏时取消分组、恢复原来换行。 */
+      .report-day-nav { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
+      #report-day-prev, #report-day-next { font-size: 18px; line-height: 1; padding: 8px 14px; }
       .report-filters select, .report-filters input[type="date"] {
         padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 10px;
         background: var(--surface); color: var(--ink); font: inherit;
@@ -461,6 +464,7 @@
         .week-gutter { width: 44px; }
         .field input, .field select, .field textarea { max-width: 100%; }
         .pp-grid { grid-template-columns: 1fr; } /* v33：病人面板资料窄屏回单栏 */
+        .report-day-nav { display: contents; } /* v69：窄屏取消日期组不换行，箭头与日期恢复原来换行 */
       }
       /* v48：设置导航（仿 ClinicSense Setup）——左侧分类导航 + 右侧单板块内容，不再一页堆全部板块 */
       #settings-layout { display: flex; gap: 16px; align-items: flex-start; }
@@ -793,14 +797,15 @@
         <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">仿 ClinicSense 的报表：只看正式预约（不含待上线暂存）。预约金额是应收口径（按折后价合计），不是实收；实收收入见下面的“实收收入”表（按实际收到的钱算，分诊所、分医生，含中药与 HST）；核销目前是 $0。</p>
         <div class="report-filters">
           <button type="button" class="range-btn" data-range="today">今天</button>
-          <button type="button" class="range-btn" data-range="yesterday">昨天</button>
           <button type="button" class="range-btn" data-range="last7">最近7天</button>
           <button type="button" class="range-btn on" data-range="last30">最近30天</button>
-          <button type="button" class="range-btn" id="report-day-prev" aria-label="前一天">‹</button>
-          <input type="date" id="report-start" aria-label="开始日期" />
-          <span>至</span>
-          <input type="date" id="report-end" aria-label="结束日期" />
-          <button type="button" class="range-btn" id="report-day-next" aria-label="后一天">›</button>
+          <span class="report-day-nav">
+            <button type="button" class="range-btn" id="report-day-prev" aria-label="前一天">‹</button>
+            <input type="date" id="report-start" aria-label="开始日期" />
+            <span>至</span>
+            <input type="date" id="report-end" aria-label="结束日期" />
+            <button type="button" class="range-btn" id="report-day-next" aria-label="后一天">›</button>
+          </span>
           <select id="report-granularity" aria-label="实收收入表的时间维度">
             <option value="month">实收按月</option>
             <option value="year">实收按年</option>
