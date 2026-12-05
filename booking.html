@@ -294,6 +294,23 @@
                 <input type="text" id="f-complaint-other-text" placeholder="Please describe" disabled />
               </div>
             </div>
+            <!-- v54：新病人推荐信息（只对首次来诊显示；下拉选来源，选朋友/家人时再填推荐人姓名） -->
+            <div class="field hidden" id="referral-field">
+              <label for="f-referral-source">How were you referred to us? <span class="opt">(optional)</span></label>
+              <select id="f-referral-source">
+                <option value="">Select one</option>
+                <option>Physician</option>
+                <option>Other healthcare practitioner</option>
+                <option>Friend / family member</option>
+                <option>Internet / social media</option>
+                <option>Advertisement</option>
+                <option>Other</option>
+              </select>
+            </div>
+            <div class="field hidden" id="referrer-name-field">
+              <label for="f-referrer">Referrer's name <span class="opt">(optional)</span></label>
+              <input id="f-referrer" type="text" placeholder="The friend or family member who referred you" />
+            </div>
             <p class="sub-head">A few more details (optional)</p>
             <div class="field">
               <label for="f-cause">Cause</label>
@@ -692,6 +709,7 @@
             state.slot = null;
             clearPromo();
             renderServices();
+            syncReferralField();
             if (state.dateISO) loadSlots();
             updateSummary();
           });
@@ -715,6 +733,7 @@
               state.slot = null;
               clearPromo();
               renderServices();
+              syncReferralField();
               if (state.dateISO) loadSlots();
               updateSummary();
             } else if (!isNew && state.isFirstVisit === true) {
@@ -724,6 +743,7 @@
               state.slot = null;
               clearPromo();
               renderServices();
+              syncReferralField();
               if (state.dateISO) loadSlots();
               updateSummary();
             }
@@ -761,6 +781,17 @@
           t.disabled = !this.checked;
           if (!this.checked) t.value = "";
         });
+
+        /* v54：推荐信息只问新病人；来源选朋友/家人时才显示推荐人姓名栏，改选别的来源时清空姓名。 */
+        function syncReferralField() {
+          var show = state.isFirstVisit === true;
+          $("referral-field").classList.toggle("hidden", !show);
+          var showName = show && $("f-referral-source").value === "Friend / family member";
+          $("referrer-name-field").classList.toggle("hidden", !showName);
+          if (!showName) $("f-referrer").value = "";
+        }
+        $("f-referral-source").addEventListener("change", syncReferralField);
+        syncReferralField();
 
         /*
          * 把主诉多选 + Other + 问诊字段拼成一个字符串，存进 Sheet 的主诉列。
@@ -1075,6 +1106,13 @@
           };
           /* 只有验证通过的优惠码才随单提交；没码、没验证、验证失败都不传。 */
           if (state.promo) bookBody.promoCode = state.promo.code;
+          /* v54：推荐信息只随新病人的单提交；来源不是朋友/家人时不传姓名。 */
+          if (state.isFirstVisit === true) {
+            var referralSource = $("f-referral-source").value;
+            var referrer = referralSource === "Friend / family member" ? $("f-referrer").value.trim() : "";
+            if (referralSource) bookBody.referralSource = referralSource;
+            if (referrer) bookBody.referrer = referrer;
+          }
           apiPost(bookBody).then(function (res) {
             submitBtn.disabled = false;
             submitBtn.textContent = "Confirm booking";

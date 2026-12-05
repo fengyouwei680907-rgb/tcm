@@ -1069,6 +1069,23 @@
             <label for="ab-complaint">就诊原因 Reason（选填）</label>
             <select id="ab-complaint"></select>
           </div>
+          <!-- v54：代客预约也问推荐信息（电话约新病人时顺口问一句）；选朋友/家人时再填推荐人姓名 -->
+          <div class="field">
+            <label for="ab-referral-source">推荐来源 Referral source（选填）</label>
+            <select id="ab-referral-source">
+              <option value="">请选择</option>
+              <option>Physician</option>
+              <option>Other healthcare practitioner</option>
+              <option>Friend / family member</option>
+              <option>Internet / social media</option>
+              <option>Advertisement</option>
+              <option>Other</option>
+            </select>
+          </div>
+          <div class="field hidden" id="ab-referrer-field">
+            <label for="ab-referrer">推荐人姓名 Referrer's name（选填）</label>
+            <input type="text" id="ab-referrer" placeholder="介绍病人的朋友或家人姓名" />
+          </div>
           <p class="err" id="ab-err"></p>
           <p class="ok-note" id="ab-ok">已预约 ✓</p>
           <div style="display:flex;gap:8px;">
@@ -2873,6 +2890,13 @@
           });
           return name || ($("ab-service").options[0] ? $("ab-service").options[0].value : "");
         }
+        /* v54：推荐来源选朋友/家人时才显示推荐人姓名栏，改选别的来源时清空姓名。 */
+        function syncAbReferrerField() {
+          var show = $("ab-referral-source").value === "Friend / family member";
+          $("ab-referrer-field").classList.toggle("hidden", !show);
+          if (!show) $("ab-referrer").value = "";
+        }
+        $("ab-referral-source").addEventListener("change", syncAbReferrerField);
         function openAdminBook(prefill) {
           prefill = prefill || {};
           fillAdminBookSelects();
@@ -2888,6 +2912,9 @@
           $("ab-phone").value = prefill.phone || "";
           $("ab-email").value = prefill.email || "";
           $("ab-complaint").value = prefill.complaint || "";
+          $("ab-referral-source").value = "";
+          $("ab-referrer").value = "";
+          $("ab-referrer-field").classList.add("hidden");
           $("ab-err").classList.remove("show");
           $("ab-ok").classList.remove("show");
           $("ab-ok").textContent = "已预约 ✓";
@@ -2991,12 +3018,16 @@
           var btn = $("ab-submit");
           btn.disabled = true;
           btn.textContent = "正在创建…";
+          /* v54：推荐信息随单提交（来源不是朋友/家人时不传姓名）。 */
+          var abReferralSource = $("ab-referral-source").value;
+          var abReferrer = abReferralSource === "Friend / family member" ? $("ab-referrer").value.trim() : "";
           apiPost({
             action: "adminBook", sessionToken: getSession(),
             clinic: $("ab-clinic").value, doctor: $("ab-doctor").value,
             date: $("ab-date").value, start: $("ab-start").value,
             service: $("ab-service").value, name: name, phone: phone,
-            email: email, complaint: $("ab-complaint").value
+            email: email, complaint: $("ab-complaint").value,
+            referralSource: abReferralSource, referrer: abReferrer
           }).then(function (res) {
             btn.disabled = false;
             btn.textContent = "创建预约";
@@ -3409,7 +3440,7 @@
               ["年龄", pt.age], ["性别", pt.gender], ["婚姻状况", pt.maritalStatus],
               ["生日", pt.dateOfBirth], ["职业", pt.occupation], ["地址", pt.address],
               ["家庭医生", pt.familyDoctor], ["保险公司", pt.insurer], ["保险号", pt.memberNumber],
-              ["团体号", pt.groupNumber], ["提醒偏好", pt.reminderPref], ["累计预约", pt.visitCount]
+              ["团体号", pt.groupNumber], ["提醒偏好", pt.reminderPref], ["推荐人", pt.referrer], ["累计预约", pt.visitCount]
             ];
           } else {
             rows = [["姓名", patientPanel.name], ["电话", (list[0] && list[0].phone) || ""], ["邮箱", patientPanel.email]];
