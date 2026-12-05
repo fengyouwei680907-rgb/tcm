@@ -253,6 +253,11 @@
       .ab-suggest .s-meta { display: block; font-size: 12.5px; color: var(--ink-soft); margin-top: 2px; }
       .ab-suggest .s-none { padding: 9px 12px; font-size: 13.5px; color: var(--ink-soft); }
       .err { color: var(--danger); font-size: 13.5px; margin-top: 4px; display: none; }
+      /* v82：知情同意签名输入（手写体呈现）与详情页签署状态行（未签红色加粗，一眼可见）。
+         用 .field input.sig-input（特异度高于 .field input 的 font: inherit）。 */
+      .field input.sig-input { font-family: 'Brush Script MT', 'Segoe Script', cursive; font-size: 20px; }
+      .consent-status { font-size: 14px; margin: 6px 0; }
+      .consent-status.unsigned { color: var(--danger); font-weight: 700; }
       .err.show { display: block; }
       .submit-btn {
         width: 100%; padding: 12px; border: none; border-radius: var(--radius);
@@ -1218,6 +1223,11 @@
           <div class="field hidden" id="ab-referrer-field">
             <label for="ab-referrer">推荐人姓名 Referrer's name（选填）</label>
             <input type="text" id="ab-referrer" placeholder="介绍病人的朋友或家人姓名" />
+          </div>
+          <!-- v82：代约知情同意签名（可选项：病人当面签了才填病人姓名，没签留空记为未签，不代签） -->
+          <div class="field">
+            <label for="ab-signature">签名 Signature（选填：病人当面签了才填，没签留空）</label>
+            <input type="text" id="ab-signature" class="sig-input" placeholder="病人当面签了，填病人姓名；没签留空" autocomplete="off" />
           </div>
           <p class="err" id="ab-err"></p>
           <p class="ok-note" id="ab-ok">已预约 ✓</p>
@@ -3317,6 +3327,7 @@
           $("ab-referral-source").value = "";
           $("ab-referrer").value = "";
           $("ab-referrer-field").classList.add("hidden");
+          $("ab-signature").value = ""; /* v82：再打开代约弹窗时签名清空，不沿用上一次的 */
           $("ab-err").classList.remove("show");
           $("ab-ok").classList.remove("show");
           $("ab-ok").textContent = "已预约 ✓";
@@ -3424,13 +3435,16 @@
           /* v54：推荐信息随单提交（来源不是朋友/家人时不传姓名）。 */
           var abReferralSource = $("ab-referral-source").value;
           var abReferrer = abReferralSource === "Friend / family member" ? $("ab-referrer").value.trim() : "";
+          /* v82：代约签名随单提交（可选项；没签传空字符串，后端记为未签、不挡代约）。 */
+          var abSignature = $("ab-signature").value.trim();
           apiPost({
             action: "adminBook", sessionToken: getSession(),
             clinic: $("ab-clinic").value, doctor: $("ab-doctor").value,
             date: $("ab-date").value, start: $("ab-start").value,
             service: $("ab-service").value, name: name, phone: phone,
             email: email, complaint: $("ab-complaint").value,
-            referralSource: abReferralSource, referrer: abReferrer
+            referralSource: abReferralSource, referrer: abReferrer,
+            consentSignature: abSignature
           }).then(function (res) {
             btn.disabled = false;
             btn.textContent = "创建预约";
@@ -4642,6 +4656,17 @@
             meta.push("取消：" + b.cancelType + (Number(b.cancelFee) > 0 ? " · 取消费 " + fmtMoney(b.cancelFee) + " " + (b.cancelFeeStatus || "") : ""));
           }
           detail.querySelector(".meta").textContent = meta.join("　");
+          /* v82：知情同意签署状态（AH 签名 / AI 签署时间；没签红色加粗，方便当面补签） */
+          var sigLine = document.createElement("div");
+          sigLine.className = "consent-status";
+          var sigName = (b.consentSignature || "").trim();
+          if (sigName) {
+            sigLine.textContent = "知情同意书：已签 · " + sigName + (b.consentSignedAt ? " · " + b.consentSignedAt : "");
+          } else {
+            sigLine.textContent = "知情同意书：未签";
+            sigLine.classList.add("unsigned");
+          }
+          detail.insertBefore(sigLine, detail.querySelector(".note-label"));
           /* v22：病历备注栏只给医生/管理者看（前台不看病人资料） */
           if (!canDo("note")) {
             var nl = detail.querySelector(".note-label");
@@ -4919,29 +4944,33 @@
               (b.payMethod === "预付" ? "（已从预付余额扣留）" : "");
             feeRow.appendChild(feeTag);
             if (b.cancelFeeStatus === "未收") {
-              var reasonInput = document.createElement("input");
-              reasonInput.type = "text";
-              reasonInput.placeholder = "豁免原因（选填，如：生病）";
-              reasonInput.setAttribute("aria-label", "豁免原因");
-              reasonInput.style.cssText = "flex:1;min-width:140px;";
-              feeRow.appendChild(reasonInput);
-              var waiveBtn = document.createElement("button");
-              waiveBtn.type = "button";
-              waiveBtn.className = "pay-btn";
-              waiveBtn.textContent = "豁免";
-              waiveBtn.addEventListener("click", function () {
-                waiveBtn.disabled = true;
-                apiPost({ action: "waiveCancelFee", bookingId: b.bookingId, reason: reasonInput.value, sessionToken: getSession() })
-                  .then(function (res) {
-                    if (res && res.ok === true) { refreshAdminData(); }
-                    else { waiveBtn.disabled = false; handleAdminError(res, "豁免失败"); }
-                  })
-                  .catch(function () {
-                    waiveBtn.disabled = false;
-                    showError("网络异常，豁免没有成功，请再试一次。");
-                  });
-              });
-              feeRow.appendChild(waiveBtn);
+              /* v83（2026-12-05 用户定）：豁免权收归管理者——豁免原因输入框与“豁免”按钮仅管理者可见（canDo("waive") 天然仅管理者）；
+                 “标记已收”仍是管理者+前台。 */
+              if (canDo("waive")) {
+                var reasonInput = document.createElement("input");
+                reasonInput.type = "text";
+                reasonInput.placeholder = "豁免原因（选填，如：生病）";
+                reasonInput.setAttribute("aria-label", "豁免原因");
+                reasonInput.style.cssText = "flex:1;min-width:140px;";
+                feeRow.appendChild(reasonInput);
+                var waiveBtn = document.createElement("button");
+                waiveBtn.type = "button";
+                waiveBtn.className = "pay-btn";
+                waiveBtn.textContent = "豁免";
+                waiveBtn.addEventListener("click", function () {
+                  waiveBtn.disabled = true;
+                  apiPost({ action: "waiveCancelFee", bookingId: b.bookingId, reason: reasonInput.value, sessionToken: getSession() })
+                    .then(function (res) {
+                      if (res && res.ok === true) { refreshAdminData(); }
+                      else { waiveBtn.disabled = false; handleAdminError(res, "豁免失败"); }
+                    })
+                    .catch(function () {
+                      waiveBtn.disabled = false;
+                      showError("网络异常，豁免没有成功，请再试一次。");
+                    });
+                });
+                feeRow.appendChild(waiveBtn);
+              }
               var feePaidBtn = document.createElement("button");
               feePaidBtn.type = "button";
               feePaidBtn.className = "pay-btn";

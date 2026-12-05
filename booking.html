@@ -180,6 +180,10 @@
       }
       .consent-box p { margin: 0 0 8px; }
       .consent-box p:last-child { margin-bottom: 0; }
+      /* v82：知情同意签名（可选项）——输入的姓名以手写体呈现；不签也能约。
+         用 .field input.sig-input（特异度高于 .field input 的 font: inherit）。 */
+      .field input.sig-input { font-family: 'Brush Script MT', 'Segoe Script', cursive; font-size: 21px; }
+      .sig-hint { font-size: 13.5px; color: var(--ink-soft); margin: 4px 0 0; }
 
       .submit-btn {
         width: 100%; padding: 14px; border: none; border-radius: var(--radius);
@@ -383,6 +387,12 @@
                 <span>I have read the informed consent and I agree to acupuncture treatment</span>
               </label>
               <div class="err" id="e-consent">Please read the informed consent and check the box to continue</div>
+              <!-- v82：知情同意签名（可选项，不签也能约；签了随预约存下来） -->
+              <div class="field" style="margin-top:10px;">
+                <label for="f-signature">Signature (optional) — type your full name to sign</label>
+                <input type="text" id="f-signature" class="sig-input" placeholder="Type your full name" autocomplete="off" />
+                <p class="sig-hint">Optional — you can still book without signing. If you sign now, we will keep your signature with this booking.</p>
+              </div>
             </div>
             <p class="summary-line" id="summary-line">Please choose a date and time above</p>
             <button type="submit" class="submit-btn" id="submit-btn" disabled>Confirm booking</button>
@@ -1197,12 +1207,14 @@
 
           submitBtn.disabled = true;
           submitBtn.textContent = "Confirming…";
+          /* v82：知情同意签名（可选项；没签传空字符串，后端存空、不挡预约）。 */
+          var consentSignature = $("f-signature").value.trim();
           var bookBody = {
             action: "book",
             doctor: state.doctor, clinic: state.clinic, service: state.service,
             date: state.dateISO, start: state.slot,
             name: name, phone: phone, email: email, complaint: complaint,
-            consentAgreed: true
+            consentAgreed: true, consentSignature: consentSignature
           };
           /* 只有验证通过的优惠码才随单提交；没码、没验证、验证失败都不传。 */
           if (state.promo) bookBody.promoCode = state.promo.code;
