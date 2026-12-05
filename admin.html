@@ -372,7 +372,7 @@
         body > *:not(#receipt-modal) { display: none !important; }
         #receipt-modal { display: block !important; position: static; background: none; padding: 0; }
         #receipt-modal .modal { box-shadow: none; max-width: none; padding: 0; }
-        #receipt-actions, #receipt-status { display: none !important; }
+        #receipt-actions, #receipt-status, #receipt-note-row { display: none !important; }
         #receipt-body { border: none; padding: 0; }
       }
 
@@ -1036,6 +1036,11 @@
       <div class="modal receipt-modal" role="dialog" aria-modal="true" aria-labelledby="receipt-title">
         <h2 id="receipt-title">收据</h2>
         <div id="receipt-body">正在生成收据…</div>
+        <div id="receipt-note-row" style="margin:12px 0;">
+          <label for="receipt-note" style="font-size:13.5px;">备注（打折原因）</label>
+          <input type="text" id="receipt-note" placeholder="如：介绍人折扣、老客户优惠…" style="width:100%;margin-top:4px;padding:8px;border:1px solid var(--line);border-radius:6px;" />
+          <button type="button" class="day-btn" id="receipt-note-save" style="margin-top:8px;">保存备注</button>
+        </div>
         <div id="receipt-actions">
           <button type="button" class="day-btn" id="receipt-print" style="padding:12px 18px;">打印</button>
           <button type="button" class="day-btn" id="receipt-email" style="padding:12px 18px;">发邮件给病人</button>
@@ -6644,11 +6649,14 @@
         }
         $("form-view-close").addEventListener("click", function () { $("form-view-modal").classList.remove("show"); });
 
-        /* v18：收据（打印 / 发邮件） */
+        /* v18：收据（打印 / 发邮件）；v66：备注栏（打折原因） */
         var receiptBookingId = null;
+        var receiptNoteLoaded = "";
         function openReceipt(bookingId) {
           receiptBookingId = bookingId;
+          receiptNoteLoaded = "";
           $("receipt-body").innerHTML = "正在生成收据…";
+          $("receipt-note").value = "";
           $("receipt-status").textContent = "";
           $("receipt-email").disabled = false;
           $("receipt-modal").classList.add("show");
@@ -6656,6 +6664,8 @@
             .then(function (res) {
               if (res && res.ok === true) {
                 $("receipt-body").innerHTML = res.html || "";
+                receiptNoteLoaded = res.receiptNote || "";
+                $("receipt-note").value = receiptNoteLoaded;
                 if (res.receiptEmailed === "是") $("receipt-status").textContent = "这张收据已经发过邮件给病人了。";
               } else {
                 $("receipt-modal").classList.remove("show");
@@ -6667,18 +6677,51 @@
               showError("网络异常，收据没有生成，请再试一次。");
             });
         }
+        /* v66：保存收据备注；成功后刷新收据正文与已加载值，返回 true；失败返回 false。 */
+        function saveReceiptNote() {
+          if (!receiptBookingId) return Promise.resolve(false);
+          var note = $("receipt-note").value;
+          return apiPost({ action: "saveReceiptNote", bookingId: receiptBookingId, receiptNote: note, sessionToken: getSession() })
+            .then(function (res) {
+              if (res && res.ok === true) {
+                if (res.html) $("receipt-body").innerHTML = res.html;
+                receiptNoteLoaded = res.receiptNote !== undefined ? res.receiptNote : note;
+                $("receipt-note").value = receiptNoteLoaded;
+                return true;
+              }
+              handleAdminError(res, "备注保存失败");
+              return false;
+            })
+            .catch(function () {
+              showError("网络异常，备注没有保存，请再试一次。");
+              return false;
+            });
+        }
         $("receipt-close").addEventListener("click", function () { $("receipt-modal").classList.remove("show"); });
-        $("receipt-print").addEventListener("click", function () { window.print(); });
+        $("receipt-note-save").addEventListener("click", function () {
+          saveReceiptNote().then(function (ok) {
+            if (ok) $("receipt-status").textContent = "备注已保存。";
+          });
+        });
+        $("receipt-print").addEventListener("click", function () {
+          if ($("receipt-note").value !== receiptNoteLoaded) {
+            saveReceiptNote().then(function (ok) { if (ok) window.print(); });
+          } else {
+            window.print();
+          }
+        });
         $("receipt-email").addEventListener("click", function () {
           if (!receiptBookingId) return;
           var btn = $("receipt-email");
           btn.disabled = true;
           btn.textContent = "正在发送…";
-          apiPost({ action: "emailReceipt", bookingId: receiptBookingId, sessionToken: getSession() })
+          apiPost({ action: "emailReceipt", bookingId: receiptBookingId, receiptNote: $("receipt-note").value, sessionToken: getSession() })
             .then(function (res) {
               btn.disabled = false;
               btn.textContent = "发邮件给病人";
               if (res && res.ok === true) {
+                if (res.html) $("receipt-body").innerHTML = res.html;
+                receiptNoteLoaded = $("receipt-note").value;
                 $("receipt-status").textContent = "收据已发到 " + (res.emailedTo || "病人邮箱") + "。";
                 refreshAdminData();
               } else {
