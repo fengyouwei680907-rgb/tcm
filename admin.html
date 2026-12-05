@@ -538,6 +538,9 @@
         </div>
       </div>
 
+      <!-- v78：日历/周视图就地展开的详情卡容器（点预约后展开的 .cal-detail 放这里，在预约表上方；预约表仍在下面可见） -->
+      <div id="cal-detail-slot"></div>
+
       <div class="card" id="appointments-card">
         <div class="admin-head">
           <h2>预约列表</h2>
@@ -2156,7 +2159,12 @@
           $("appt-week").classList.toggle("hidden", !isWeek);
           if (isCal) renderCalendar();
           else if (isWeek) renderWeek();
-          else renderBookings();
+          else {
+            renderBookings();
+            /* v78：列表视图有自己的行内详情（.appt-detail），清空日历/周视图详情卡的槽位 */
+            var detailSlot = $("cal-detail-slot");
+            if (detailSlot) detailSlot.innerHTML = "";
+          }
         }
         /* v40：先取字符串里最后一次出现的 HH:mm 再算——后端没修好之前，
            时间格可能是 "1899-12-30 10:00" 这种日期前缀串，取最后一段才是当天时间；
@@ -2274,8 +2282,13 @@
           }
           return null;
         }
-        /* v36：日历/周视图就地展开详情——不离开当前视图，详情内容复用列表展开详情的 buildBookingDetail */
-        function renderInlineDetail(container) {
+        /* v36：日历/周视图就地展开详情——不离开当前视图，详情内容复用列表展开详情的 buildBookingDetail。
+           v78：详情卡改放到预约表上方的 #cal-detail-slot（预约表仍在下面可见），不再塞进日历/周视图容器里；
+           先清空 slot 再渲染（展开为 null / 找不到单时也清空，避免切视图/收起后留旧卡）。 */
+        function renderInlineDetail() {
+          var slot = $("cal-detail-slot");
+          if (!slot) return;
+          slot.innerHTML = "";
           if (!expandedBookingId) return;
           var b = findBookingById(expandedBookingId);
           if (!b) return;
@@ -2307,11 +2320,12 @@
           head.appendChild(c);
           wrap.appendChild(head);
           wrap.appendChild(buildBookingDetail(b));
-          container.appendChild(wrap);
+          slot.appendChild(wrap);
         }
         function scrollInlineDetailIntoView() {
           var d = document.querySelector(".cal-detail");
-          if (d && d.scrollIntoView) d.scrollIntoView({ block: "nearest" });
+          /* v78：详情卡在预约表上方，滚到卡片顶部（让用户一眼看到日期/姓名），不用 nearest（卡片高时 nearest 只露底边） */
+          if (d && d.scrollIntoView) d.scrollIntoView({ block: "start" });
         }
         function renderCalendar() {
           var cal = $("appt-cal");
@@ -2507,7 +2521,7 @@
           } else {
             scroller.scrollTop = prevScroll;
           }
-          renderInlineDetail(cal);
+          renderInlineDetail();
         }
 
         /* ---------- v30：周视图（横屏：一周 7 天作列 / 一天 1 列，时间作行） ---------- */
@@ -2783,7 +2797,7 @@
             });
             if (firstOpen2 !== null) weekScroller.scrollTop = Math.max(0, Math.round((firstOpen2 - WEEK_GRID_START_MIN) * WEEK_PX_MIN) - 45);
           }
-          renderInlineDetail($("appt-week"));
+          renderInlineDetail();
         }
         /* 周视图导航：一天模式按天翻，一周模式按周翻；「本周/今天」回到今天 */
         $("week-prev").addEventListener("click", function () {
