@@ -876,13 +876,21 @@
           state.datesExpanded = !state.datesExpanded;
           renderDateVisibility();
         });
+        /* 只渲染最新一次 dates 请求的回包：旧请求回来得晚时直接丢弃，
+           否则切诊所时旧诊所的开/关状态会盖掉新诊所的——两店开门日正好相反，
+           看起来像禁用状态整体翻转了一次；订满的日子在另一家店的回包里是
+           closed，还会被标上 "Closed on this day"，让人误以为那天休息。
+           与 loadSlots 的 slotRequestSeq 同款（v47）。 */
+        var dateRequestSeq = 0;
         function loadDates() {
+          var seq = ++dateRequestSeq;
           dateRow.innerHTML = "";
           $("slot-grid").innerHTML = "";
           $("slot-note").textContent = "";
           state.days = [];
           state.datesExpanded = false;
           apiGet("dates", { doctor: state.doctor, clinic: state.clinic }).then(function (res) {
+            if (seq !== dateRequestSeq) return;
             if (!res || res.ok !== true) {
               showError("Failed to load dates: " + (res && res.error ? res.error : "please try again later."));
               return;
@@ -913,6 +921,7 @@
               $("slot-note").textContent = "This practitioner is not seeing patients at this location in the coming days. Please try another location or check back later.";
             }
           }).catch(function () {
+            if (seq !== dateRequestSeq) return;
             showError("Network error. Dates could not be loaded. Please refresh and try again.");
           });
         }
