@@ -450,6 +450,7 @@
           promo: null,          // 已验证通过的优惠码 {code, originalPrice, finalPrice}，否则 null
           isFirstVisit: null,   // v20：是否首次来诊（true 新病人 / false 老病人 / null 未选）
           emailChecked: "",     // v20：已查过新/老病人判定的邮箱（避免重复查）
+          submitErrorHeld: false, // v81：提交被拒置起的报错正被保留——重拉时段时不许清掉（静默失败根因）
           clinicManual: false,  // 病人自己点过诊所（点过后不再自动切换默认诊所）
           clinicAutoPicked: false // 已尝试过按今天是否开门自动切诊所（只试一次）
         };
@@ -480,6 +481,8 @@
           var b = $("err-banner");
           b.textContent = msg;
           b.classList.add("show");
+          /* v81：横幅在页头、提交按钮在页底——报错时把它滚进视野，否则病人根本看不到。 */
+          if (b.scrollIntoView) b.scrollIntoView({ behavior: "smooth", block: "nearest" });
         }
         function hideError() { $("err-banner").classList.remove("show"); }
 
@@ -1060,7 +1063,8 @@
             showError("Failed to load times: " + (res && res.error ? res.error : "please try again later."));
             return;
           }
-          hideError();
+          /* v81：提交被拒正留着报错时不许清——时段重拉成功也会调到这里，之前就是它把报错悄悄抹掉的。 */
+          if (!state.submitErrorHeld) hideError();
           if (res.closed) {
             slotNote.textContent = "Closed on this day.";
             return;
@@ -1086,6 +1090,9 @@
               slotGrid.querySelectorAll(".slot").forEach(function (s2) { s2.setAttribute("aria-pressed", "false"); });
               b.setAttribute("aria-pressed", "true");
               state.slot = t;
+              /* v81：病人重新选了时间，说明已按报错提示改过来了，旧报错清掉。 */
+              state.submitErrorHeld = false;
+              hideError();
               updateSummary();
             });
             slotGrid.appendChild(b);
@@ -1107,12 +1114,14 @@
             }
           }).catch(function () { /* 后台刷新失败静默 */ });
         }
-        function loadSlots() {
+        function loadSlots(keepError) {
+          /* v81：keepError=true 时保留提交被拒的报错（报错分支调重拉时传）；其余调用都是用户主动换选择，旧报错失效。 */
+          if (!keepError) state.submitErrorHeld = false;
           /* 没选服务时不调接口：之前会拿空 service 去请求，后端报 invalid_service，页面挂红条、一个时间都不出 */
           if (!state.service) {
             slotGrid.innerHTML = "";
             slotNote.textContent = "Please choose a service above first to see available times.";
-            hideError();
+            if (!state.submitErrorHeld) hideError();
             return;
           }
           var seq = ++slotRequestSeq;
@@ -1167,6 +1176,8 @@
         var form = $("book-form");
         form.addEventListener("submit", function (ev) {
           ev.preventDefault();
+          /* v81：新的一次提交，之前留住的报错失效。 */
+          state.submitErrorHeld = false;
           hideError();
           var name = $("f-name").value.trim();
           var phone = $("f-phone").value.trim();
@@ -1210,7 +1221,9 @@
               if (err === "slot_taken") {
                 showError("This time was just taken by someone else. Please choose another time.");
                 state.slot = null;
-                loadSlots();
+                /* v81：报错留住再重拉时段——之前 loadSlots 回来就把这条报错清掉，病人只看到表单重置。 */
+                state.submitErrorHeld = true;
+                loadSlots(true);
                 updateSummary();
               } else if (err === "consent_required") {
                 showError("Please read the informed consent and check the box to continue.");
@@ -1225,7 +1238,9 @@
                 state.slot = null;
                 clearPromo();
                 renderServices();
-                if (state.dateISO) loadSlots();
+                /* v81：报错留住再重拉时段——之前 loadSlots 回来就把这条报错清掉，表单悄悄重置回初诊、时间清空，病人得不到任何提示。 */
+                state.submitErrorHeld = true;
+                if (state.dateISO) loadSlots(true);
                 updateSummary();
                 showError("This treatment is for returning patients. Your first visit should be an assessment — please choose one of the initial visit options.");
               } else if (err === "service_initial_for_returning") {
@@ -1235,7 +1250,9 @@
                 state.slot = null;
                 clearPromo();
                 renderServices();
-                if (state.dateISO) loadSlots();
+                /* v81：同上，报错留住再重拉时段。 */
+                state.submitErrorHeld = true;
+                if (state.dateISO) loadSlots(true);
                 updateSummary();
                 showError("Our records show you've visited before, so please choose a follow-up treatment. If you need a new assessment, please call the clinic.");
               } else if (err === "invalid_format" || err === "expired" || err === "not_yet_valid") {
@@ -1246,6 +1263,9 @@
               }
               return;
             }
+            /* v81：约成了，之前留住的报错清掉，别让旧报错挂在确认页上方。 */
+            state.submitErrorHeld = false;
+            hideError();
             showConfirmation(res, { name: name, phone: phone, email: email, complaint: complaint });
           }).catch(function () {
             submitBtn.disabled = false;
