@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
     <link rel="icon" href="data:," />
+    <!-- 提速：预约是首页最常点的下一步，提前预取 ClinicSense 预约页，点开秒出（链接目标不变，仍指 ClinicSense）。
+         自我评估是页内问卷（#quiz），内容已在页内，无需预取；首屏图片与字体均为内联/系统字体，无外部关键资源可 preload。 -->
+    <link rel="prefetch" href="https://youweifeng.clinicsense.com/" />
     <title data-i18n="t1">Acupuncture &amp; Traditional Chinese Medicine in Ontario — Harmony TCM Wellness</title>
     <meta name="description" content="A guided self-assessment based on Traditional Chinese Medicine pattern differentiation (bian zheng): a free 10-question quick check with an instant pattern result, plus a full 40-question assessment reviewed personally by a registered practitioner. For health education only — not a medical diagnosis." />
     <style>

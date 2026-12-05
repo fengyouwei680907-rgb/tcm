@@ -945,6 +945,7 @@
             /* 时间档默认隐藏：病人点了日期才加载显示，避免一打开就满屏时间 */
             renderDateVisibility();
             maybeAutoSwitchClinic();
+            prefetchSlots(); /* v76：日期回来后后台预取未来 7 天两个默认服务的时段 */
             var first = dateRow.querySelector(".date-chip:not(:disabled)");
             if (first) {
               $("slot-note").textContent = "Choose a date above to see available times.";
@@ -993,6 +994,119 @@
         /* 只渲染最新一次 slots 请求的回包：旧请求回来得晚时直接丢弃，
            否则旧时段会在新结果到来前短暂可点。 */
         var slotRequestSeq = 0;
+        /* v76 slots 预取 + 缓存（预约页提速）：点日期/换服务时先查缓存——
+           5 分钟内的新鲜缓存直接渲染（秒出，不发请求）；缓存过期也先渲染旧的顶着、
+           再后台悄悄重拉一次；没缓存走现有流程。config 拉回来、默认诊所/医生定下来后，
+           后台逐个预取未来 7 天（今天起、不含休息日）两个默认服务
+           （初诊首项、复诊首项）的 slots，每次间隔一小会、不并发冲后端；
+           预取失败静默跳过。 */
+        var SLOT_CACHE_TTL = 5 * 60 * 1000;
+        var slotCache = {}; /* key: clinic|doctor|date|service -> {at, res} */
+        var slotPrefetchDone = {}; /* key: clinic|doctor -> true（每家店只预取一次） */
+        function slotCacheKey(clinic, doctor, date, service) {
+          return [clinic, doctor, date, service].join("|");
+        }
+        function defaultPrefetchServices() {
+          var list = serviceList();
+          var first = {};
+          list.forEach(function (s) { if (!first[s.category]) first[s.category] = s; });
+          var out = [];
+          if (first.initial) out.push(first.initial.id);
+          if (first.follow) out.push(first.follow.id);
+          return out;
+        }
+        function prefetchSlots() {
+          var clinic = state.clinic, doctor = state.doctor;
+          var key = clinic + "|" + doctor;
+          if (!clinic || !doctor || slotPrefetchDone[key]) return;
+          slotPrefetchDone[key] = true;
+          var services = defaultPrefetchServices();
+          if (!services.length) return;
+          var today = todayToronto();
+          var dates = [];
+          state.days.forEach(function (d) {
+            if (dates.length >= 7) return;
+            if (d.date < today || d.closed) return;
+            dates.push(d.date);
+          });
+          if (!dates.length) return;
+          var jobs = [];
+          dates.forEach(function (date) {
+            services.forEach(function (service) {
+              jobs.push({ clinic: clinic, doctor: doctor, date: date, service: service });
+            });
+          });
+          var i = 0;
+          function next() {
+            if (i >= jobs.length) return;
+            var job = jobs[i++];
+            apiGet("slots", { doctor: job.doctor, clinic: job.clinic, service: job.service, date: job.date })
+              .then(function (res) {
+                if (res && res.ok === true) {
+                  slotCache[slotCacheKey(job.clinic, job.doctor, job.date, job.service)] = { at: Date.now(), res: res };
+                }
+              })
+              .catch(function () { /* 预取失败静默跳过 */ });
+            setTimeout(next, 350);
+          }
+          next();
+        }
+        /* 把 slots 回包渲染成时间按钮与提示（loadSlots 与后台刷新共用；
+           已选的时间档重渲染时保持选中态，避免后台刷新把已选的时段打掉）。 */
+        function renderSlots(res) {
+          slotGrid.innerHTML = "";
+          if (!res || res.ok !== true) {
+            slotNote.textContent = "";
+            showError("Failed to load times: " + (res && res.error ? res.error : "please try again later."));
+            return;
+          }
+          hideError();
+          if (res.closed) {
+            slotNote.textContent = "Closed on this day.";
+            return;
+          }
+          var slots = res.slots || [];
+          if (slots.length === 0) {
+            slotNote.textContent = "This day is fully booked. Please choose another day.";
+            return;
+          }
+          /* v2 slots：[{time, available}]，available=false 的灰掉、不可点 */
+          var anyAvailable = false;
+          slots.forEach(function (s) {
+            var t = (typeof s === "string") ? s : s.time;
+            var available = (typeof s === "string") ? true : s.available !== false;
+            if (available) anyAvailable = true;
+            var b = document.createElement("button");
+            b.type = "button";
+            b.className = "slot";
+            b.textContent = t;
+            b.setAttribute("aria-pressed", String(state.slot === t));
+            if (!available) { b.disabled = true; b.title = "Taken"; }
+            b.addEventListener("click", function () {
+              slotGrid.querySelectorAll(".slot").forEach(function (s2) { s2.setAttribute("aria-pressed", "false"); });
+              b.setAttribute("aria-pressed", "true");
+              state.slot = t;
+              updateSummary();
+            });
+            slotGrid.appendChild(b);
+          });
+          var info = CLINIC_INFO[state.clinic] || { label: state.clinic };
+          slotNote.textContent = info.label + " · " + state.dateLabel + " — " + serviceName() + " (" + serviceDisplay() + ")." +
+            (anyAvailable ? " Greyed-out times are taken." : " This day is fully booked. Please choose another day.");
+        }
+        /* 后台悄悄重拉 slots：成功后更新缓存；当前选的还是这一组
+           （诊所/医生/日期/服务没变）才重渲染，否则只留缓存；失败静默。 */
+        function refreshSlotsInBackground(params, key, seq) {
+          apiGet("slots", params).then(function (res) {
+            if (seq !== slotRequestSeq) return;
+            if (!res || res.ok !== true) return;
+            slotCache[key] = { at: Date.now(), res: res };
+            if (params.clinic === state.clinic && params.doctor === state.doctor &&
+                params.date === state.dateISO && params.service === state.service) {
+              renderSlots(res);
+            }
+          }).catch(function () { /* 后台刷新失败静默 */ });
+        }
         function loadSlots() {
           /* 没选服务时不调接口：之前会拿空 service 去请求，后端报 invalid_service，页面挂红条、一个时间都不出 */
           if (!state.service) {
@@ -1002,51 +1116,26 @@
             return;
           }
           var seq = ++slotRequestSeq;
+          var key = slotCacheKey(state.clinic, state.doctor, state.dateISO, state.service);
+          var cached = slotCache[key];
+          var params = { doctor: state.doctor, clinic: state.clinic, service: state.service, date: state.dateISO };
+          if (cached && Date.now() - cached.at <= SLOT_CACHE_TTL) {
+            /* 缓存新鲜（5 分钟内）：直接渲染，不发请求 */
+            renderSlots(cached.res);
+            return;
+          }
+          if (cached) {
+            /* 缓存过期：先渲染旧的顶着，再后台悄悄重拉一次 */
+            renderSlots(cached.res);
+            refreshSlotsInBackground(params, key, seq);
+            return;
+          }
           slotGrid.innerHTML = "";
           slotNote.textContent = "Checking available times…";
-          apiGet("slots", {
-            doctor: state.doctor, clinic: state.clinic, service: state.service, date: state.dateISO
-          }).then(function (res) {
+          apiGet("slots", params).then(function (res) {
             if (seq !== slotRequestSeq) return;
-            slotGrid.innerHTML = "";
-            if (!res || res.ok !== true) {
-              slotNote.textContent = "";
-              showError("Failed to load times: " + (res && res.error ? res.error : "please try again later."));
-              return;
-            }
-            hideError();
-            if (res.closed) {
-              slotNote.textContent = "Closed on this day.";
-              return;
-            }
-            var slots = res.slots || [];
-            if (slots.length === 0) {
-              slotNote.textContent = "This day is fully booked. Please choose another day.";
-              return;
-            }
-            /* v2 slots：[{time, available}]，available=false 的灰掉、不可点 */
-            var anyAvailable = false;
-            slots.forEach(function (s) {
-              var t = (typeof s === "string") ? s : s.time;
-              var available = (typeof s === "string") ? true : s.available !== false;
-              if (available) anyAvailable = true;
-              var b = document.createElement("button");
-              b.type = "button";
-              b.className = "slot";
-              b.textContent = t;
-              b.setAttribute("aria-pressed", "false");
-              if (!available) { b.disabled = true; b.title = "Taken"; }
-              b.addEventListener("click", function () {
-                slotGrid.querySelectorAll(".slot").forEach(function (s2) { s2.setAttribute("aria-pressed", "false"); });
-                b.setAttribute("aria-pressed", "true");
-                state.slot = t;
-                updateSummary();
-              });
-              slotGrid.appendChild(b);
-            });
-            var info = CLINIC_INFO[state.clinic] || { label: state.clinic };
-            slotNote.textContent = info.label + " · " + state.dateLabel + " — " + serviceName() + " (" + serviceDisplay() + ")." +
-              (anyAvailable ? " Greyed-out times are taken." : " This day is fully booked. Please choose another day.");
+            if (res && res.ok === true) slotCache[key] = { at: Date.now(), res: res };
+            renderSlots(res);
           }).catch(function () {
             if (seq !== slotRequestSeq) return;
             slotGrid.innerHTML = "";
