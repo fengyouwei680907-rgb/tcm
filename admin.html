@@ -150,6 +150,8 @@
       .month-grid { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 12px 14px; margin-bottom: 12px; }
       .month-grid .month-nav { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
       .month-grid .month-nav .nav-label { flex: 1; text-align: center; font-weight: 700; font-size: 15px; }
+      /* v64：月历年份下拉（与翻月按钮同行） */
+      .month-grid .month-nav select { padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; }
       .month-grid .months { display: flex; flex-wrap: wrap; gap: 8px 28px; }
       .month-grid .month { flex: 1 1 240px; min-width: 220px; }
       .month-grid .month h3 { margin: 0 0 6px; font-size: 15px; }
@@ -727,6 +729,10 @@
               <input type="date" id="pdb-date-from" aria-label="开始日期" style="max-width:170px;" />
               <span>至</span>
               <input type="date" id="pdb-date-to" aria-label="结束日期" style="max-width:170px;" />
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;">
+              <select id="pdb-month" aria-label="按月份选择" style="max-width:170px;"><option value="">按月份</option></select>
+              <select id="pdb-year" aria-label="按年份选择" style="max-width:170px;"><option value="">按年份</option></select>
             </div>
           </div>
           <div class="field">
@@ -1717,6 +1723,7 @@
             var o = document.createElement("option"); o.value = d.name; o.textContent = d.name;
             $("pdb-doctor").appendChild(o);
           });
+          populatePdbMonthYear(); /* v64：客户资料库时间段按月份 / 按年份 */
           setReportRange("last30");
           /* v26：config 回来、下拉填好后重渲染营业时间（loadHours 可能先回来，那时下拉还是空的） */
           renderHours();
@@ -1846,6 +1853,25 @@
           navLabel.id = "month-nav-label";
           navLabel.textContent = first.y + "年" + first.m + "月 – " + second.y + "年" + second.m + "月";
           nav.appendChild(navLabel);
+          /* v64：年份下拉——直接跳到那一年（月份不变，超上下限时夹到可显示范围） */
+          var yearSel = document.createElement("select");
+          yearSel.id = "month-year-select";
+          yearSel.setAttribute("aria-label", "选择年份");
+          for (var yy = MONTH_GRID_BACK.y; yy <= limitYm.y; yy++) {
+            var yo = document.createElement("option");
+            yo.value = String(yy);
+            yo.textContent = yy + "年";
+            if (yy === first.y) yo.selected = true;
+            yearSel.appendChild(yo);
+          }
+          yearSel.addEventListener("change", function () {
+            var ny = { y: +yearSel.value, m: monthGridView.m };
+            if (monthKey(ny) < monthKey(MONTH_GRID_BACK)) ny = MONTH_GRID_BACK;
+            if (monthKey(shiftMonth(ny, 1)) > monthKey(limitYm)) ny = shiftMonth(limitYm, -1);
+            monthGridView = ny;
+            renderMonthGrid();
+          });
+          nav.appendChild(yearSel);
           var nextBtn = document.createElement("button");
           nextBtn.type = "button";
           nextBtn.className = "day-btn";
@@ -5661,6 +5687,24 @@
           dateFrom: "", dateTo: "", clinic: "", doctor: "",
           minVisits: "", maxVisits: "", minNoShow: "", maxNoShow: "", minCancel: "", maxCancel: "" };
         function patientDbIsFront() { return state.role === "前台"; }
+        /* v64：客户资料库时间段快捷选择——按月份 / 按年份（2021-01 起到 forwardLimit 所在月/年）；只填一次 */
+        function populatePdbMonthYear() {
+          var ms = $("pdb-month"), ys = $("pdb-year");
+          if (!ms || !ys || ms.options.length > 1) return;
+          var limit = forwardLimit();
+          var limitYm = { y: +limit.slice(0, 4), m: +limit.slice(5, 7) };
+          var y = 2021, m = 1;
+          while (y < limitYm.y || (y === limitYm.y && m <= limitYm.m)) {
+            var v = y + "-" + String(m).padStart(2, "0");
+            var o = document.createElement("option"); o.value = v; o.textContent = y + "年" + m + "月";
+            ms.appendChild(o);
+            m++; if (m > 12) { m = 1; y++; }
+          }
+          for (var yy = 2021; yy <= limitYm.y; yy++) {
+            var o2 = document.createElement("option"); o2.value = String(yy); o2.textContent = yy + "年";
+            ys.appendChild(o2);
+          }
+        }
         function patientDbReadFilters() {
           patientDb.q = $("pdb-q").value.trim();
           patientDb.dateFrom = $("pdb-date-from").value;
@@ -5677,6 +5721,8 @@
         function patientDbClearFilters() {
           $("pdb-date-from").value = "";
           $("pdb-date-to").value = "";
+          $("pdb-month").value = "";
+          $("pdb-year").value = "";
           $("pdb-clinic").value = "";
           $("pdb-doctor").value = "";
           $("pdb-min-visits").value = "";
@@ -5780,6 +5826,28 @@
           $("pdb-prev-btn").disabled = patientDb.page <= 1;
           $("pdb-next-btn").disabled = patientDb.page >= totalPages;
         }
+        /* v64：客户资料库时间段快捷选择——选月份填当月起止、选年份填当年起止（互斥）；手动改日期则清空快捷选择；选完仍点「应用」生效 */
+        $("pdb-month").addEventListener("change", function () {
+          var v = $("pdb-month").value;
+          if (!v) return;
+          var y = +v.slice(0, 4), m = +v.slice(5, 7);
+          $("pdb-date-from").value = v + "-01";
+          $("pdb-date-to").value = v + "-" + String(new Date(y, m, 0).getDate()).padStart(2, "0");
+          $("pdb-year").value = "";
+        });
+        $("pdb-year").addEventListener("change", function () {
+          var v = $("pdb-year").value;
+          if (!v) return;
+          $("pdb-date-from").value = v + "-01-01";
+          $("pdb-date-to").value = v + "-12-31";
+          $("pdb-month").value = "";
+        });
+        $("pdb-date-from").addEventListener("change", function () {
+          $("pdb-month").value = ""; $("pdb-year").value = "";
+        });
+        $("pdb-date-to").addEventListener("change", function () {
+          $("pdb-month").value = ""; $("pdb-year").value = "";
+        });
         $("patient-db-form").addEventListener("submit", function (ev) {
           ev.preventDefault();
           patientDbReadFilters();
