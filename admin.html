@@ -3559,6 +3559,15 @@
             payBtn.addEventListener("click", function () { ppShowPayForm(div, b); });
             acts.appendChild(payBtn);
           }
+          if (!cancelled && !noshow && canDo("pay") && b.payStatus === "已付") {
+            /* v71：已付预约在病人面板里也能直接开收据（之前只有预约列表详情里有收据按钮，面板里标完已付拿不到收据，得回列表重开）。 */
+            var rcBtn = document.createElement("button");
+            rcBtn.type = "button";
+            rcBtn.className = "pay-btn";
+            rcBtn.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
+            rcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
+            acts.appendChild(rcBtn);
+          }
           if (!cancelled && !noshow && canDo("reschedule")) {
             var rsBtn = document.createElement("button");
             rsBtn.type = "button";
