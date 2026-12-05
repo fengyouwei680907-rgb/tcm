@@ -446,6 +446,18 @@
         .field input, .field select, .field textarea { max-width: 100%; }
         .pp-grid { grid-template-columns: 1fr; } /* v33：病人面板资料窄屏回单栏 */
       }
+      /* v48：设置导航（仿 ClinicSense Setup）——左侧分类导航 + 右侧单板块内容，不再一页堆全部板块 */
+      #settings-layout { display: flex; gap: 16px; align-items: flex-start; }
+      #settings-nav { flex: 0 0 180px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 12px; }
+      .settings-nav-item { text-align: left; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; min-height: 44px; }
+      .settings-nav-item.active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+      #settings-content { flex: 1; min-width: 0; }
+      #settings-content .card { margin-bottom: 0; }
+      @media (max-width: 600px) {
+        #settings-layout { flex-direction: column; }
+        #settings-nav { flex: none; flex-direction: row; overflow-x: auto; position: static; width: 100%; padding-bottom: 4px; }
+        .settings-nav-item { white-space: nowrap; flex: none; }
+      }
       /* v23：病历打印——平时隐藏，打印时只印病历本体 */
       #note-print-area { display: none; font-family: Arial, Helvetica, sans-serif; color: #222; }
       #note-print-area h1 { font-size: 20px; margin: 0 0 4px; }
@@ -527,7 +539,21 @@
       </div>
 
       <!-- v30：设置页——预约表以外的全部板块收在这里，默认隐藏；标题与顺序原样不动 -->
+      <!-- v48：设置导航（仿 ClinicSense Setup）——左侧分类导航，点一个分类只显示该板块 -->
       <div id="settings-page" class="hidden">
+      <div id="settings-layout">
+        <nav id="settings-nav" aria-label="设置分类">
+          <button type="button" class="settings-nav-item" data-section="waitlist-card">候补名单</button>
+          <button type="button" class="settings-nav-item" data-section="services-card">服务项目</button>
+          <button type="button" class="settings-nav-item" data-section="patients-card">病人管理</button>
+          <button type="button" class="settings-nav-item" data-section="report-card">统计分析</button>
+          <button type="button" class="settings-nav-item" data-section="block-card">封时段</button>
+          <button type="button" class="settings-nav-item" data-section="hours-card">营业时间</button>
+          <button type="button" class="settings-nav-item" data-section="bulkmail-card">群发邮件</button>
+          <button type="button" class="settings-nav-item" data-section="accounts-card">后台账号</button>
+          <button type="button" class="settings-nav-item" data-section="help-card">后台能做的事</button>
+        </nav>
+        <div id="settings-content">
       <div class="card" id="waitlist-card">
         <h2>候补名单 · Waitlist</h2>
         <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">约满时先登记：诊所、医生、日期、时间段；有人取消空出时段时，在下面点“通知”发邮件给病人。只做后台登记 + 手动通知，不做病人自助加入、不做取消时自动发信。</p>
@@ -813,7 +839,7 @@
         </form>
       </div>
 
-      <div class="card">
+      <div class="card" id="help-card">
         <h2 style="margin:0 0 8px;font-size:17px;">后台能做的事</h2>
         <ul class="flow-list">
           <li>按天看两家店的预约，谁约了几点、哪位医生、初诊还是复诊，一眼看清；</li>
@@ -831,6 +857,8 @@
           <li>收费、保险直付、正式病历不走这里，维持现在的做法不变。</li>
         </ul>
       </div>
+      </div><!-- /#settings-content -->
+      </div><!-- /#settings-layout -->
       </div><!-- /#settings-page -->
 
       <footer>
@@ -1198,15 +1226,46 @@
           var el = $(id);
           if (el) el.classList.toggle("hidden", !show);
         }
+        /* v48：设置导航（仿 ClinicSense Setup）——左侧分类导航，点一个分类只显示该板块，
+           不再一页从上到下堆全部板块；分类按角色过滤，无权限的分类不显示。 */
+        var SETTINGS_SECTIONS = [
+          { id: "waitlist-card", label: "候补名单", perm: "waitlist" },
+          { id: "services-card", label: "服务项目", perm: "services" },
+          { id: "patients-card", label: "病人管理", perm: "patients" },
+          { id: "report-card", label: "统计分析", perm: "reports" },
+          { id: "block-card", label: "封时段", perm: "block" },
+          { id: "hours-card", label: "营业时间", perm: "hours" },
+          { id: "bulkmail-card", label: "群发邮件", perm: "bulkmail" },
+          { id: "accounts-card", label: "后台账号", perm: "accounts" },
+          { id: "help-card", label: "后台能做的事", perm: null }
+        ];
+        var settingsSection = null; /* 当前打开的设置分类；null 时默认第一个可见分类 */
+        function settingsVisibleSections() {
+          return SETTINGS_SECTIONS.filter(function (s) { return !s.perm || canDo(s.perm); });
+        }
+        function setSettingsSection(id) {
+          var visible = settingsVisibleSections();
+          if (!visible.some(function (s) { return s.id === id; })) {
+            id = visible.length ? visible[0].id : null;
+          }
+          settingsSection = id;
+          SETTINGS_SECTIONS.forEach(function (s) {
+            var el = $(s.id);
+            if (el) el.classList.toggle("hidden", s.id !== id);
+          });
+          document.querySelectorAll("#settings-nav .settings-nav-item").forEach(function (b) {
+            var on = b.dataset.section === id;
+            b.classList.toggle("active", on);
+            if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+          });
+        }
         function applyRoleUI() {
-          setVisible("waitlist-card", canDo("waitlist"));
-          setVisible("services-card", canDo("services"));
-          setVisible("patients-card", canDo("patients"));
-          setVisible("report-card", canDo("reports"));
-          setVisible("block-card", canDo("block"));
-          setVisible("hours-card", canDo("hours")); /* v26：营业时间三个角色都可见 */
-          setVisible("bulkmail-card", canDo("bulkmail"));
-          setVisible("accounts-card", canDo("accounts"));
+          /* v48：设置分类的显隐由导航统一管——先按角色藏导航项，再按当前选中分类显示对应板块 */
+          SETTINGS_SECTIONS.forEach(function (s) {
+            var btn = document.querySelector('#settings-nav .settings-nav-item[data-section="' + s.id + '"]');
+            if (btn) btn.classList.toggle("hidden", !!(s.perm && !canDo(s.perm)));
+          });
+          setSettingsSection(settingsSection);
           var who = $("login-who");
           if (who) who.textContent = (state.userName || "") + (state.role ? " · " + state.role : "");
           setVisible("login-bar", !!state.role);
@@ -1220,9 +1279,14 @@
           $("page-toggle-settings").classList.toggle("active", p === "settings");
           $("appointments-card").classList.toggle("hidden", p !== "appt");
           $("settings-page").classList.toggle("hidden", p !== "settings");
+          if (p === "settings") setSettingsSection(settingsSection); /* v48：进设置页时确保落在可见分类上 */
         }
         $("page-toggle-appt").addEventListener("click", function () { setPage("appt"); });
         $("page-toggle-settings").addEventListener("click", function () { setPage("settings"); });
+        /* v48：设置导航点选——点一个分类只显示该板块 */
+        document.querySelectorAll("#settings-nav .settings-nav-item").forEach(function (b) {
+          b.addEventListener("click", function () { setSettingsSection(b.dataset.section); });
+        });
 
         /* ---------- v22：登录弹窗（账号+密码；首次设管理者密码走 setup 模式） ---------- */
         var loginMode = "login"; /* login | setup */
@@ -4467,6 +4531,12 @@
           var a = document.createElement("a");
           a.href = "#waitlist-card";
           a.textContent = "查看候补名单";
+          /* v48：设置页是分类导航——点链接先切到设置页并打开候补名单分类，否则锚点落在隐藏的板块上 */
+          a.addEventListener("click", function (ev) {
+            ev.preventDefault();
+            setPage("settings");
+            setSettingsSection("waitlist-card");
+          });
           hint.appendChild(a);
           hint.classList.add("show");
         }
