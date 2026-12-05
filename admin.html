@@ -64,10 +64,13 @@
       /* v30：预约表全页显示（周视图 7 列要横屏宽度），整站容器放宽；v42：取消上限，预约表与病人页都用到浏览器全宽 */
       .wrap { max-width: none; margin: 0 auto; padding: 20px 16px 64px; }
 
-      .brand { text-align: center; padding: 18px 0 6px; }
-      .brand .cn { font-size: 15px; letter-spacing: .35em; color: var(--ink-soft); }
-      .brand h1 { margin: 4px 0 2px; font-size: 30px; font-weight: 700; letter-spacing: .02em; }
-      .brand .en { font-size: 13px; color: var(--ink-soft); letter-spacing: .08em; }
+      /* v63：表头瘦身（仿 ClinicSense 细顶栏）——桌面改成一行细条：左“和睦堂 · Harmony TCM Wellness 诊所后台”，右登录人/改密码/退出登录；不再居中大字 */
+      .brand { text-align: left; padding: 10px 4px 6px; }
+      #brand-full { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; }
+      .brand .cn { font-size: 15px; letter-spacing: .2em; color: var(--ink-soft); }
+      .brand h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: .02em; }
+      .brand .en { font-size: 12px; color: var(--ink-soft); letter-spacing: .08em; }
+      #brand-full #login-bar { margin-left: auto; }
       /* v52：表头折叠——手机上默认只显示一行「和睦堂 · 诊所后台」，点 ▾ 展开完整表头（含改密码/退出登录）；桌面保持原样 */
       #brand-toggle { display: none; width: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; font-weight: 700; padding: 6px 0; cursor: pointer; }
       #brand-toggle .chev { color: var(--ink-soft); font-size: 13px; margin-left: 4px; }
@@ -502,7 +505,7 @@
           <div class="cn">和 睦 堂</div>
           <h1>Harmony TCM Wellness</h1>
           <div class="en">诊所后台 · CLINIC ADMIN</div>
-          <div id="login-bar" class="hidden" style="margin-top:8px;font-size:14px;">
+          <div id="login-bar" class="hidden" style="font-size:14px;">
             <span id="login-who"></span>
             <button type="button" id="change-password-btn" style="margin-left:10px;">改密码</button>
             <button type="button" id="logout-btn" style="margin-left:6px;">退出登录</button>
