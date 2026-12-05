@@ -526,6 +526,18 @@
         <button type="button" id="page-toggle-settings">设置</button>
       </div>
 
+      <!-- v35/v75：病人面板（点病人名打开；v75 起放在预约表上方，预约表仍可见，不再整页切换盖住它；点“← 返回预约表”收起面板） -->
+      <div id="patient-page" class="hidden">
+        <div class="card">
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">
+            <button type="button" class="pay-btn" id="pp-back">← 返回预约表</button>
+          </div>
+          <h2 id="pp-title">病人</h2>
+          <p id="pp-sub"></p>
+          <div id="pp-body"></div>
+        </div>
+      </div>
+
       <div class="card" id="appointments-card">
         <div class="admin-head">
           <h2>预约列表</h2>
@@ -1187,18 +1199,6 @@
             <button type="button" class="submit-btn" id="ab-cancel" style="flex:1;background:#888;">取消</button>
           </div>
         </form>
-      </div>
-    </div>
-
-    <!-- v35：病人整页（点病人名进入该病人的专属页，不再是弹窗；顶栏保留，点“← 返回预约表”回日历） -->
-    <div id="patient-page" class="hidden">
-      <div class="card">
-        <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">
-          <button type="button" class="pay-btn" id="pp-back">← 返回预约表</button>
-        </div>
-        <h2 id="pp-title">病人</h2>
-        <p id="pp-sub"></p>
-        <div id="pp-body"></div>
       </div>
     </div>
 
@@ -2007,6 +2007,7 @@
           state.adminLoaded = true;
           renderCurrentView();
           renderBlocks();
+          prefetchPatientDetails(); /* v74：日历加载完后后台预取当天病人的 patientDetail，点名秒开 */
         }
         function loadAdmin() {
           syncBlockDate();
@@ -3296,15 +3297,56 @@
         var patientPanel = { email: "", name: "", data: null, stmt: null, focusBookingId: "", expanded: {} };
         /* v36：从面板打开病历/代客预约时记下是哪个病人，弹窗关掉后回到面板（仍在日历视图） */
         var panelReturnTo = null;
-        /* v35：病人整页——show/close 只换页面显隐（预约表/设置/页面切换藏起来，只显示病人页；
-           返回时回到预约表的日历视图）。内容渲染（renderPatientPanel，只写 pp-sub/pp-body）原样复用。 */
+        /* v74：病人面板缓存——patientDetail 按邮箱存一份 + 抓取时间，TTL 5 分钟；点病人名先渲染缓存秒开，再后台重拉更新。
+         * 预取：日历/预约表加载完后逐个预取当天预约表上每个病人的 patientDetail（顺序发，不并发冲后端），失败静默跳过。 */
+        var patientDetailCache = {};
+        var PATIENT_CACHE_TTL = 5 * 60 * 1000;
+        var prefetchPatientRunning = false;
+        function patientCacheKey(email) { return String(email || "").trim().toLowerCase(); }
+        function patientDetailCacheGet(email) {
+          var c = patientDetailCache[patientCacheKey(email)];
+          if (!c) return null;
+          if (Date.now() - c.at >= PATIENT_CACHE_TTL) return null;
+          return c.data;
+        }
+        function patientDetailCacheSet(email, data) {
+          patientDetailCache[patientCacheKey(email)] = { data: data, at: Date.now() };
+        }
+        function prefetchPatientDetails() {
+          if (!getSession() || prefetchPatientRunning) return;
+          var emails = [];
+          var seen = {};
+          (state.bookings || []).forEach(function (b) {
+            var k = patientCacheKey(b.email);
+            if (!k || seen[k]) return;
+            seen[k] = true;
+            if (!patientDetailCacheGet(b.email)) emails.push(b.email);
+          });
+          if (!emails.length) return;
+          prefetchPatientRunning = true;
+          var i = 0;
+          function next() {
+            if (i >= emails.length) { prefetchPatientRunning = false; return; }
+            var email = emails[i++];
+            apiGet("patientDetail", { email: email, sessionToken: getSession() }).then(function (res) {
+              if (res && res.ok === true) patientDetailCacheSet(email, res);
+            }).catch(function () {}).then(function () {
+              setTimeout(next, 200); /* 上一个回来后隔一小会再发下一个，不并发 */
+            });
+          }
+          next();
+        }
+        /* v75：病人面板移到预约表上方——打开时预约表保持可见（在面板下方），不再整页切换盖住它；
+           仍隐藏设置页与页面切换；记住打开时所在的页（appt 或 settings），关闭时恢复它；滚动到面板顶部。 */
+        var patientPanelReturnPage = "appt";
         function showPatientPanel() {
-          $("appointments-card").classList.add("hidden");
+          patientPanelReturnPage = adminPage;
           $("settings-page").classList.add("hidden");
           var pt = document.querySelector(".page-toggle");
           if (pt) pt.classList.add("hidden");
           $("patient-page").classList.remove("hidden");
-          try { window.scrollTo(0, 0); } catch (e) {}
+          var pp = $("patient-page");
+          if (pp && pp.scrollIntoView) { try { pp.scrollIntoView(); } catch (e) {} }
         }
         function openPatientPanel(email, name, booking) {
           var samePatient = patientPanel.email === email;
@@ -3322,14 +3364,25 @@
           $("pp-sub").textContent = "正在加载…";
           $("pp-body").innerHTML = "";
           showPatientPanel();
-          refreshPatientPanel();
+          /* v74：有缓存（新鲜或过期）都先直接渲染缓存秒开，再后台悄悄重拉一次、拉回来再渲染；
+             没缓存才走现有流程。 */
+          var cacheEntry = patientDetailCache[patientCacheKey(email)];
+          var cached = cacheEntry ? cacheEntry.data : null;
+          if (cached) {
+            patientPanel.data = cached;
+            renderPatientPanel(cached);
+            patchBookingsFromPanel(cached.appointments || []);
+            renderCurrentView();
+            refreshPatientPanel({ silentOnError: true });
+          } else {
+            refreshPatientPanel();
+          }
         }
         function closePatientPanel() {
           $("patient-page").classList.add("hidden");
           var pt = document.querySelector(".page-toggle");
           if (pt) pt.classList.remove("hidden");
-          setPage("appt");
-          setView("cal");
+          setPage(patientPanelReturnPage || "appt"); /* v75：回到打开时所在的页（从设置页点进来就回设置页），不再强制回预约表/日历视图 */
         }
         $("pp-back").addEventListener("click", closePatientPanel);
         /* v36：面板数据回来后，用该病人的最新预约就地更新日历/周视图（不再另拉 admin）：
@@ -3366,11 +3419,13 @@
             state.bookings = merge(state.bookings || [], function (b) { return b.date === today; });
           }
         }
-        function refreshPatientPanel() {
+        function refreshPatientPanel(opts) {
           var email = patientPanel.email;
           if (!email) return;
+          var silentOnError = !!(opts && opts.silentOnError); /* v74：后台重拉（SWR）失败时不打扰，保留已渲染的缓存 */
           apiGet("patientDetail", { email: email, sessionToken: getSession() }).then(function (res) {
             if (!res || res.ok !== true) {
+              if (silentOnError && patientPanel.data) return;
               $("pp-sub").textContent = "";
               var err = document.createElement("p");
               err.className = "err show";
@@ -3379,11 +3434,13 @@
               $("pp-body").appendChild(err);
               return;
             }
+            patientDetailCacheSet(email, res); /* v74：拉回来顺带更新缓存 */
             patientPanel.data = res;
             renderPatientPanel(res);
             patchBookingsFromPanel(res.appointments || []);
             renderCurrentView();
           }).catch(function () {
+            if (silentOnError && patientPanel.data) return;
             $("pp-sub").textContent = "";
             var err = document.createElement("p");
             err.className = "err show";
@@ -3398,6 +3455,7 @@
         function ppJumpToDay(b) {
           expandedBookingId = b.bookingId || b.id || "";
           closePatientPanel();
+          setPage("appt"); /* v75：跳到当天必须落在预约表（close 不再强制回预约表） */
           setAdminDate(b.date);
         }
         function ppTwoStep(btn, label, confirmLabel, fn) {
@@ -3574,6 +3632,13 @@
             payBtn.textContent = "标记已付";
             payBtn.addEventListener("click", function () { ppShowPayForm(div, b); });
             acts.appendChild(payBtn);
+            /* v73：未付单在病人面板里也能直接开发票（与收据共用一个单号；先开发票、后开收据同号）。 */
+            var invBtn = document.createElement("button");
+            invBtn.type = "button";
+            invBtn.className = "pay-btn";
+            invBtn.textContent = b.receiptNo ? "发票 #" + b.receiptNo : "发票";
+            invBtn.addEventListener("click", function () { openInvoice(b.bookingId); });
+            acts.appendChild(invBtn);
           }
           if (!cancelled && !noshow && canDo("pay") && b.payStatus === "已付") {
             /* v71：已付预约在病人面板里也能直接开收据（之前只有预约列表详情里有收据按钮，面板里标完已付拿不到收据，得回列表重开）。 */
@@ -4584,6 +4649,13 @@
               });
               payForm.appendChild(mark);
               payRow.appendChild(payForm);
+              /* v73：未付预约在列表详情里也能开发票（打印 / 发邮件）；发票与收据共用一个单号（先开发票、后开收据同号）。 */
+              var invBtn = document.createElement("button");
+              invBtn.type = "button";
+              invBtn.className = "pay-btn";
+              invBtn.textContent = b.receiptNo ? "发票 #" + b.receiptNo : "发票";
+              invBtn.addEventListener("click", function () { openInvoice(b.bookingId); });
+              payRow.appendChild(invBtn);
             }
             detail.appendChild(payRow);
             /* v10：后台取消预约（病人端仍走自己的改期页）。取消成功且有人在等这个时段时，
@@ -6754,31 +6826,37 @@
         /* v18：收据（打印 / 发邮件）；v66：备注栏（打折原因） */
         var receiptBookingId = null;
         var receiptNoteLoaded = "";
-        function openReceipt(bookingId) {
+        var receiptDocKind = "receipt"; /* v73：弹窗当前是收据还是发票（receipt/invoice）；标题、取数、发邮件按它分流。 */
+        function openReceiptDoc(bookingId, kind) {
           receiptBookingId = bookingId;
+          receiptDocKind = kind;
           receiptNoteLoaded = "";
-          $("receipt-body").innerHTML = "正在生成收据…";
+          var isInvoice = kind === "invoice";
+          $("receipt-title").textContent = isInvoice ? "发票" : "收据";
+          $("receipt-body").innerHTML = isInvoice ? "正在生成发票…" : "正在生成收据…";
           $("receipt-note").value = "";
           $("receipt-status").textContent = "";
           $("receipt-email").disabled = false;
           $("receipt-modal").classList.add("show");
-          apiPost({ action: "getReceipt", bookingId: bookingId, sessionToken: getSession() })
+          apiPost({ action: isInvoice ? "getInvoice" : "getReceipt", bookingId: bookingId, sessionToken: getSession() })
             .then(function (res) {
               if (res && res.ok === true) {
                 $("receipt-body").innerHTML = res.html || "";
                 receiptNoteLoaded = res.receiptNote || "";
                 $("receipt-note").value = receiptNoteLoaded;
-                if (res.receiptEmailed === "是") $("receipt-status").textContent = "这张收据已经发过邮件给病人了。";
+                if (!isInvoice && res.receiptEmailed === "是") $("receipt-status").textContent = "这张收据已经发过邮件给病人了。";
               } else {
                 $("receipt-modal").classList.remove("show");
-                handleAdminError(res, "收据生成失败");
+                handleAdminError(res, isInvoice ? "发票生成失败" : "收据生成失败");
               }
             })
             .catch(function () {
               $("receipt-modal").classList.remove("show");
-              showError("网络异常，收据没有生成，请再试一次。");
+              showError(isInvoice ? "网络异常，发票没有生成，请再试一次。" : "网络异常，收据没有生成，请再试一次。");
             });
         }
+        function openReceipt(bookingId) { openReceiptDoc(bookingId, "receipt"); }
+        function openInvoice(bookingId) { openReceiptDoc(bookingId, "invoice"); }
         /* v66：保存收据备注；成功后刷新收据正文与已加载值，返回 true；失败返回 false。 */
         function saveReceiptNote() {
           if (!receiptBookingId) return Promise.resolve(false);
@@ -6814,20 +6892,21 @@
         });
         $("receipt-email").addEventListener("click", function () {
           if (!receiptBookingId) return;
+          var isInvoice = receiptDocKind === "invoice"; /* v73：发票走 emailInvoice，收据走 emailReceipt */
           var btn = $("receipt-email");
           btn.disabled = true;
           btn.textContent = "正在发送…";
-          apiPost({ action: "emailReceipt", bookingId: receiptBookingId, receiptNote: $("receipt-note").value, sessionToken: getSession() })
+          apiPost({ action: isInvoice ? "emailInvoice" : "emailReceipt", bookingId: receiptBookingId, receiptNote: $("receipt-note").value, sessionToken: getSession() })
             .then(function (res) {
               btn.disabled = false;
               btn.textContent = "发邮件给病人";
               if (res && res.ok === true) {
                 if (res.html) $("receipt-body").innerHTML = res.html;
                 receiptNoteLoaded = $("receipt-note").value;
-                $("receipt-status").textContent = "收据已发到 " + (res.emailedTo || "病人邮箱") + "。";
+                $("receipt-status").textContent = (isInvoice ? "发票" : "收据") + "已发到 " + (res.emailedTo || "病人邮箱") + "。";
                 refreshAdminData();
               } else {
-                handleAdminError(res, "收据邮件发送失败");
+                handleAdminError(res, isInvoice ? "发票邮件发送失败" : "收据邮件发送失败");
               }
             })
             .catch(function () {
