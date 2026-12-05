@@ -3685,6 +3685,7 @@
           var today = todayToronto();
           var fromInput = document.createElement("input");
           fromInput.type = "date";
+          fromInput.id = "stmt-from";
           fromInput.value = today.slice(0, 4) + "-01-01";
           fromInput.setAttribute("aria-label", "开始日期");
           stmtRow.appendChild(fromInput);
@@ -3693,9 +3694,25 @@
           stmtRow.appendChild(toLab);
           var toInput = document.createElement("input");
           toInput.type = "date";
+          toInput.id = "stmt-to";
           toInput.value = today;
           toInput.setAttribute("aria-label", "结束日期");
           stmtRow.appendChild(toInput);
+          /* v65：按年份开对账单（2021 年至今，每年一单）——选年填整年起止并直接生成；手动改日期则清空年份选择 */
+          var yearSel = document.createElement("select");
+          yearSel.id = "stmt-year";
+          yearSel.setAttribute("aria-label", "按年份选择");
+          var yearOpt0 = document.createElement("option");
+          yearOpt0.value = "";
+          yearOpt0.textContent = "按年份";
+          yearSel.appendChild(yearOpt0);
+          for (var yy = 2021; yy <= +today.slice(0, 4); yy++) {
+            var yo = document.createElement("option");
+            yo.value = String(yy);
+            yo.textContent = yy + "年";
+            yearSel.appendChild(yo);
+          }
+          stmtRow.appendChild(yearSel);
           var genBtn = document.createElement("button");
           genBtn.type = "button";
           genBtn.className = "pay-btn";
@@ -3704,7 +3721,7 @@
           stmtFold.body.appendChild(stmtRow);
           var stmtOut = document.createElement("div");
           stmtFold.body.appendChild(stmtOut);
-          genBtn.addEventListener("click", function () {
+          function generateStatement() {
             var from = fromInput.value;
             var to = toInput.value;
             if (!from || !to || to < from) { showError("请选一个正确的起止日期。"); return; }
@@ -3712,7 +3729,17 @@
             var st = sumPatientSpending(rows);
             patientPanel.stmt = { from: from, to: to, rows: rows, totals: st };
             renderStatement(stmtOut, pt, from, to, rows, st);
+          }
+          genBtn.addEventListener("click", generateStatement);
+          yearSel.addEventListener("change", function () {
+            var y = yearSel.value;
+            if (!y) return;
+            fromInput.value = y + "-01-01";
+            toInput.value = y + "-12-31";
+            generateStatement();
           });
+          fromInput.addEventListener("change", function () { yearSel.value = ""; });
+          toInput.addEventListener("change", function () { yearSel.value = ""; });
           body.appendChild(stmtFold.section);
           /* ---- 管控（折叠；只给管理者，且病人须在资料表里） ---- */
           if (state.role === "管理者" && pt && res.inPatientTable) {
@@ -4077,6 +4104,11 @@
           tb.appendChild(trTot);
           tbl.appendChild(tb);
           out.appendChild(tbl);
+          var stmtMsg = document.createElement("div");
+          stmtMsg.style.display = "none";
+          stmtMsg.style.fontSize = "13.5px";
+          stmtMsg.style.color = "var(--ink-soft)";
+          stmtMsg.style.marginTop = "6px";
           var btnRow = document.createElement("div");
           btnRow.className = "pay-row";
           var printBtn = document.createElement("button");
@@ -4085,6 +4117,34 @@
           printBtn.textContent = "打印";
           printBtn.addEventListener("click", function () { ppPrintStatement(pt, from, to, rows, totals); });
           btnRow.appendChild(printBtn);
+          /* v65：发邮件给病人——后台按邮箱 + 起止重算后发英文对账单，记邮件记录 */
+          var emailBtn = document.createElement("button");
+          emailBtn.type = "button";
+          emailBtn.className = "pay-btn";
+          emailBtn.textContent = "发邮件给病人";
+          emailBtn.addEventListener("click", function () {
+            var addr = patientPanel.email || (pt && pt.email) || "";
+            if (!addr) { showError("这个病人没有邮箱，发不出去。"); return; }
+            emailBtn.disabled = true;
+            emailBtn.textContent = "正在发送…";
+            apiPost({ action: "emailStatement", email: addr, from: from, to: to, sessionToken: getSession() })
+              .then(function (res) {
+                emailBtn.disabled = false;
+                emailBtn.textContent = "发邮件给病人";
+                if (res && res.ok === true) {
+                  stmtMsg.style.display = "block";
+                  stmtMsg.textContent = "对账单已发到 " + (res.emailedTo || addr) + "。";
+                } else {
+                  handleAdminError(res, "对账单邮件发送失败");
+                }
+              })
+              .catch(function () {
+                emailBtn.disabled = false;
+                emailBtn.textContent = "发邮件给病人";
+                showError("网络异常，对账单邮件没有发出去，请再试一次。");
+              });
+          });
+          btnRow.appendChild(emailBtn);
           var csvBtn = document.createElement("button");
           csvBtn.type = "button";
           csvBtn.className = "pay-btn";
@@ -4096,6 +4156,7 @@
           });
           btnRow.appendChild(csvBtn);
           out.appendChild(btnRow);
+          out.appendChild(stmtMsg);
         }
         function ppStatementLines(pt, from, to, rows, totals) {
           var lines = [];
