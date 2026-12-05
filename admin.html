@@ -458,6 +458,16 @@
         #settings-nav { flex: none; flex-direction: row; overflow-x: auto; position: static; width: 100%; padding-bottom: 4px; }
         .settings-nav-item { white-space: nowrap; flex: none; }
       }
+      /* v49：邮件记录——状态角标与结果表 */
+      .mail-status { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+      .mail-status.sent { background: var(--surface-2); color: var(--ink-soft); }
+      .mail-status.opened { background: #dcfce7; color: #15803d; }
+      .mail-status.clicked { background: #15803d; color: #fff; }
+      .mail-status.bounced, .mail-status.failed { background: var(--danger-bg); color: var(--danger); }
+      .mail-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+      .mail-table th, .mail-table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+      .mail-table th { color: var(--ink-soft); font-weight: 600; white-space: nowrap; }
+      #el-results { overflow-x: auto; }
       /* v23：病历打印——平时隐藏，打印时只印病历本体 */
       #note-print-area { display: none; font-family: Arial, Helvetica, sans-serif; color: #222; }
       #note-print-area h1 { font-size: 20px; margin: 0 0 4px; }
@@ -550,6 +560,7 @@
           <button type="button" class="settings-nav-item" data-section="block-card">封时段</button>
           <button type="button" class="settings-nav-item" data-section="hours-card">营业时间</button>
           <button type="button" class="settings-nav-item" data-section="bulkmail-card">群发邮件</button>
+          <button type="button" class="settings-nav-item" data-section="email-log-card">邮件记录</button>
           <button type="button" class="settings-nav-item" data-section="accounts-card">后台账号</button>
           <button type="button" class="settings-nav-item" data-section="help-card">后台能做的事</button>
         </nav>
@@ -802,6 +813,29 @@
           <p class="ok-note" id="bulk-ok"></p>
           <p class="err" id="bulk-err"></p>
         </form>
+      </div>
+
+      <!-- v49：邮件记录（发给病人的通知邮件日志：发送/打开/点击/退回） -->
+      <div class="card" id="email-log-card">
+        <h2>邮件记录 · Email log</h2>
+        <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">每封发给病人的通知邮件都在这里。状态说明：<b>已发送</b>表示 Gmail 已接手（不等于对方一定收到）；<b>已退回</b>是诊所邮箱收到退信、每小时扫一次标出的；<b>已打开</b>靠邮件里的追踪像素统计——病人不加载图片时看不到打开记录；<b>已点链接</b>是病人点了邮件里的管理链接，一定看过。只记新系统上线后发的邮件，以前的没有。</p>
+        <div class="report-filters">
+          <input type="date" id="el-date-from" />
+          <span>至</span>
+          <input type="date" id="el-date-to" />
+          <input type="text" id="el-q" placeholder="搜姓名 / 邮箱 / 预约号" style="min-width:180px;" />
+          <select id="el-status">
+            <option value="">全部状态</option>
+            <option value="已发送">已发送</option>
+            <option value="已打开">已打开</option>
+            <option value="已点链接">已点链接</option>
+            <option value="已退回">已退回</option>
+            <option value="发送失败">发送失败</option>
+          </select>
+          <button type="button" class="refresh-btn" id="el-refresh">查询</button>
+        </div>
+        <p class="report-note" id="el-note">选好范围，点“查询”。</p>
+        <div id="el-results"></div>
       </div>
 
       <!-- v22：后台账号管理（仅管理者） -->
@@ -1218,7 +1252,7 @@
           var r = state.role;
           if (r === "管理者") return true;
           if (perm === "note" || perm === "patients") return r === "医生";
-          if (perm === "pay" || perm === "block" || perm === "waitlist" || perm === "reschedule") return r === "前台"; /* v30：改时间也是管理者+前台，医生只能看 */
+          if (perm === "pay" || perm === "block" || perm === "waitlist" || perm === "reschedule" || perm === "emailLog") return r === "前台"; /* v30：改时间也是管理者+前台，医生只能看；v49：邮件记录也是管理者+前台 */
           if (perm === "hours") return r === "管理者" || r === "医生" || r === "前台"; /* v26：营业时间三个角色都能改 */
           return false; /* services / reports / bulkmail / accounts：仅管理者 */
         }
@@ -1236,6 +1270,7 @@
           { id: "block-card", label: "封时段", perm: "block" },
           { id: "hours-card", label: "营业时间", perm: "hours" },
           { id: "bulkmail-card", label: "群发邮件", perm: "bulkmail" },
+          { id: "email-log-card", label: "邮件记录", perm: "emailLog" }, // v49：通知邮件发送/打开/点击/退回记录
           { id: "accounts-card", label: "后台账号", perm: "accounts" },
           { id: "help-card", label: "后台能做的事", perm: null }
         ];
@@ -1258,6 +1293,8 @@
             b.classList.toggle("active", on);
             if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
           });
+          /* v49：切到邮件记录时拉一次数据（设置页可见时才拉；登录时默认分类不是它，不会多请求） */
+          if (id === "email-log-card" && !$("settings-page").classList.contains("hidden")) loadEmailLog();
         }
         function applyRoleUI() {
           /* v48：设置分类的显隐由导航统一管——先按角色藏导航项，再按当前选中分类显示对应板块 */
@@ -1287,6 +1324,83 @@
         document.querySelectorAll("#settings-nav .settings-nav-item").forEach(function (b) {
           b.addEventListener("click", function () { setSettingsSection(b.dataset.section); });
         });
+
+        /* ---------- v49：邮件记录（通知邮件发送/打开/点击/退回） ---------- */
+        function mailStatusClass(status) {
+          if (status === "已打开") return "opened";
+          if (status === "已点链接") return "clicked";
+          if (status === "已退回") return "bounced";
+          if (status === "发送失败") return "failed";
+          return "sent";
+        }
+        function loadEmailLog() {
+          if (!getSession()) { askLogin(); return; }
+          var df = $("el-date-from"), dt = $("el-date-to");
+          if (!df.value) df.value = shiftDate(todayToronto(), -7); /* 默认查最近 7 天 */
+          if (!dt.value) dt.value = todayToronto();
+          var note = $("el-note");
+          note.textContent = "正在查…";
+          $("el-results").innerHTML = "";
+          apiGet("emailLog", {
+            dateFrom: df.value, dateTo: dt.value,
+            q: $("el-q").value.trim(), status: $("el-status").value,
+            limit: 200, sessionToken: getSession()
+          }).then(function (res) {
+            if (!res || res.ok !== true) {
+              handleAdminError(res, "加载邮件记录失败");
+              note.textContent = "加载失败，请重试。";
+              return;
+            }
+            renderEmailLog(res.rows || [], res.total || 0);
+          }).catch(function () {
+            note.textContent = "网络异常，邮件记录没能加载出来，请刷新重试。";
+          });
+        }
+        function renderEmailLog(rows, total) {
+          var note = $("el-note");
+          note.textContent = total ? ("共 " + total + " 封" + (rows.length < total ? "，只显示最新 " + rows.length + " 封" : "") + "。") : "这个范围里没有邮件记录。";
+          var box = $("el-results");
+          box.innerHTML = "";
+          if (!rows.length) return;
+          var table = document.createElement("table");
+          table.className = "mail-table";
+          var thead = document.createElement("thead");
+          var hr = document.createElement("tr");
+          ["发送时间", "病人", "收件邮箱", "类型", "主题", "状态", "打开时间", "点击时间"].forEach(function (h) {
+            var th = document.createElement("th");
+            th.textContent = h;
+            hr.appendChild(th);
+          });
+          thead.appendChild(hr);
+          table.appendChild(thead);
+          var tbody = document.createElement("tbody");
+          rows.forEach(function (r) {
+            var tr = document.createElement("tr");
+            function cell(text) {
+              var td = document.createElement("td");
+              td.textContent = text || "—";
+              return td;
+            }
+            tr.appendChild(cell(r.sentAt));
+            tr.appendChild(cell(r.name));
+            tr.appendChild(cell(r.email));
+            tr.appendChild(cell(r.kind));
+            tr.appendChild(cell(r.subject));
+            var stTd = document.createElement("td");
+            var badge = document.createElement("span");
+            badge.className = "mail-status " + mailStatusClass(r.status);
+            badge.textContent = r.status || "";
+            stTd.appendChild(badge);
+            tr.appendChild(stTd);
+            tr.appendChild(cell(r.openedAt));
+            tr.appendChild(cell(r.clickedAt));
+            tbody.appendChild(tr);
+          });
+          table.appendChild(tbody);
+          box.appendChild(table);
+        }
+        $("el-refresh").addEventListener("click", loadEmailLog);
+        $("el-q").addEventListener("keydown", function (ev) { if (ev.key === "Enter") loadEmailLog(); });
 
         /* ---------- v22：登录弹窗（账号+密码；首次设管理者密码走 setup 模式） ---------- */
         var loginMode = "login"; /* login | setup */
