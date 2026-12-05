@@ -3529,7 +3529,7 @@
             } else {
               parts.push("未付");
             }
-            if (Number(b.herbAmount) > 0) parts.push("中药 " + fmtMoney(b.herbAmount) + "（HST " + fmtMoney(b.herbHst) + "）");
+            if (b.herbName || Number(b.herbAmount) > 0) parts.push("中药" + (b.herbName ? " " + b.herbName : "") + (Number(b.herbAmount) > 0 ? " " + fmtMoney(b.herbAmount) + "（HST " + fmtMoney(b.herbHst) + "）" : ""));
           }
           if ((cancelled || noshow) && Number(b.cancelFee) > 0) {
             parts.push("取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收"));
@@ -3550,6 +3550,15 @@
               openNoteEditor(b);
             });
             acts.appendChild(nb);
+            if (!cancelled && !noshow) {
+              /* v72：开处方（中药名 + 金额），医生/管理者可用；处方写在预约上，收款与收据据此带药名。 */
+              var rxBtn = document.createElement("button");
+              rxBtn.type = "button";
+              rxBtn.className = "pay-btn";
+              rxBtn.textContent = "开处方";
+              rxBtn.addEventListener("click", function () { ppShowRxForm(div, b); });
+              acts.appendChild(rxBtn);
+            }
           }
           if (!cancelled && !noshow && canDo("pay") && b.payStatus !== "已付") {
             var payBtn = document.createElement("button");
@@ -3929,6 +3938,16 @@
           herbInput.value = Number(b.herbAmount) > 0 ? String(ppRound2(Number(b.herbAmount))) : "";
           herbInput.setAttribute("aria-label", "中药金额");
           form.appendChild(herbInput);
+          /* v72：中药名（处方已开时预填；收款时一起提交，收据据此显示药名） */
+          var herbNameLabel = document.createElement("span");
+          herbNameLabel.textContent = "中药名";
+          form.appendChild(herbNameLabel);
+          var herbNameInput = document.createElement("input");
+          herbNameInput.type = "text";
+          herbNameInput.value = b.herbName || "";
+          herbNameInput.placeholder = "如 六味地黄丸";
+          herbNameInput.setAttribute("aria-label", "中药名");
+          form.appendChild(herbNameInput);
           var saveBtn = document.createElement("button");
           saveBtn.type = "button";
           saveBtn.className = "pay-btn";
@@ -3938,14 +3957,63 @@
             if (isNaN(amount) || amount <= 0) { showError("请填写大于 0 的实收金额。"); return; }
             var herb = Math.max(0, Number(herbInput.value) || 0);
             saveBtn.disabled = true;
-            apiPost({
+            var herbName = herbNameInput.value.trim();
+            var payBody = {
               action: "markPaid", bookingId: b.bookingId,
               payments: [{ method: methodSel.value, amount: ppRound2(amount) }],
               herbAmount: ppRound2(herb), sessionToken: getSession()
-            }).then(function (r) {
+            };
+            if (herbName) payBody.herbName = herbName;
+            apiPost(payBody).then(function (r) {
               if (r && r.ok === true) { refreshPanelAndCalendar(); }
               else { saveBtn.disabled = false; handleAdminError(r, "标记已付失败"); }
             }).catch(function () { saveBtn.disabled = false; showError("网络异常，标记没有成功，请再试一次。"); });
+          });
+          form.appendChild(saveBtn);
+          div.appendChild(form);
+        }
+        /* v72：开处方小表单（中药名 + 中药金额；沿用 savePrescription，处方写在预约上，
+           收款表单与收据据此预填/显示药名；金额留空表示不改已有金额） */
+        function ppShowRxForm(div, b) {
+          var old = div.querySelector(".mini-form[data-kind='rx']");
+          if (old) { old.remove(); return; }
+          var form = document.createElement("div");
+          form.className = "mini-form";
+          form.dataset.kind = "rx";
+          var nameLabel = document.createElement("span");
+          nameLabel.textContent = "中药名";
+          form.appendChild(nameLabel);
+          var nameInput = document.createElement("input");
+          nameInput.type = "text";
+          nameInput.value = b.herbName || "";
+          nameInput.placeholder = "如 六味地黄丸";
+          nameInput.setAttribute("aria-label", "中药名");
+          form.appendChild(nameInput);
+          var herbLabel = document.createElement("span");
+          herbLabel.textContent = "中药 $";
+          form.appendChild(herbLabel);
+          var herbInput = document.createElement("input");
+          herbInput.type = "number";
+          herbInput.min = "0";
+          herbInput.step = "0.01";
+          herbInput.value = Number(b.herbAmount) > 0 ? String(ppRound2(Number(b.herbAmount))) : "";
+          herbInput.setAttribute("aria-label", "中药金额");
+          form.appendChild(herbInput);
+          var saveBtn = document.createElement("button");
+          saveBtn.type = "button";
+          saveBtn.className = "pay-btn";
+          saveBtn.textContent = "保存处方";
+          saveBtn.addEventListener("click", function () {
+            var herbName = nameInput.value.trim();
+            if (!herbName) { showError("请填写中药名。"); return; }
+            var herb = Math.max(0, Number(herbInput.value) || 0);
+            saveBtn.disabled = true;
+            var body = { action: "savePrescription", bookingId: b.bookingId, herbName: herbName, sessionToken: getSession() };
+            if (herbInput.value.trim() !== "") body.herbAmount = ppRound2(herb);
+            apiPost(body).then(function (r) {
+              if (r && r.ok === true) { refreshPanelAndCalendar(); }
+              else { saveBtn.disabled = false; handleAdminError(r, "保存处方失败"); }
+            }).catch(function () { saveBtn.disabled = false; showError("网络异常，处方没有保存，请再试一次。"); });
           });
           form.appendChild(saveBtn);
           div.appendChild(form);
@@ -4367,10 +4435,10 @@
             if (b.payStatus === "已付") {
               var done = document.createElement("span");
               done.className = "pay-done";
-              /* v27：已付时如有中药金额一并显示（中药 + HST 13%）。 */
+              /* v27：已付时如有中药金额一并显示（中药 + HST 13%）。v72：有中药名时一并显示。 */
               var herbShown = Number(b.herbAmount) || 0;
               done.textContent = "已付 · " + (b.payMethod || "未注明方式") +
-                (herbShown > 0 ? " · 中药 $" + herbShown.toFixed(2) + "（HST $" + (Math.round(herbShown * 13) / 100).toFixed(2) + "）" : "");
+                ((herbShown > 0 || b.herbName) ? " · 中药" + (b.herbName ? " " + b.herbName : "") + (herbShown > 0 ? " $" + herbShown.toFixed(2) + "（HST $" + (Math.round(herbShown * 13) / 100).toFixed(2) + "）" : "") : "");
               payRow.appendChild(done);
               var undo = document.createElement("button");
               undo.type = "button";
@@ -4451,6 +4519,16 @@
               herbRow.appendChild(document.createTextNode("（没有中药就留空；HST 按 13% 自动算）"));
               herbInput.addEventListener("input", updatePaySummary);
               payForm.appendChild(herbRow);
+              /* v72：中药名——处方已开时预填；收款时一起提交，收据据此显示药名。 */
+              var herbNameRow = document.createElement("label");
+              herbNameRow.className = "pay-opt";
+              var herbNameInput = document.createElement("input");
+              herbNameInput.type = "text"; herbNameInput.placeholder = "中药名（如 六味地黄丸）";
+              herbNameInput.value = b.herbName || "";
+              herbNameInput.setAttribute("aria-label", "中药名");
+              herbNameRow.appendChild(document.createTextNode("中药名"));
+              herbNameRow.appendChild(herbNameInput);
+              payForm.appendChild(herbNameRow);
               var sumLine = document.createElement("div");
               sumLine.className = "pay-sum";
               function updatePaySummary() {
@@ -4480,10 +4558,12 @@
                   }
                 });
                 if (!payments.length) { showError("请至少勾选一种付款方式并填写金额。"); return; }
-                /* v27：中药金额随收款一起提交（> 0 才传；留空/0 表示没有中药）。 */
+                /* v27：中药金额随收款一起提交（> 0 才传；留空/0 表示没有中药）。v72：中药名同理（填了就传）。 */
                 var herbAmt = Math.max(0, Number(herbInput.value) || 0);
                 var payBody = { action: "markPaid", bookingId: b.bookingId, payments: payments, sessionToken: getSession() };
                 if (herbAmt > 0) payBody.herbAmount = Math.round(herbAmt * 100) / 100;
+                var herbName = herbNameInput.value.trim();
+                if (herbName) payBody.herbName = herbName;
                 mark.disabled = true;
                 apiPost(payBody)
                   .then(function (res) {
