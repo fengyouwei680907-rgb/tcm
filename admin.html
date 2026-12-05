@@ -137,8 +137,6 @@
       .cal-detail-head .t { font-size: 16px; font-weight: 800; }
       .cal-detail-head .n { font-size: 16px; font-weight: 700; color: var(--accent); }
       .cal-detail-head .collapse-btn { margin-left: auto; }
-      /* v36：列表展开详情里的“病人面板”入口，靠右放 */
-      .appt-detail .panel-btn { margin-left: auto; }
       /* 列表 / 日历切换（ClinicSense 日历视图） */
       .view-toggle { display: inline-flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; margin-bottom: 12px; }
       .view-toggle button { border: 0; background: var(--surface); color: var(--ink); padding: 7px 18px; cursor: pointer; font: inherit; font-size: 14px; }
@@ -380,7 +378,6 @@
       }
 
       /* v7：病历与问卷 */
-      .v7-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
       .form-status { display: flex; flex-wrap: wrap; gap: 6px; }
       .form-tag {
         font-size: 12.5px; border-radius: 999px; padding: 3px 10px;
@@ -464,6 +461,10 @@
         .week-gutter { width: 44px; }
         .field input, .field select, .field textarea { max-width: 100%; }
         .pp-grid { grid-template-columns: 1fr; } /* v33：病人面板资料窄屏回单栏 */
+        .unified-layout { flex-direction: column; } /* v79：统一页面窄屏上下堆叠 */
+        .unified-nav { flex: none; flex-direction: row; overflow-x: auto; position: static; width: 100%; padding-bottom: 4px; }
+        .unified-nav-item { white-space: nowrap; flex: none; }
+        .unified-side { flex: none; width: 100%; }
         .report-day-nav { display: contents; } /* v70：窄屏取消 ‹ 今天 › 分组，恢复原来换行 */
       }
       /* v48：设置导航（仿 ClinicSense Setup）——左侧分类导航 + 右侧单板块内容，不再一页堆全部板块 */
@@ -478,6 +479,16 @@
         #settings-nav { flex: none; flex-direction: row; overflow-x: auto; position: static; width: 100%; padding-bottom: 4px; }
         .settings-nav-item { white-space: nowrap; flex: none; }
       }
+      /* v79：统一页面（仿 ClinicSense 详情页）——左侧四区导航 + 主区 + 右侧栏；窄屏上下堆叠 */
+      .unified-layout { display: flex; gap: 16px; align-items: flex-start; }
+      .unified-nav { flex: 0 0 150px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 12px; }
+      .unified-nav-item { text-align: left; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; min-height: 44px; }
+      .unified-nav-item.active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+      .unified-main { flex: 1; min-width: 0; }
+      .unified-side { flex: 0 0 230px; min-width: 0; }
+      .unified-side h3 { margin: 0 0 8px; font-size: 15px; }
+      .unified-side .side-block { margin-bottom: 18px; }
+      .unified-side .side-block p { margin: 4px 0; font-size: 14px; }
       /* v49：邮件记录——状态角标与结果表 */
       .mail-status { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
       .mail-status.sent { background: var(--surface-2); color: var(--ink-soft); }
@@ -526,20 +537,33 @@
         <button type="button" id="page-toggle-settings">设置</button>
       </div>
 
-      <!-- v35/v75：病人面板（点病人名打开；v75 起放在预约表上方，预约表仍可见，不再整页切换盖住它；点“← 返回预约表”收起面板） -->
-      <div id="patient-page" class="hidden">
+      <!-- v79：统一页面——点预约后只进这一个页面（ClinicSense 式：左侧四区导航 预约/病人资料/病历/发票收据 + 右侧表单状态与冲突提示），不再两级跳转；放在预约表上方，预约表仍在下面可见 -->
+      <div id="unified-page" class="hidden">
         <div class="card">
           <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">
             <button type="button" class="pay-btn" id="pp-back">← 返回预约表</button>
           </div>
-          <h2 id="pp-title">病人</h2>
-          <p id="pp-sub"></p>
-          <div id="pp-body"></div>
+          <div class="unified-layout">
+            <nav class="unified-nav" aria-label="统一页面分区">
+              <button type="button" class="unified-nav-item active" data-section="appt">预约</button>
+              <button type="button" class="unified-nav-item" data-section="patient">病人资料</button>
+              <button type="button" class="unified-nav-item" data-section="note">病历</button>
+              <button type="button" class="unified-nav-item" data-section="billing">发票收据</button>
+            </nav>
+            <div class="unified-main">
+              <div class="unified-section" data-section="appt" id="unified-detail"></div>
+              <div class="unified-section hidden" data-section="patient" id="unified-patient">
+                <h2 id="pp-title">病人</h2>
+                <p id="pp-sub"></p>
+                <div id="pp-body"></div>
+              </div>
+              <div class="unified-section hidden" data-section="note" id="unified-note"></div>
+              <div class="unified-section hidden" data-section="billing" id="unified-billing"></div>
+            </div>
+            <aside class="unified-side" id="unified-side"></aside>
+          </div>
         </div>
       </div>
-
-      <!-- v78：日历/周视图就地展开的详情卡容器（点预约后展开的 .cal-detail 放这里，在预约表上方；预约表仍在下面可见） -->
-      <div id="cal-detail-slot"></div>
 
       <div class="card" id="appointments-card">
         <div class="admin-head">
@@ -2061,25 +2085,8 @@
         function typeLabel(t) {
           return t || "";
         }
-        /* 折叠列表（ClinicSense 式）：同一时间只展开一行；点开的行在 loadAdmin 重新加载后仍保持展开 */
+        /* v79：列表不再行内展开详情（点行直接打开统一页面）；expandedBookingId 只表示统一页面里选中的那单 */
         var expandedBookingId = null;
-        function toggleBooking(id) {
-          expandedBookingId = (expandedBookingId === id) ? null : id;
-          applyExpansion();
-        }
-        function applyExpansion() {
-          var rows = document.querySelectorAll("#appt-list .appt");
-          rows.forEach(function (row) {
-            var open = !!expandedBookingId && row.dataset.bookingId === expandedBookingId;
-            row.classList.toggle("open", open);
-            var detail = row.querySelector(".appt-detail");
-            if (detail) detail.classList.toggle("hidden", !open);
-            var head = row.querySelector(".appt-head");
-            if (head) head.setAttribute("aria-expanded", open ? "true" : "false");
-            var chev = row.querySelector(".chev");
-            if (chev) chev.textContent = open ? "▾" : "▸";
-          });
-        }
         /* ---------- 日历视图（ClinicSense 式：时间轴 + 每间治疗室一列） ---------- */
         /* 治疗室数与后端 v25 一致：Goderich 2 间、London 3 间。改间数只改这里。 */
         var ROOMS_BY_CLINIC = { "Goderich": 2, "London": 3 };
@@ -2159,12 +2166,9 @@
           $("appt-week").classList.toggle("hidden", !isWeek);
           if (isCal) renderCalendar();
           else if (isWeek) renderWeek();
-          else {
-            renderBookings();
-            /* v78：列表视图有自己的行内详情（.appt-detail），清空日历/周视图详情卡的槽位 */
-            var detailSlot = $("cal-detail-slot");
-            if (detailSlot) detailSlot.innerHTML = "";
-          }
+          else renderBookings();
+          /* v79：数据刷新后统一页面各区（详情/病历/发票/右侧栏）跟着最新数据重渲染；没选中单时各区清空，不留旧卡 */
+          renderUnifiedSections();
         }
         /* v40：先取字符串里最后一次出现的 HH:mm 再算——后端没修好之前，
            时间格可能是 "1899-12-30 10:00" 这种日期前缀串，取最后一段才是当天时间；
@@ -2282,15 +2286,19 @@
           }
           return null;
         }
-        /* v36：日历/周视图就地展开详情——不离开当前视图，详情内容复用列表展开详情的 buildBookingDetail。
-           v78：详情卡改放到预约表上方的 #cal-detail-slot（预约表仍在下面可见），不再塞进日历/周视图容器里；
-           先清空 slot 再渲染（展开为 null / 找不到单时也清空，避免切视图/收起后留旧卡）。 */
-        function renderInlineDetail() {
-          var slot = $("cal-detail-slot");
-          if (!slot) return;
-          slot.innerHTML = "";
-          if (!expandedBookingId) return;
-          var b = findBookingById(expandedBookingId);
+        /* v79：统一页面各区渲染——都按 expandedBookingId 的那单渲染；没选中单时各区清空（只剩病人资料区）。
+           详情（预约区）复用 buildBookingDetail；病历区只放病历状态 + 写病历入口（编辑器仍是现有弹窗）；
+           发票收据区只放金额 + 发票/收据入口（不再与预约区重复）；右侧栏放表单状态与冲突提示。
+           renderCurrentView 末尾调 renderUnifiedSections，数据刷新后各区自动跟上。 */
+        function unifiedBooking() {
+          if (!expandedBookingId) return null;
+          return findBookingById(expandedBookingId);
+        }
+        function renderUnifiedDetail() {
+          var el = $("unified-detail");
+          if (!el) return;
+          el.innerHTML = "";
+          var b = unifiedBooking();
           if (!b) return;
           var wrap = document.createElement("div");
           wrap.className = "appt cal-detail";
@@ -2313,19 +2321,190 @@
           c.type = "button";
           c.className = "pay-btn collapse-btn";
           c.textContent = "收起";
-          c.addEventListener("click", function () {
-            expandedBookingId = null;
-            renderCurrentView();
-          });
+          c.addEventListener("click", function () { closeUnifiedPage(); });
           head.appendChild(c);
           wrap.appendChild(head);
           wrap.appendChild(buildBookingDetail(b));
-          slot.appendChild(wrap);
+          el.appendChild(wrap);
         }
-        function scrollInlineDetailIntoView() {
-          var d = document.querySelector(".cal-detail");
-          /* v78：详情卡在预约表上方，滚到卡片顶部（让用户一眼看到日期/姓名），不用 nearest（卡片高时 nearest 只露底边） */
-          if (d && d.scrollIntoView) d.scrollIntoView({ block: "start" });
+        function renderUnifiedNote() {
+          var el = $("unified-note");
+          if (!el) return;
+          el.innerHTML = "";
+          var b = unifiedBooking();
+          if (!b) { el.innerHTML = '<p class="empty">没有选中预约。</p>'; return; }
+          var h = document.createElement("h3");
+          h.textContent = "病历";
+          el.appendChild(h);
+          var st = document.createElement("p");
+          st.textContent = b.hasNote ? "已有病历。" : "尚未写病历。";
+          el.appendChild(st);
+          if (!canDo("note")) {
+            var hint = document.createElement("p");
+            hint.textContent = "病历只有医生与管理者能看、能写。";
+            el.appendChild(hint);
+            return;
+          }
+          var cancelled = (b.status || "") === "已取消" || (b.status || "").toLowerCase() === "cancelled";
+          var noshow = (b.status || "") === "未到诊";
+          if ((!cancelled && !noshow) || b.hasNote) {
+            var nb = document.createElement("button");
+            nb.type = "button";
+            nb.className = "pay-btn";
+            nb.textContent = b.hasNote ? (cancelled ? "查看病历" : "编辑病历 ✓") : "写病历";
+            nb.addEventListener("click", function () {
+              panelReturnTo = { email: patientPanel.email, name: patientPanel.name, bookingId: b.bookingId || b.id || "" };
+              openNoteEditor(b);
+            });
+            el.appendChild(nb);
+          }
+        }
+        function renderUnifiedBilling() {
+          var el = $("unified-billing");
+          if (!el) return;
+          el.innerHTML = "";
+          var b = unifiedBooking();
+          if (!b) { el.innerHTML = '<p class="empty">没有选中预约。</p>'; return; }
+          var h = document.createElement("h3");
+          h.textContent = "发票 / 收据";
+          el.appendChild(h);
+          var billed = ppRound2((Number(b.finalPrice) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
+          var paid = ppRound2((Number(b.paidTotal) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
+          var sum = document.createElement("div");
+          sum.className = "pp-totals";
+          sum.textContent = "应付 " + fmtMoney(billed) +
+            (b.payStatus === "已付" ? " · 已付 " + fmtMoney(paid) + (b.payMethod ? "（" + b.payMethod + "）" : "") : " · 未付");
+          el.appendChild(sum);
+          if (b.receiptNo) {
+            var no = document.createElement("div");
+            no.className = "pp-totals sub";
+            no.textContent = "单号 #" + b.receiptNo + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
+            el.appendChild(no);
+          }
+          var cancelled = (b.status || "") === "已取消" || (b.status || "").toLowerCase() === "cancelled";
+          var noshow = (b.status || "") === "未到诊";
+          if (!cancelled && !noshow && canDo("pay")) {
+            if (b.payStatus === "已付") {
+              var rcBtn = document.createElement("button");
+              rcBtn.type = "button";
+              rcBtn.className = "pay-btn";
+              rcBtn.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
+              rcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
+              el.appendChild(rcBtn);
+            } else {
+              var invBtn = document.createElement("button");
+              invBtn.type = "button";
+              invBtn.className = "pay-btn";
+              invBtn.textContent = b.receiptNo ? "发票 #" + b.receiptNo : "发票";
+              invBtn.addEventListener("click", function () { openInvoice(b.bookingId); });
+              el.appendChild(invBtn);
+            }
+          }
+        }
+        function renderUnifiedSide() {
+          var el = $("unified-side");
+          if (!el) return;
+          el.innerHTML = "";
+          var b = unifiedBooking();
+          if (!b) { el.classList.add("hidden"); return; }
+          el.classList.remove("hidden");
+          /* 表单状态（原详情里的 v7-row 搬到这里；预约区不再重复） */
+          var fBlock = document.createElement("div");
+          fBlock.className = "side-block";
+          var fh = document.createElement("h3");
+          fh.textContent = "表单状态";
+          fBlock.appendChild(fh);
+          var fs = document.createElement("div");
+          fs.className = "form-status";
+          [["intake", "问诊表"], ["consent-treatment", "治疗同意"], ["consent-privacy", "隐私同意"], ["policies", "收费授权"], ["insurance", "保险授权"]].forEach(function (fl) {
+            var st = (b.forms && b.forms[fl[0]]) || { done: false };
+            var tag = document.createElement(st.done && canDo("patients") ? "button" : "span");
+            if (st.done && canDo("patients")) tag.type = "button";
+            tag.className = "form-tag" + (st.done ? " done" : "");
+            tag.textContent = (st.done ? "✓ " : "○ ") + fl[1];
+            if (st.done && st.formId && canDo("patients")) {
+              tag.addEventListener("click", function () { viewForm(st.formId, fl[1]); });
+            }
+            fs.appendChild(tag);
+          });
+          fBlock.appendChild(fs);
+          el.appendChild(fBlock);
+          /* 冲突提示（同一开始时间已有一单 / 同一病人当天另有重叠预约 / 与封时段重叠；都没有显示“无冲突”） */
+          var cBlock = document.createElement("div");
+          cBlock.className = "side-block";
+          var ch = document.createElement("h3");
+          ch.textContent = "冲突提示";
+          cBlock.appendChild(ch);
+          var conflicts = findBookingConflicts(b);
+          if (!conflicts.length) {
+            var ok = document.createElement("p");
+            ok.textContent = "无冲突。";
+            cBlock.appendChild(ok);
+          } else {
+            conflicts.forEach(function (msg) {
+              var p = document.createElement("p");
+              p.textContent = msg;
+              cBlock.appendChild(p);
+            });
+          }
+          el.appendChild(cBlock);
+        }
+        /* v79：冲突检查——同一开始时间已有一单（v46：同一开始时间只能约一单）；
+           同一病人当天另有重叠预约；与封时段重叠。已取消的不算。 */
+        function findBookingConflicts(b) {
+          var out = [];
+          var id = b.bookingId || b.id || "";
+          var seen = {};
+          var all = [];
+          (state.bookings || []).forEach(function (x) { var k = x.bookingId || x.id || ""; if (!seen[k]) { seen[k] = 1; all.push(x); } });
+          (state.weekBookings || []).forEach(function (x) { var k = x.bookingId || x.id || ""; if (!seen[k]) { seen[k] = 1; all.push(x); } });
+          var sMin = toMin(b.start), eMin = toMin(b.end);
+          if (sMin === null) sMin = 0;
+          if (eMin === null || eMin <= sMin) eMin = sMin + 30;
+          var sameStart = [];
+          var overlap = [];
+          all.forEach(function (x) {
+            var xid = x.bookingId || x.id || "";
+            if (xid === id) return;
+            if (x.date !== b.date) return;
+            if ((x.status || "") === "已取消" || (x.status || "").toLowerCase() === "cancelled") return;
+            if ((x.start || "") === (b.start || "")) sameStart.push(x);
+            var xs = toMin(x.start), xe = toMin(x.end);
+            if (xs === null) xs = 0;
+            if (xe === null || xe <= xs) xe = xs + 30;
+            if (xs < eMin && sMin < xe && (x.email || "") && (x.email === b.email)) overlap.push(x);
+          });
+          if (sameStart.length) {
+            out.push("同一开始时间已有 " + sameStart.length + " 单：" + sameStart.map(function (x) { return (x.name || "") + " " + (x.start || ""); }).join("、") + "。");
+          }
+          if (overlap.length) {
+            out.push("该病人当天另有重叠预约：" + overlap.map(function (x) { return (x.start || "") + "–" + (x.end || "") + " " + typeLabel(x.type); }).join("、") + "。");
+          }
+          (state.blocks || []).forEach(function (bl) {
+            if (bl.date !== b.date) return;
+            if (bl.clinic && b.clinic && bl.clinic !== b.clinic) return;
+            var bs = toMin(bl.start), be2 = toMin(bl.end);
+            if (bs === null || be2 === null) return;
+            if (bs < eMin && sMin < be2) {
+              out.push("与封时段重叠（" + (bl.start || "") + "–" + (bl.end || "") + (bl.reason ? "：" + bl.reason : "") + "）。");
+            }
+          });
+          return out;
+        }
+        function renderUnifiedSections() {
+          renderUnifiedDetail();
+          renderUnifiedNote();
+          renderUnifiedBilling();
+          renderUnifiedSide();
+        }
+        /* v79：四区导航切换（只切显示，不动数据） */
+        function setUnifiedSection(key) {
+          document.querySelectorAll("#unified-page .unified-nav-item").forEach(function (btn) {
+            btn.classList.toggle("active", btn.dataset.section === key);
+          });
+          document.querySelectorAll("#unified-page .unified-section").forEach(function (sec) {
+            sec.classList.toggle("hidden", sec.dataset.section !== key);
+          });
         }
         function renderCalendar() {
           var cal = $("appt-cal");
@@ -2456,11 +2635,11 @@
             var nm = document.createElement("span");
             nm.className = "nm";
             nm.textContent = b.name || "";
-            /* v33：点病人名开病人面板（只显示该病人）；没邮箱的单没有面板，走色块原来的行为 */
+            /* v33：点病人名开统一页面（只显示该病人）；没邮箱的单没有病人资料，走色块原来的行为 */
             nm.addEventListener("click", function (ev) {
               if (!b.email) return;
               ev.stopPropagation();
-              openPatientPanel(b.email, b.name, b);
+              openUnifiedPage(b.email, b.name, b);
             });
             if (!cancelled && isInitialAppt(b)) {
               var nw = document.createElement("span");
@@ -2496,12 +2675,11 @@
               cx.textContent = (b.status || "") === "未到诊" ? "未到诊" : "已取消";
               block.appendChild(cx);
             }
-            /* v36：点日历块：不再跳回列表，就地展开详情（再点一次收起）；点病人名仍开病人面板 */
+            /* v36：点日历块：打开统一页面（再点一次收起）；点病人名同样打开统一页面 */
             block.addEventListener("click", function () {
               var id = b.bookingId || b.id || "";
-              expandedBookingId = (expandedBookingId === id) ? null : id;
-              renderCalendar();
-              scrollInlineDetailIntoView();
+              if (expandedBookingId === id && !$("unified-page").classList.contains("hidden")) { closeUnifiedPage(); return; }
+              openUnifiedPage(b.email, b.name, b);
             });
             grid.appendChild(block);
           });
@@ -2521,7 +2699,6 @@
           } else {
             scroller.scrollTop = prevScroll;
           }
-          renderInlineDetail();
         }
 
         /* ---------- v30：周视图（横屏：一周 7 天作列 / 一天 1 列，时间作行） ---------- */
@@ -2718,11 +2895,11 @@
               var nm = document.createElement("span");
               nm.className = "nm";
               nm.textContent = b.name || "";
-              /* v33：点病人名开病人面板（只显示该病人）；没邮箱的单没有面板，走色块原来的行为 */
+              /* v33：点病人名开统一页面（只显示该病人）；没邮箱的单没有病人资料，走色块原来的行为 */
               nm.addEventListener("click", function (ev) {
                 if (!b.email) return;
                 ev.stopPropagation();
-                openPatientPanel(b.email, b.name, b);
+                openUnifiedPage(b.email, b.name, b);
               });
               if (!cancelled && isInitialAppt(b)) {
                 var nw = document.createElement("span");
@@ -2760,11 +2937,10 @@
               }
               block.addEventListener("click", function () {
                 if (!canDo("reschedule") || cancelled) {
-                  /* v36：医生或已取消/未到诊：没有改时间入口，不再跳回列表，就地展开详情 */
+                  /* v36：医生或已取消/未到诊：没有改时间入口，打开统一页面（再点一次收起） */
                   var id = b.bookingId || b.id || "";
-                  expandedBookingId = (expandedBookingId === id) ? null : id;
-                  renderWeek();
-                  scrollInlineDetailIntoView();
+                  if (expandedBookingId === id && !$("unified-page").classList.contains("hidden")) { closeUnifiedPage(); return; }
+                  openUnifiedPage(b.email, b.name, b);
                   return;
                 }
                 openWeekResched(b);
@@ -2797,7 +2973,6 @@
             });
             if (firstOpen2 !== null) weekScroller.scrollTop = Math.max(0, Math.round((firstOpen2 - WEEK_GRID_START_MIN) * WEEK_PX_MIN) - 45);
           }
-          renderInlineDetail();
         }
         /* 周视图导航：一天模式按天翻，一周模式按周翻；「本周/今天」回到今天 */
         $("week-prev").addEventListener("click", function () {
@@ -3156,7 +3331,7 @@
           if (panelReturnTo) {
             var p = panelReturnTo;
             panelReturnTo = null;
-            openPatientPanel(p.email, p.name, p.bookingId ? { bookingId: p.bookingId } : null);
+            openUnifiedPage(p.email, p.name, p.bookingId ? { bookingId: p.bookingId } : null);
           }
         }
         /* v32：代客预约姓名/电话自动补全——输老病人名字（≥2 字）或电话（≥3 位数字），
@@ -3350,55 +3525,80 @@
           }
           next();
         }
-        /* v75：病人面板移到预约表上方——打开时预约表保持可见（在面板下方），不再整页切换盖住它；
-           仍隐藏设置页与页面切换；记住打开时所在的页（appt 或 settings），关闭时恢复它；滚动到面板顶部。 */
+        /* v79：统一页面移到预约表上方——打开时预约表保持可见（在页面下方），不再整页切换盖住它；
+           仍隐藏设置页与页面切换；记住打开时所在的页（appt 或 settings），关闭时恢复它；滚动到页面顶部。 */
         var patientPanelReturnPage = "appt";
-        function showPatientPanel() {
+        function showUnifiedPage() {
           patientPanelReturnPage = adminPage;
           $("settings-page").classList.add("hidden");
           var pt = document.querySelector(".page-toggle");
           if (pt) pt.classList.add("hidden");
-          $("patient-page").classList.remove("hidden");
-          var pp = $("patient-page");
+          $("unified-page").classList.remove("hidden");
+          var pp = $("unified-page");
           if (pp && pp.scrollIntoView) { try { pp.scrollIntoView(); } catch (e) {} }
         }
-        function openPatientPanel(email, name, booking) {
+        /* v79：打开统一页面。booking 是整单对象（点预约进来）或只有 bookingId（从病历/代客预约弹窗回来），
+           或没有（从客户资料库点病人名进来，只显示病人资料区）。有单时默认看预约区，没单默认看病人资料区。 */
+        function openUnifiedPage(email, name, booking) {
           var samePatient = patientPanel.email === email;
           var newFocus = booking ? (booking.bookingId || booking.id || "") : "";
-          /* 从病历/代客预约弹窗回来时（病人页还开着），保留之前点开的那单与已展开的区 */
-          var isReturn = samePatient && !$("patient-page").classList.contains("hidden");
+          var b = null;
+          if (booking) {
+            if (booking.date || booking.start) b = booking;
+            else if (booking.bookingId || booking.id) b = findBookingById(booking.bookingId || booking.id);
+          }
+          /* 从病历/代客预约弹窗回来时（统一页面还开着），保留之前点开的那单与已展开的区 */
+          var isReturn = samePatient && !$("unified-page").classList.contains("hidden");
           patientPanel.email = email;
           patientPanel.name = name || "";
           patientPanel.data = null;
           patientPanel.stmt = null;
           if (newFocus) patientPanel.focusBookingId = newFocus;
           else if (!samePatient) patientPanel.focusBookingId = "";
-          if (!isReturn) patientPanel.expanded = {};
+          /* v79：病人信息默认展开，直接可见（不用先点开病历）；其他区仍默认收起 */
+          if (!isReturn) patientPanel.expanded = { info: true };
+          /* v79：上面有本单详情时，病人资料区不再重复“今天要做的” */
+          patientPanel.hideFocus = !!b;
+          expandedBookingId = b ? (b.bookingId || b.id || "") : null;
           $("pp-title").textContent = name || email;
           $("pp-sub").textContent = "正在加载…";
           $("pp-body").innerHTML = "";
-          showPatientPanel();
-          /* v74：有缓存（新鲜或过期）都先直接渲染缓存秒开，再后台悄悄重拉一次、拉回来再渲染；
-             没缓存才走现有流程。 */
-          var cacheEntry = patientDetailCache[patientCacheKey(email)];
-          var cached = cacheEntry ? cacheEntry.data : null;
-          if (cached) {
-            patientPanel.data = cached;
-            renderPatientPanel(cached);
-            patchBookingsFromPanel(cached.appointments || []);
-            renderCurrentView();
-            refreshPatientPanel({ silentOnError: true });
+          renderUnifiedSections();
+          setUnifiedSection(b ? "appt" : "patient");
+          showUnifiedPage();
+          /* v79：没邮箱的预约只显示本单详情，不拉病人资料（后端没有可查的病人） */
+          if (!email) {
+            $("pp-sub").textContent = "该预约没有邮箱，无法显示病人资料。";
+            $("pp-body").innerHTML = "";
           } else {
-            refreshPatientPanel();
+            /* v74：有缓存（新鲜或过期）都先直接渲染缓存秒开，再后台悄悄重拉一次、拉回来再渲染；
+               没缓存才走现有流程。 */
+            var cacheEntry = patientDetailCache[patientCacheKey(email)];
+            var cached = cacheEntry ? cacheEntry.data : null;
+            if (cached) {
+              patientPanel.data = cached;
+              renderPatientPanel(cached);
+              patchBookingsFromPanel(cached.appointments || []);
+              renderCurrentView();
+              refreshPatientPanel({ silentOnError: true });
+            } else {
+              refreshPatientPanel();
+            }
           }
         }
-        function closePatientPanel() {
-          $("patient-page").classList.add("hidden");
+        function closeUnifiedPage() {
+          $("unified-page").classList.add("hidden");
+          expandedBookingId = null;
+          renderUnifiedSections();
           var pt = document.querySelector(".page-toggle");
           if (pt) pt.classList.remove("hidden");
           setPage(patientPanelReturnPage || "appt"); /* v75：回到打开时所在的页（从设置页点进来就回设置页），不再强制回预约表/日历视图 */
         }
-        $("pp-back").addEventListener("click", closePatientPanel);
+        $("pp-back").addEventListener("click", closeUnifiedPage);
+        /* v79：四区导航点击切换 */
+        document.querySelectorAll("#unified-page .unified-nav-item").forEach(function (btn) {
+          btn.addEventListener("click", function () { setUnifiedSection(btn.dataset.section); });
+        });
         /* v36：面板数据回来后，用该病人的最新预约就地更新日历/周视图（不再另拉 admin）：
            同一条预约原地替换；改期改走了日期的移出当前视图、改进来的按当前诊所/医生筛选补上 */
         function patchBookingsFromPanel(list) {
@@ -3465,12 +3665,12 @@
         }
         /* v36：面板里做完一项后只刷新面板数据（patientDetail 一次），日历色块由面板数据就地更新，不再另拉 admin */
         function refreshPanelAndCalendar() { refreshPatientPanel(); }
-        /* 点预约标题跳到当天：关面板、切到那天（仍在日历/周视图），列表里那一行保持展开 */
+        /* v79：点预约标题跳到当天：回到当天并打开该单的统一页面 */
         function ppJumpToDay(b) {
-          expandedBookingId = b.bookingId || b.id || "";
-          closePatientPanel();
+          closeUnifiedPage();
           setPage("appt"); /* v75：跳到当天必须落在预约表（close 不再强制回预约表） */
           setAdminDate(b.date);
+          openUnifiedPage(b.email, b.name, b);
         }
         function ppTwoStep(btn, label, confirmLabel, fn) {
           if (!btn.dataset.armed) {
@@ -3509,7 +3709,7 @@
         function ppHistoryText(hist) {
           return "历史共 " + hist.total + " 次（之前记录 " + hist.before + " 次 + 新系统到诊 " + hist.attendedNew + " 次）";
         }
-        /* v35：点开的那单——优先用 openPatientPanel 记下的 focusBookingId；没有时取今天第一单，
+        /* v35：点开的那单——优先用 openUnifiedPage 记下的 focusBookingId；没有时取今天第一单，
            再没有取最近的未来单，都没有取最新一单。 */
         function ppFindFocus(list) {
           var id = patientPanel.focusBookingId;
@@ -3723,8 +3923,9 @@
             (res.inPatientTable ? "" : " · 该病人不在病人资料表里（只显示预约与花费）");
           var body = $("pp-body");
           body.innerHTML = "";
-          /* ---- 今天要做的（点开的那单；不是今天的单就写明是哪一天） ---- */
-          var focus = ppFindFocus(list);
+          /* ---- 今天要做的（点开的那单；不是今天的单就写明是哪一天） ----
+             v79：从预约进来、上面已有本单详情时，不再重复显示这区 */
+          var focus = patientPanel.hideFocus ? null : ppFindFocus(list);
           if (focus) {
             var todaySec = document.createElement("div");
             todaySec.className = "pp-section pp-today";
@@ -3743,7 +3944,8 @@
           grid.className = "pp-grid";
           var rows;
           if (state.role === "前台") {
-            rows = [["姓名", pt && pt.name], ["电话", pt && pt.phone], ["邮箱", pt && pt.email]];
+            /* v79：前台也看得到推荐人一行（后端 patientDetail 前台只拿姓名/电话/邮箱，介绍人无来源时显示“—”） */
+            rows = [["姓名", pt && pt.name], ["电话", pt && pt.phone], ["邮箱", pt && pt.email], ["推荐人", pt && pt.referrer]];
           } else if (pt) {
             rows = [
               ["姓名", pt.name], ["电话", pt.phone], ["邮箱", pt.email],
@@ -3753,7 +3955,7 @@
               ["团体号", pt.groupNumber], ["提醒偏好", pt.reminderPref], ["推荐人", pt.referrer], ["累计预约", pt.visitCount]
             ];
           } else {
-            rows = [["姓名", patientPanel.name], ["电话", (list[0] && list[0].phone) || ""], ["邮箱", patientPanel.email]];
+            rows = [["姓名", patientPanel.name], ["电话", (list[0] && list[0].phone) || ""], ["邮箱", patientPanel.email], ["推荐人", ""]];
           }
           rows.forEach(function (kv) {
             var k = document.createElement("span");
@@ -4423,22 +4625,13 @@
             (b.payStatus === "已付" ? '<span class="paid-badge">PAID</span>' : "") +
             '<span class="tag"></span><span class="tag"></span><span class="tag"></span>' +
             (cancelled ? '<span class="tag cancel">已取消</span>' : "") +
-            (noshow ? '<span class="tag cancel">未到诊</span>' : "") +
-            /* v36：列表展开详情里加“病人面板”入口（有邮箱才有；与日历/周视图点名开面板同一入口） */
-            (b.email ? '<button type="button" class="pay-btn panel-btn">病人面板</button>' : "") + '</div>' +
+            (noshow ? '<span class="tag cancel">未到诊</span>' : "") + '</div>' +
             '<div class="meta"></div>' +
             '<div class="note-label">病历备注 <span style="font-weight:400;color:var(--ink-soft)">（只有诊所能看）</span><span class="note-saved">已记下 ✓</span></div>';
           var tags = detail.querySelectorAll(".tag");
           tags[0].textContent = CLINIC_LABEL[b.clinic] || b.clinic || "";
           tags[1].textContent = b.doctor || "";
           tags[2].textContent = typeLabel(b.type);
-          /* v36：点“病人面板”只打开面板，不收起本行、不切视图；面板关掉后仍在列表、同一行保持展开 */
-          var panelBtn = detail.querySelector(".panel-btn");
-          if (panelBtn) {
-            panelBtn.addEventListener("click", function () {
-              openPatientPanel(b.email, b.name || "", b);
-            });
-          }
           var meta = [];
           if (b.phone) meta.push("电话 " + b.phone);
           if (b.email) meta.push("邮箱 " + b.email);
@@ -4487,33 +4680,7 @@
             });
             detail.appendChild(ta);
           }
-          /* v7：五份病人表单状态 + 写病历按钮（v8 补 insurance）。v22：表单内容只给医生/管理者看，写病历只给医生/管理者。 */
-          var v7row = document.createElement("div");
-          v7row.className = "v7-row";
-          var fs = document.createElement("div");
-          fs.className = "form-status";
-          [["intake", "问诊表"], ["consent-treatment", "治疗同意"], ["consent-privacy", "隐私同意"], ["policies", "收费授权"], ["insurance", "保险授权"]].forEach(function (fl) {
-            var st = (b.forms && b.forms[fl[0]]) || { done: false };
-            var tag = document.createElement(st.done && canDo("patients") ? "button" : "span");
-            if (st.done && canDo("patients")) tag.type = "button";
-            tag.className = "form-tag" + (st.done ? " done" : "");
-            tag.textContent = (st.done ? "✓ " : "○ ") + fl[1];
-            if (st.done && st.formId && canDo("patients")) {
-              tag.addEventListener("click", function () { viewForm(st.formId, fl[1]); });
-            }
-            fs.appendChild(tag);
-          });
-          v7row.appendChild(fs);
-          if (canDo("note")) {
-            var nb = document.createElement("button");
-            nb.type = "button";
-            nb.className = "note-btn";
-            nb.textContent = b.hasNote ? (cancelled ? "查看病历" : "编辑病历 ✓") : "写病历";
-            nb.addEventListener("click", function () { openNoteEditor(b); });
-            /* 已取消 / 未到诊且无病历的预约不显示写病历按钮（后端也会拒绝给已取消预约新建病历） */
-            if ((!cancelled && !noshow) || b.hasNote) v7row.appendChild(nb);
-          }
-          detail.appendChild(v7row);
+          /* v79：五份病人表单状态与写病历按钮已分别移到统一页面右侧栏与病历区，预约区不再重复（v7 行删除） */
           /* v9：收款标记（已取消 / 未到诊的预约不显示，后端也会拒绝已取消的）。v22：只给前台/管理者。 */
           if (!cancelled && !noshow && canDo("pay")) {
             var payRow = document.createElement("div");
@@ -4553,13 +4720,7 @@
               });
               /* v13：预付预约的已付标记不能撤销（扣款已发生；要退钱请取消预约） */
               if (b.payMethod !== "预付") payRow.appendChild(undo);
-              /* v18：已付预约可开收据（打印 / 发邮件）；收据号接着 ClinicSense 的号编 */
-              var rcBtn = document.createElement("button");
-              rcBtn.type = "button";
-              rcBtn.className = "pay-btn";
-              rcBtn.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
-              rcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
-              payRow.appendChild(rcBtn);
+              /* v79：收据按钮移到统一页面发票收据区（v18 功能保留，位置换了） */
             } else {
               /* v19：多方式付款——每种方式可勾选并填金额（可随意填；合计可小于应付，差额即打折） */
               var payForm = document.createElement("div");
@@ -4663,13 +4824,7 @@
               });
               payForm.appendChild(mark);
               payRow.appendChild(payForm);
-              /* v73：未付预约在列表详情里也能开发票（打印 / 发邮件）；发票与收据共用一个单号（先开发票、后开收据同号）。 */
-              var invBtn = document.createElement("button");
-              invBtn.type = "button";
-              invBtn.className = "pay-btn";
-              invBtn.textContent = b.receiptNo ? "发票 #" + b.receiptNo : "发票";
-              invBtn.addEventListener("click", function () { openInvoice(b.bookingId); });
-              payRow.appendChild(invBtn);
+              /* v79：发票按钮移到统一页面发票收据区（v73 功能保留，位置换了） */
             }
             detail.appendChild(payRow);
             /* v10：后台取消预约（病人端仍走自己的改期页）。取消成功且有人在等这个时段时，
@@ -4734,6 +4889,15 @@
                 });
             });
             cancelRow.appendChild(nsBtn);
+            /* v79：改期（管理者+前台；统一页面预约区保留改期入口，与改服务并列） */
+            if (canDo("reschedule")) {
+              var rsBtn = document.createElement("button");
+              rsBtn.type = "button";
+              rsBtn.className = "pay-btn";
+              rsBtn.textContent = "改期";
+              rsBtn.addEventListener("click", function () { ppShowReschedForm(detail, b); });
+              cancelRow.appendChild(rsBtn);
+            }
             /* v34：改服务（管理者+前台；可改任意服务，含已付的；成功后 loadAdmin，展开状态由 expandedBookingId 保持） */
             if (canDo("reschedule")) {
               var csBtn = document.createElement("button");
@@ -4833,24 +4997,21 @@
             div.className = "appt" + ((cancelled || noshow) ? " cancelled" : "");
             div.dataset.bookingId = b.bookingId || b.id || "";
             var time = (b.start || "") + (b.end ? " – " + b.end : "");
-            /* 折叠列表：收起时只显示时间和病人名；点病人名（整行）展开看详情 */
+            /* v79：列表只显示时间和病人名；点整行打开统一页面（不再行内展开详情） */
             /* v28：已确认的预约，病人名后显示蓝色 Confirmed 角标（已取消/未到诊的不显示，确认已失效） */
             var confirmedBadge = (b.confirmed && !cancelled && !noshow) ? '<span class="confirmed-badge">✓ Confirmed</span>' : "";
             div.innerHTML =
-              '<button type="button" class="appt-head" aria-expanded="false">' +
-              '<span class="time"></span><span class="name"></span>' + confirmedBadge +
-              '<span class="chev" aria-hidden="true">▸</span></button>';
-            var detail = buildBookingDetail(b);
-            div.appendChild(detail);
+              '<button type="button" class="appt-head">' +
+              '<span class="time"></span><span class="name"></span>' + confirmedBadge + '</button>';
             div.querySelector(".appt-head").addEventListener("click", function () {
-              toggleBooking(b.bookingId || b.id || "");
+              var id = b.bookingId || b.id || "";
+              if (expandedBookingId === id && !$("unified-page").classList.contains("hidden")) { closeUnifiedPage(); return; }
+              openUnifiedPage(b.email, b.name, b);
             });
             div.querySelector(".time").textContent = time;
             div.querySelector(".name").textContent = b.name || "";
             list.appendChild(div);
           });
-          /* 重新渲染后恢复之前展开的那一行（有则展开，无则全收起） */
-          applyExpansion();
           /* v30：周视图点色块回列表时，渲染完再滚动到那一行 */
           if (weekJumpToBookingId) {
             var targetId = weekJumpToBookingId;
@@ -6043,7 +6204,7 @@
             nameBtn.type = "button";
             nameBtn.className = "link-btn";
             nameBtn.textContent = pt.name || "(无姓名)";
-            nameBtn.addEventListener("click", function () { openPatientPanel(pt.email, pt.name); });
+            nameBtn.addEventListener("click", function () { openUnifiedPage(pt.email, pt.name); });
             nameTd.appendChild(nameBtn);
             tr.appendChild(nameTd);
             var phoneTd = document.createElement("td");
@@ -6613,13 +6774,13 @@
             $("note-err").classList.add("show");
           });
         });
-        /* v36：关病历编辑器；从病人面板打开的，关掉后回到面板（仍在日历视图） */
+        /* v36：关病历编辑器；从统一页面打开的，关掉后回到统一页面（仍在日历视图） */
         function closeNoteEditor() {
           $("note-modal").classList.remove("show");
           if (panelReturnTo) {
             var p = panelReturnTo;
             panelReturnTo = null;
-            openPatientPanel(p.email, p.name, p.bookingId ? { bookingId: p.bookingId } : null);
+            openUnifiedPage(p.email, p.name, p.bookingId ? { bookingId: p.bookingId } : null);
           }
         }
         $("note-close").addEventListener("click", function () { closeNoteEditor(); });
