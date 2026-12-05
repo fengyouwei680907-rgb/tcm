@@ -317,6 +317,8 @@
       .pay-btn.danger { border-color: var(--danger); color: var(--danger); }
       .pay-btn:disabled { opacity: .45; cursor: not-allowed; }
       .pay-done { font-size: 13.5px; color: var(--accent); font-weight: 700; }
+      /* v57：客户资料库——表里点姓名开病人面板的链接式按钮 */
+      .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; text-decoration: underline; }
       /* v19：多方式付款表单（每种方式勾选 + 金额） */
       .pay-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .pay-opt { display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px; white-space: nowrap; }
@@ -566,6 +568,7 @@
           <button type="button" class="settings-nav-item" data-section="waitlist-card">候补名单</button>
           <button type="button" class="settings-nav-item" data-section="services-card">服务项目</button>
           <button type="button" class="settings-nav-item" data-section="patients-card">病人管理</button>
+          <button type="button" class="settings-nav-item" data-section="patient-db-card">客户资料库</button>
           <button type="button" class="settings-nav-item" data-section="report-card">统计分析</button>
           <button type="button" class="settings-nav-item" data-section="block-card">封时段</button>
           <button type="button" class="settings-nav-item" data-section="hours-card">营业时间</button>
@@ -703,6 +706,75 @@
         <h3 style="margin:20px 0 8px;font-size:16px;">搜索结果</h3>
         <div id="patients-list"></div>
         <div class="empty" id="patients-empty">输入姓名或邮箱搜索病人。</div>
+      </div>
+
+      <div class="card" id="patient-db-card">
+        <h2>客户资料库 · Patients</h2>
+        <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">全部病人：按姓名、电话或邮箱搜索，或直接翻看全部。点病人姓名打开病人资料页。来诊次数是病人资料里的累计次数；到诊 / 爽约 / 取消是下面筛选范围内的次数（不筛选时为全部时间的次数）。</p>
+        <form id="patient-db-form" novalidate>
+          <div class="field">
+            <label for="pdb-q">搜索病人（姓名、电话或邮箱）</label>
+            <input type="text" id="pdb-q" placeholder="例：张三、519-555-0100 或 zhang@example.com" />
+          </div>
+          <div class="field">
+            <label>时间段（预约日期）</label>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <input type="date" id="pdb-date-from" aria-label="开始日期" style="max-width:170px;" />
+              <span>至</span>
+              <input type="date" id="pdb-date-to" aria-label="结束日期" style="max-width:170px;" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="pdb-clinic">诊所</label>
+            <select id="pdb-clinic"><option value="">全部诊所</option></select>
+          </div>
+          <div class="field">
+            <label for="pdb-doctor">医生</label>
+            <select id="pdb-doctor"><option value="">全部医生</option></select>
+          </div>
+          <div class="field">
+            <label>到诊次数</label>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <input type="number" id="pdb-min-visits" min="0" inputmode="numeric" placeholder="最少" aria-label="最少到诊次数" style="max-width:100px;" />
+              <span>至</span>
+              <input type="number" id="pdb-max-visits" min="0" inputmode="numeric" placeholder="最多" aria-label="最多到诊次数" style="max-width:100px;" />
+            </div>
+          </div>
+          <div class="field">
+            <label>爽约次数</label>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <input type="number" id="pdb-min-noshow" min="0" inputmode="numeric" placeholder="最少" aria-label="最少爽约次数" style="max-width:100px;" />
+              <span>至</span>
+              <input type="number" id="pdb-max-noshow" min="0" inputmode="numeric" placeholder="最多" aria-label="最多爽约次数" style="max-width:100px;" />
+            </div>
+          </div>
+          <div class="field">
+            <label>取消次数</label>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <input type="number" id="pdb-min-cancel" min="0" inputmode="numeric" placeholder="最少" aria-label="最少取消次数" style="max-width:100px;" />
+              <span>至</span>
+              <input type="number" id="pdb-max-cancel" min="0" inputmode="numeric" placeholder="最多" aria-label="最多取消次数" style="max-width:100px;" />
+            </div>
+          </div>
+          <button type="submit" class="submit-btn" id="pdb-apply-btn">应用</button>
+          <button type="button" class="submit-btn" id="pdb-clear-btn">清除</button>
+          <button type="button" class="submit-btn" id="pdb-all-btn">显示全部</button>
+          <p class="err" id="pdb-err"></p>
+        </form>
+        <h3 style="margin:20px 0 8px;font-size:16px;">病人列表</h3>
+        <div id="patient-db-count" style="font-size:13.5px;color:var(--ink-soft);margin-bottom:8px;"></div>
+        <div style="overflow-x:auto;">
+          <table class="report-table" id="patient-db-table">
+            <thead><tr id="patient-db-head"><th>姓名</th><th>电话</th><th>邮箱</th><th class="num">来诊次数</th><th class="num">到诊</th><th class="num">爽约</th><th class="num">取消</th><th>网上预约</th><th>预付要求</th></tr></thead>
+            <tbody id="patient-db-body"></tbody>
+          </table>
+        </div>
+        <div class="empty hidden" id="patient-db-empty">还没有病人。</div>
+        <div id="patient-db-pager" style="display:flex;align-items:center;gap:8px;margin-top:12px;">
+          <button type="button" class="submit-btn" id="pdb-prev-btn">上一页</button>
+          <span id="patient-db-pageinfo" style="font-size:14px;"></span>
+          <button type="button" class="submit-btn" id="pdb-next-btn">下一页</button>
+        </div>
       </div>
 
       <div class="card" id="report-card">
@@ -1279,6 +1351,7 @@
           var r = state.role;
           if (r === "管理者") return true;
           if (perm === "note" || perm === "patients") return r === "医生";
+          if (perm === "patientList") return r === "医生" || r === "前台"; /* v57：客户资料库三角色都能看 */
           if (perm === "pay" || perm === "block" || perm === "waitlist" || perm === "reschedule" || perm === "emailLog") return r === "前台"; /* v30：改时间也是管理者+前台，医生只能看；v49：邮件记录也是管理者+前台 */
           if (perm === "hours") return r === "管理者" || r === "医生" || r === "前台"; /* v26：营业时间三个角色都能改 */
           return false; /* services / reports / bulkmail / accounts：仅管理者 */
@@ -1293,6 +1366,7 @@
           { id: "waitlist-card", label: "候补名单", perm: "waitlist" },
           { id: "services-card", label: "服务项目", perm: "services" },
           { id: "patients-card", label: "病人管理", perm: "patients" },
+          { id: "patient-db-card", label: "客户资料库", perm: "patientList" }, /* v57：查病人 + 全部病人列表，三角色都能看，前台只见姓名/电话/邮箱 */
           { id: "report-card", label: "统计分析", perm: "reports" },
           { id: "block-card", label: "封时段", perm: "block" },
           { id: "hours-card", label: "营业时间", perm: "hours" },
@@ -1322,6 +1396,8 @@
           });
           /* v49：切到邮件记录时拉一次数据（设置页可见时才拉；登录时默认分类不是它，不会多请求） */
           if (id === "email-log-card" && !$("settings-page").classList.contains("hidden")) loadEmailLog();
+          /* v57：切到客户资料库时拉一次数据（设置页可见时才拉） */
+          if (id === "patient-db-card" && !$("settings-page").classList.contains("hidden")) loadPatientDb();
         }
         function applyRoleUI() {
           /* v48：设置分类的显隐由导航统一管——先按角色藏导航项，再按当前选中分类显示对应板块 */
@@ -1626,6 +1702,15 @@
           state.services.forEach(function (s) {
             var o = document.createElement("option"); o.value = s.name; o.textContent = s.name;
             $("wl-service").appendChild(o);
+          });
+          /* v58：客户资料库筛选栏的诊所 / 医生下拉（与代客预约同源：state.clinics / 已启用的 state.doctors） */
+          state.clinics.forEach(function (c) {
+            var o = document.createElement("option"); o.value = c; o.textContent = CLINIC_LABEL[c] || c;
+            $("pdb-clinic").appendChild(o);
+          });
+          state.doctors.forEach(function (d) {
+            var o = document.createElement("option"); o.value = d.name; o.textContent = d.name;
+            $("pdb-doctor").appendChild(o);
           });
           setReportRange("last30");
           /* v26：config 回来、下拉填好后重渲染营业时间（loadHours 可能先回来，那时下拉还是空的） */
@@ -5508,6 +5593,156 @@
         $("patient-search-form").addEventListener("submit", function (ev) {
           ev.preventDefault();
           searchPatients();
+        });
+
+        /* ---------- v57：客户资料库（设置页：查病人 + 全部病人列表，点姓名开病人面板） ---------- */
+        /* v58：筛选——时间段 / 诊所 / 医生 / 到诊 / 爽约 / 取消，与搜索框组合（全部 AND），改任一筛选回第 1 页 */
+        var patientDb = { q: "", page: 1, pageSize: 50, total: 0, loading: false,
+          dateFrom: "", dateTo: "", clinic: "", doctor: "",
+          minVisits: "", maxVisits: "", minNoShow: "", maxNoShow: "", minCancel: "", maxCancel: "" };
+        function patientDbIsFront() { return state.role === "前台"; }
+        function patientDbReadFilters() {
+          patientDb.q = $("pdb-q").value.trim();
+          patientDb.dateFrom = $("pdb-date-from").value;
+          patientDb.dateTo = $("pdb-date-to").value;
+          patientDb.clinic = $("pdb-clinic").value;
+          patientDb.doctor = $("pdb-doctor").value;
+          patientDb.minVisits = $("pdb-min-visits").value.trim();
+          patientDb.maxVisits = $("pdb-max-visits").value.trim();
+          patientDb.minNoShow = $("pdb-min-noshow").value.trim();
+          patientDb.maxNoShow = $("pdb-max-noshow").value.trim();
+          patientDb.minCancel = $("pdb-min-cancel").value.trim();
+          patientDb.maxCancel = $("pdb-max-cancel").value.trim();
+        }
+        function patientDbClearFilters() {
+          $("pdb-date-from").value = "";
+          $("pdb-date-to").value = "";
+          $("pdb-clinic").value = "";
+          $("pdb-doctor").value = "";
+          $("pdb-min-visits").value = "";
+          $("pdb-max-visits").value = "";
+          $("pdb-min-noshow").value = "";
+          $("pdb-max-noshow").value = "";
+          $("pdb-min-cancel").value = "";
+          $("pdb-max-cancel").value = "";
+          patientDbReadFilters();
+        }
+        function loadPatientDb() {
+          if (!getSession()) { askLogin(); return; }
+          if (patientDb.loading) return;
+          patientDb.loading = true;
+          var errEl = $("pdb-err");
+          errEl.classList.remove("show");
+          errEl.textContent = "";
+          $("patient-db-count").textContent = "加载中……";
+          apiGet("patientList", { q: patientDb.q, page: patientDb.page, pageSize: patientDb.pageSize,
+            dateFrom: patientDb.dateFrom, dateTo: patientDb.dateTo, clinic: patientDb.clinic, doctor: patientDb.doctor,
+            minVisits: patientDb.minVisits, maxVisits: patientDb.maxVisits,
+            minNoShow: patientDb.minNoShow, maxNoShow: patientDb.maxNoShow,
+            minCancel: patientDb.minCancel, maxCancel: patientDb.maxCancel,
+            sessionToken: getSession() }).then(function (res) {
+            patientDb.loading = false;
+            if (!res || res.ok !== true) {
+              $("patient-db-count").textContent = "加载失败，请再试一次。";
+              handleAdminError(res, "加载失败");
+              return;
+            }
+            patientDb.total = res.total || 0;
+            patientDb.page = res.page || 1;
+            patientDb.pageSize = res.pageSize || 50;
+            renderPatientDb(res.patients || []);
+          }).catch(function () {
+            patientDb.loading = false;
+            $("patient-db-count").textContent = "加载失败，请再试一次。";
+            showError("网络异常，病人列表没有加载出来，请再试一次。");
+          });
+        }
+        function renderPatientDb(patients) {
+          /* 前台只见姓名/电话/邮箱三列（后端 patientList 同口径）；管理者/医生见全部九列。
+             到诊 / 爽约 / 取消是筛选范围内的次数（后端 visits / noShow / cancel），来诊次数是 H 列累计 */
+          var front = patientDbIsFront();
+          var head = $("patient-db-head");
+          head.innerHTML = "";
+          ["姓名", "电话", "邮箱"].concat(front ? [] : ["来诊次数", "到诊", "爽约", "取消", "网上预约", "预付要求"]).forEach(function (label, i) {
+            var th = document.createElement("th");
+            if (!front && i >= 3 && i <= 6) th.className = "num";
+            th.textContent = label;
+            head.appendChild(th);
+          });
+          var body = $("patient-db-body");
+          body.innerHTML = "";
+          var empty = $("patient-db-empty");
+          empty.classList.toggle("hidden", patients.length > 0);
+          if (!patients.length) {
+            empty.textContent = patientDb.q ? "没找到这个病人，请换个名字、电话或邮箱再试。" : "还没有病人。";
+          }
+          patients.forEach(function (pt) {
+            var tr = document.createElement("tr");
+            var nameTd = document.createElement("td");
+            var nameBtn = document.createElement("button");
+            nameBtn.type = "button";
+            nameBtn.className = "link-btn";
+            nameBtn.textContent = pt.name || "(无姓名)";
+            nameBtn.addEventListener("click", function () { openPatientPanel(pt.email, pt.name); });
+            nameTd.appendChild(nameBtn);
+            tr.appendChild(nameTd);
+            var phoneTd = document.createElement("td");
+            phoneTd.textContent = pt.phone || "";
+            tr.appendChild(phoneTd);
+            var emailTd = document.createElement("td");
+            emailTd.textContent = pt.email || "";
+            tr.appendChild(emailTd);
+            if (!front) {
+              var vcTd = document.createElement("td");
+              vcTd.className = "num";
+              vcTd.textContent = String(pt.visitCount === undefined || pt.visitCount === null ? "" : pt.visitCount);
+              tr.appendChild(vcTd);
+              /* v58：筛选范围内的到诊 / 爽约 / 取消（后端 visits / noShow / cancel） */
+              ["visits", "noShow", "cancel"].forEach(function (key) {
+                var cTd = document.createElement("td");
+                cTd.className = "num";
+                var v = pt[key];
+                cTd.textContent = String(v === undefined || v === null ? "" : v);
+                tr.appendChild(cTd);
+              });
+              var obTd = document.createElement("td");
+              obTd.textContent = pt.onlineBooking || "正常";
+              tr.appendChild(obTd);
+              var ppTd = document.createElement("td");
+              ppTd.textContent = pt.prepayRequired || "无";
+              tr.appendChild(ppTd);
+            }
+            body.appendChild(tr);
+          });
+          var totalPages = Math.max(1, Math.ceil(patientDb.total / patientDb.pageSize));
+          $("patient-db-count").textContent = "共 " + patientDb.total + " 位病人" + (patientDb.q ? "（搜索：" + patientDb.q + "）" : "") + "，第 " + patientDb.page + " / " + totalPages + " 页";
+          $("patient-db-pageinfo").textContent = "第 " + patientDb.page + " / " + totalPages + " 页";
+          $("pdb-prev-btn").disabled = patientDb.page <= 1;
+          $("pdb-next-btn").disabled = patientDb.page >= totalPages;
+        }
+        $("patient-db-form").addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          patientDbReadFilters();
+          patientDb.page = 1;
+          loadPatientDb();
+        });
+        $("pdb-clear-btn").addEventListener("click", function () {
+          patientDbClearFilters();
+          patientDb.page = 1;
+          loadPatientDb();
+        });
+        $("pdb-all-btn").addEventListener("click", function () {
+          $("pdb-q").value = "";
+          patientDbClearFilters();
+          patientDb.page = 1;
+          loadPatientDb();
+        });
+        $("pdb-prev-btn").addEventListener("click", function () {
+          if (patientDb.page > 1) { patientDb.page--; loadPatientDb(); }
+        });
+        $("pdb-next-btn").addEventListener("click", function () {
+          var totalPages = Math.max(1, Math.ceil(patientDb.total / patientDb.pageSize));
+          if (patientDb.page < totalPages) { patientDb.page++; loadPatientDb(); }
         });
 
         /* ---------- v7：在线病历 ---------- */
