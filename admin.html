@@ -143,8 +143,10 @@
       /* v52：单日导航（取代 2026-12-04 的一周条）——只显示当天日期，‹ › 按天翻，点日期打开月历挑日子 */
       .day-label { flex: 1 1 150px; min-width: 0; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 10px; padding: 8px 12px; cursor: pointer; font: inherit; font-size: 15px; font-weight: 700; text-align: center; }
       .day-btn:disabled { opacity: .4; cursor: default; }
-      /* 月份选择面板：本月 + 下月，最多两个月 */
+      /* v59：月份选择面板可前后翻月（最早 2021 年 1 月，最晚 forwardLimit 所在月） */
       .month-grid { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 12px 14px; margin-bottom: 12px; }
+      .month-grid .month-nav { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+      .month-grid .month-nav .nav-label { flex: 1; text-align: center; font-weight: 700; font-size: 15px; }
       .month-grid .months { display: flex; flex-wrap: wrap; gap: 8px 28px; }
       .month-grid .month { flex: 1 1 240px; min-width: 220px; }
       .month-grid .month h3 { margin: 0 0 6px; font-size: 15px; }
@@ -1784,6 +1786,7 @@
         function toggleMonthGrid() {
           var g = $("month-grid");
           if (g.classList.contains("hidden")) {
+            monthGridView = null; /* v59：每次打开月历回到本月 */
             renderMonthGrid();
             g.classList.remove("hidden");
             var btn = $("month-expand-btn");
@@ -1793,15 +1796,69 @@
             collapseMonthGrid();
           }
         }
-        /* 月份面板：本月 + 下月（相对今天），最多两个月；过去的日子仍可点（查旧账/收款用）；超上限的日子不出现 */
+        /* v59：月份面板可前后翻月——显示 view 月 + 下一个月（两月并排，与之前一致）；
+           最早到 2021 年 1 月（历史预约最早的年份），最晚到 forwardLimit() 所在的月份；
+           过去的日子仍可点（查旧账/收款用）；超上限的日子不出现。打开面板时回到本月。 */
+        var MONTH_GRID_BACK = { y: 2021, m: 1 }; /* 月历最早的月份 */
+        var monthGridView = null; /* 当前面板显示的第一个月 {y, m}；null 表示本月 */
+        function shiftMonth(ym, delta) {
+          var y = ym.y, m = ym.m + delta;
+          while (m < 1) { m += 12; y--; }
+          while (m > 12) { m -= 12; y++; }
+          return { y: y, m: m };
+        }
+        function monthKey(ym) { return ym.y * 12 + (ym.m - 1); }
         function renderMonthGrid() {
           var g = $("month-grid");
           var sel = $("admin-date").value || todayToronto();
           var today = todayToronto();
           var limit = forwardLimit();
-          var y = +today.slice(0, 4), m = +today.slice(5, 7);
-          var months = [{ y: y, m: m }, m === 12 ? { y: y + 1, m: 1 } : { y: y, m: m + 1 }];
+          var limitYm = { y: +limit.slice(0, 4), m: +limit.slice(5, 7) };
+          if (!monthGridView) {
+            monthGridView = { y: +today.slice(0, 4), m: +today.slice(5, 7) };
+          }
+          var first = monthGridView;
+          var second = shiftMonth(first, 1);
+          var months = [first, second];
           g.innerHTML = "";
+          /* 翻月导航行：‹ 上月 / 当前显示的两个月 / 下月 › */
+          var nav = document.createElement("div");
+          nav.className = "month-nav";
+          var prevBtn = document.createElement("button");
+          prevBtn.type = "button";
+          prevBtn.className = "day-btn";
+          prevBtn.id = "month-prev-btn";
+          prevBtn.textContent = "‹ 上月";
+          prevBtn.setAttribute("aria-label", "上一个月");
+          prevBtn.disabled = monthKey(first) <= monthKey(MONTH_GRID_BACK);
+          prevBtn.addEventListener("click", function () {
+            if (monthKey(monthGridView) > monthKey(MONTH_GRID_BACK)) {
+              monthGridView = shiftMonth(monthGridView, -1);
+              renderMonthGrid();
+            }
+          });
+          nav.appendChild(prevBtn);
+          var navLabel = document.createElement("span");
+          navLabel.className = "nav-label";
+          navLabel.id = "month-nav-label";
+          navLabel.textContent = first.y + "年" + first.m + "月 – " + second.y + "年" + second.m + "月";
+          nav.appendChild(navLabel);
+          var nextBtn = document.createElement("button");
+          nextBtn.type = "button";
+          nextBtn.className = "day-btn";
+          nextBtn.id = "month-next-btn";
+          nextBtn.textContent = "下月 ›";
+          nextBtn.setAttribute("aria-label", "下一个月");
+          nextBtn.disabled = monthKey(second) >= monthKey(limitYm);
+          nextBtn.addEventListener("click", function () {
+            var nv = shiftMonth(monthGridView, 1);
+            if (monthKey(shiftMonth(nv, 1)) <= monthKey(limitYm)) {
+              monthGridView = nv;
+              renderMonthGrid();
+            }
+          });
+          nav.appendChild(nextBtn);
+          g.appendChild(nav);
           var wrap = document.createElement("div");
           wrap.className = "months";
           months.forEach(function (mm) {
