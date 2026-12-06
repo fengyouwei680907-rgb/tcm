@@ -164,6 +164,22 @@
       .month-grid .close-row { margin-top: 10px; text-align: right; }
       /* 日历视图：左侧时间轴 + 每间治疗室一列，预约块按开始时间与时长绝对定位 */
       .cal-head { font-size: 14px; font-weight: 700; color: var(--ink-soft); margin-bottom: 8px; }
+      /* v87：手机版日历表头（仿 ClinicSense 手机版）——桌面默认隐藏，手机版显示 */
+      #mobile-cal-head { display: none; }
+      .mch-row1 { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+      .mch-row1 select { flex: 1 1 auto; min-width: 0; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; }
+      .mch-row1 .day-btn { flex: none; }
+      .mch-cal-btn { display: inline-flex; align-items: center; justify-content: center; padding: 8px 10px; }
+      .mch-row2 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+      .mch-row2 .day-btn { flex: none; }
+      .mch-month { flex: 1; text-align: center; font-size: 16px; font-weight: 800; letter-spacing: .04em; }
+      .mch-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin-bottom: 12px; }
+      .mch-day { border: 0; background: none; color: var(--ink); font: inherit; padding: 4px 0 6px; cursor: pointer; border-radius: 10px; min-width: 0; }
+      .mch-day .wd { display: block; font-size: 12px; color: var(--ink-soft); }
+      .mch-day .dnum { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; font-size: 15px; font-weight: 700; margin-top: 2px; }
+      .mch-day.sel .dnum { background: var(--accent-soft); color: var(--accent); }
+      .mch-day.today .dnum { background: var(--accent); color: var(--accent-ink); }
+      .mch-day:disabled { opacity: .35; cursor: default; }
       .cal-grid { position: relative; border-top: 1px solid var(--line); border-right: 1px solid var(--line); overflow: hidden; cursor: pointer; }
       /* v45：日历 8:00–20:00 滚动容器（定高 640px，上下滑动，不把整个页面拉长） */
       .cal-scroll { height: 640px; overflow-y: auto; }
@@ -482,6 +498,26 @@
         .unified-nav { flex: none; flex-direction: row; overflow-x: auto; position: static; width: 100%; padding-bottom: 4px; }
         .unified-nav-item { white-space: nowrap; flex: none; }
         .unified-side { flex: none; width: 100%; }
+        /* v86：统一页面手机版防横向溢出（390px 实测：标题/meta/打折区/收款行右侧被裁） */
+        #unified-page .unified-nav, #unified-page .unified-side { flex: none; } /* 桌面 flex-basis 在竖排时变成定高 150/230px，会压住内容；高特异性拿回 */
+        .unified-main { width: 100%; } /* 定死主栏宽度，不让栏内最宽内容把栏撑出卡片 */
+        .cal-detail-head, .appt .meta, .consent-status, .pay-sum { overflow-wrap: break-word; word-break: break-word; }
+        .cal-detail-head .t, .cal-detail-head .n { min-width: 0; }
+        /* 打折区：输入框可收缩、按钮整颗换行，不再顶出卡片 */
+        .discount-box { min-width: 0; }
+        .discount-box input[type="text"], .discount-box input[type="number"] { flex: 1 1 120px; min-width: 0; width: auto; }
+        .discount-box select { max-width: 100%; flex: none; }
+        .discount-box .pay-btn { flex: none; }
+        /* 收款：手机改单列；中药行提示文字可换行（原来 white-space:nowrap + 提示整行约 400px，是撑宽主因） */
+        .pay-form { flex-direction: column; align-items: stretch; min-width: 0; }
+        .pay-form .pay-opt { width: 100%; white-space: normal; flex-wrap: wrap; }
+        .pay-form .pay-opt input[type="number"] { flex: 1 1 80px; min-width: 0; width: auto; }
+        .pay-form .pay-opt input[type="text"] { flex: 1 1 120px; min-width: 0; }
+        /* v87：手机版日历表头显示；旧表头的日导航与诊所下拉由新表头接管，隐藏（医生筛选/新建预约/刷新仍保留） */
+        #mobile-cal-head { display: block; }
+        .admin-head h2, .admin-head #prev-week, .admin-head #day-label, .admin-head #next-week, .admin-head #today-btn, .admin-head #month-expand-btn, .admin-head #admin-clinic { display: none; }
+        /* v88：手机版没有列表视图——切换器只剩日历与周视图 */
+        #view-toggle-list { display: none; }
         .report-day-nav { display: contents; } /* v70：窄屏取消 ‹ 今天 › 分组，恢复原来换行 */
       }
       /* v48：设置导航（仿 ClinicSense Setup）——左侧分类导航 + 右侧单板块内容，不再一页堆全部板块 */
@@ -583,6 +619,20 @@
       </div>
 
       <div class="card" id="appointments-card">
+        <!-- v87：手机版日历表头（仿 ClinicSense 手机版：诊所下拉 + TODAY + 日历按钮 / 月份导航 / 周条）；桌面隐藏，手机版显示 -->
+        <div id="mobile-cal-head" aria-label="日历表头">
+          <div class="mch-row1">
+            <select id="mch-clinic" aria-label="选择诊所"><option value="">全部诊所</option></select>
+            <button type="button" class="day-btn" id="mch-today">TODAY</button>
+            <button type="button" class="day-btn mch-cal-btn" id="mch-cal" aria-label="打开日期选择"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg></button>
+          </div>
+          <div class="mch-row2">
+            <button type="button" class="day-btn" id="mch-prev-month" aria-label="上一个月">‹</button>
+            <span class="mch-month" id="mch-month-label"></span>
+            <button type="button" class="day-btn" id="mch-next-month" aria-label="下一个月">›</button>
+          </div>
+          <div class="mch-week" id="mch-week" role="group" aria-label="选择日期"></div>
+        </div>
         <div class="admin-head">
           <h2>预约列表</h2>
           <input type="date" id="admin-date" class="hidden" aria-label="选择日期" />
@@ -1732,6 +1782,7 @@
 
         function fillSelects() {
           var clinicSel = $("admin-clinic");
+          var mchClinicSel = $("mch-clinic"); /* v87：手机版日历表头的诊所下拉，与旧下拉同源 */
           var blockClinic = $("block-clinic");
           var hoursClinic = $("hours-clinic");
           var doctorSel = $("admin-doctor");
@@ -1740,6 +1791,8 @@
           state.clinics.forEach(function (c) {
             var o1 = document.createElement("option"); o1.value = c; o1.textContent = CLINIC_LABEL[c] || c;
             clinicSel.appendChild(o1);
+            var o0 = document.createElement("option"); o0.value = c; o0.textContent = CLINIC_LABEL[c] || c;
+            if (mchClinicSel) mchClinicSel.appendChild(o0);
             var o2 = document.createElement("option"); o2.value = c; o2.textContent = CLINIC_LABEL[c] || c;
             blockClinic.appendChild(o2);
             var o3 = document.createElement("option"); o3.value = c; o3.textContent = CLINIC_LABEL[c] || c;
@@ -1796,6 +1849,7 @@
           setReportRange("last30");
           /* v26：config 回来、下拉填好后重渲染营业时间（loadHours 可能先回来，那时下拉还是空的） */
           renderHours();
+          renderMobileCalHead(); /* v87：诊所下拉填好后同步手机表头的值 */
         }
 
         /* ---------- filters ---------- */
@@ -1807,6 +1861,10 @@
         $("view-toggle-list").addEventListener("click", function () { setView("list"); });
         $("view-toggle-cal").addEventListener("click", function () { setView("cal"); });
         $("view-toggle-week").addEventListener("click", function () { setView("week"); });
+        /* v88：从桌面缩到手机宽度时，若正停在列表视图（手机上没有入口），自动切到日历视图 */
+        window.addEventListener("resize", function () {
+          if (apptView === "list" && window.innerWidth <= 600) setView("cal");
+        });
         /* v52：表头折叠——窄屏默认收起，点标题行展开/收起完整表头 */
         function setBrandCollapsed(collapsed) {
           var h = document.querySelector(".brand");
@@ -1848,6 +1906,58 @@
           if (b) b.textContent = label;
           /* 下一天按钮：选中的日子再往后 1 天超出上限时禁用；往前不限制 */
           $("next-week").disabled = shiftDate(sel, 1) > forwardLimit();
+          renderMobileCalHead(); /* v87：手机版日历表头（月份 + 周条）跟着日期走 */
+        }
+        /* v87：手机版日历表头（仿 ClinicSense 手机版）——月份导航 + 周条；只在手机版显示，桌面隐藏 */
+        var MCH_WD = ["一", "二", "三", "四", "五", "六", "日"]; /* 周一开头，与 weekMonday 一致 */
+        function renderMobileCalHead() {
+          var head = $("mobile-cal-head");
+          if (!head) return;
+          var sel = $("admin-date").value || todayToronto();
+          var today = todayToronto();
+          var d = new Date(sel + "T12:00:00");
+          var label = $("mch-month-label");
+          if (label) label.textContent = d.getFullYear() + "年" + (d.getMonth() + 1) + "月";
+          /* 月份箭头：下个月超出可约上限时禁用（与下一天按钮同口径） */
+          var nextBtn = $("mch-next-month");
+          if (nextBtn) nextBtn.disabled = !shiftMonthDate(sel, 1);
+          var mchSel = $("mch-clinic");
+          if (mchSel) mchSel.value = $("admin-clinic").value;
+          /* 周条：选中日所在周（周一开头），当天圆底高亮，点某天跳到那天 */
+          var week = $("mch-week");
+          if (!week) return;
+          week.innerHTML = "";
+          var mon = weekMonday(sel);
+          for (var i = 0; i < 7; i++) {
+            (function (iso, wd) {
+              var b = document.createElement("button");
+              b.type = "button";
+              b.className = "mch-day" + (iso === sel ? " sel" : "") + (iso === today ? " today" : "");
+              b.dataset.date = iso;
+              var w = document.createElement("span");
+              w.className = "wd";
+              w.textContent = wd;
+              var n = document.createElement("span");
+              n.className = "dnum";
+              n.textContent = +iso.slice(8, 10);
+              b.appendChild(w);
+              b.appendChild(n);
+              b.setAttribute("aria-label", iso + (iso === today ? " 今天" : ""));
+              if (iso > forwardLimit()) b.disabled = true;
+              b.addEventListener("click", function () { setAdminDate(iso); });
+              week.appendChild(b);
+            })(shiftDate(mon, i), MCH_WD[i]);
+          }
+        }
+        /* 同月日切到相邻月（超月末夹到月末；超可约上限返回 null） */
+        function shiftMonthDate(iso, delta) {
+          var d = new Date(iso + "T12:00:00");
+          var target = new Date(d.getFullYear(), d.getMonth() + delta, 1);
+          var last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+          var dd = Math.min(d.getDate(), last);
+          var out = target.getFullYear() + "-" + String(target.getMonth() + 1).padStart(2, "0") + "-" + String(dd).padStart(2, "0");
+          if (out > forwardLimit()) return null;
+          return out;
         }
         function setAdminDate(iso) {
           $("admin-date").value = iso;
@@ -2031,6 +2141,23 @@
           setAdminDate(todayToronto());
         });
         $("month-expand-btn").addEventListener("click", toggleMonthGrid);
+        /* v87：手机版日历表头接线（与旧表头同逻辑：TODAY 回今天、日历按钮开日期选择、月份箭头换月、诊所下拉走同一筛选） */
+        $("mch-today").addEventListener("click", function () {
+          setAdminDate(todayToronto());
+        });
+        $("mch-cal").addEventListener("click", toggleMonthGrid);
+        $("mch-prev-month").addEventListener("click", function () {
+          var t = shiftMonthDate($("admin-date").value, -1);
+          if (t) setAdminDate(t);
+        });
+        $("mch-next-month").addEventListener("click", function () {
+          var t = shiftMonthDate($("admin-date").value, 1);
+          if (t) setAdminDate(t);
+        });
+        $("mch-clinic").addEventListener("change", function () {
+          $("admin-clinic").value = $("mch-clinic").value;
+          loadAdmin();
+        });
 
         /* ---------- admin list ---------- */
         /* v30：周视图一次拉整周（后端 admin 支持 dateFrom/dateTo）；列表/日历仍拉单日 */
@@ -2180,6 +2307,8 @@
         var CAL_GUTTER = 54; /* 左侧时间轴宽度 px */
         var apptView = "cal"; /* list | cal | week，默认日历（v33 起默认日历版） */
         function setView(v) {
+          /* v88：手机版没有列表视图——窄屏下切到列表时自动改到日历视图，不停在没有入口的列表上 */
+          if (v === "list" && window.innerWidth <= 600) v = "cal";
           var old = apptView;
           apptView = v;
           $("view-toggle-list").classList.toggle("active", v === "list");
