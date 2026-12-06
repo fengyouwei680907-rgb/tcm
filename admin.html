@@ -4107,15 +4107,16 @@
           grid.className = "pp-grid";
           var rows;
           if (state.role === "前台") {
-            /* v96：前台也能看保险信息（用户令：点开病人名显示保险公司/保险号/团体号） */
-            rows = [["姓名", pt && pt.name], ["电话", pt && pt.phone], ["邮箱", pt && pt.email], ["保险公司", pt && pt.insurer], ["保险号", pt && pt.memberNumber], ["团体号", pt && pt.groupNumber], ["推荐人", pt && pt.referrer]];
+            /* v96：前台也能看保险信息（用户令：点开病人名显示保险公司/保险号/团体号）；
+               v99：前台也看持有人姓名/关系/生日（报保险/直付时要用到）。 */
+            rows = [["姓名", pt && pt.name], ["电话", pt && pt.phone], ["邮箱", pt && pt.email], ["保险公司", pt && pt.insurer], ["保险号", pt && pt.memberNumber], ["团体号", pt && pt.groupNumber], ["持有人", pt && pt.policyholderName], ["与持有人关系", pt && pt.policyholderRelationship], ["持有人生日", pt && pt.policyholderDob], ["推荐人", pt && pt.referrer]];
           } else if (pt) {
             rows = [
               ["姓名", pt.name], ["电话", pt.phone], ["邮箱", pt.email],
               ["年龄", pt.age], ["性别", pt.gender], ["婚姻状况", pt.maritalStatus],
               ["生日", pt.dateOfBirth], ["职业", pt.occupation], ["地址", pt.address],
               ["家庭医生", pt.familyDoctor], ["保险公司", pt.insurer], ["保险号", pt.memberNumber],
-              ["团体号", pt.groupNumber], ["提醒偏好", pt.reminderPref], ["推荐人", pt.referrer], ["累计预约", pt.visitCount]
+              ["团体号", pt.groupNumber], ["持有人", pt.policyholderName], ["与持有人关系", pt.policyholderRelationship], ["持有人生日", pt.policyholderDob], ["提醒偏好", pt.reminderPref], ["推荐人", pt.referrer], ["累计预约", pt.visitCount]
             ];
           } else {
             rows = [["姓名", patientPanel.name], ["电话", (list[0] && list[0].phone) || ""], ["邮箱", patientPanel.email], ["推荐人", ""]];
