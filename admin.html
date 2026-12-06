@@ -900,11 +900,20 @@
               </select>
             </div>
           </div>
-          <div class="field">
-            <label for="block-date">日期 Date *</label>
-            <input type="date" id="block-date" />
-          </div>
           <div class="two-col">
+            <div class="field">
+              <label for="block-date">日期 Date *</label>
+              <input type="date" id="block-date" />
+            </div>
+            <div class="field">
+              <label for="block-enddate">结束日期 End date（留空只封一天）</label>
+              <input type="date" id="block-enddate" />
+            </div>
+          </div>
+          <div class="field">
+            <label><input type="checkbox" id="block-allday" /> 全天封 All day（整天都封，不用填时间）</label>
+          </div>
+          <div class="two-col" id="block-time-row">
             <div class="field">
               <label for="block-start">开始 Start *</label>
               <input type="time" id="block-start" value="09:00" />
@@ -2508,7 +2517,7 @@
             var bs = toMin(bl.start), be2 = toMin(bl.end);
             if (bs === null || be2 === null) return;
             if (bs < eMin && sMin < be2) {
-              out.push("与封时段重叠（" + (bl.start || "") + "–" + (bl.end || "") + (bl.reason ? "：" + bl.reason : "") + "）。");
+              out.push("与封时段重叠（" + (isAllDayBlock(bl) ? "全天" : (bl.start || "") + "–" + (bl.end || "")) + (bl.reason ? "：" + bl.reason : "") + "）。");
             }
           });
           return out;
@@ -2602,8 +2611,8 @@
             ov.className = "cal-blocked";
             ov.style.top = Math.round((cbs - CAL_GRID_START_MIN) * CAL_PX_MIN) + "px";
             ov.style.height = Math.max(Math.round((cbe - cbs) * CAL_PX_MIN) - 1, 20) + "px";
-            ov.textContent = "已封" + (bl.reason ? " · " + bl.reason : "");
-            ov.title = (bl.clinic || "") + " " + bl.start + "–" + bl.end + (bl.reason ? " " + bl.reason : "");
+            ov.textContent = "已封" + (isAllDayBlock(bl) ? " · 全天" : "") + (bl.reason ? " · " + bl.reason : "");
+            ov.title = (bl.clinic || "") + " " + (isAllDayBlock(bl) ? "全天" : bl.start + "–" + bl.end) + (bl.reason ? " " + bl.reason : "");
             grid.appendChild(ov);
           });
           /* 时间轴刻度与横线（每 30 分钟一行，8:00–20:00 共 25 个刻度） */
@@ -2873,8 +2882,8 @@
               ov.className = "week-blocked";
               ov.style.top = Math.round((cbs - WEEK_GRID_START_MIN) * WEEK_PX_MIN) + "px";
               ov.style.height = Math.max(Math.round((cbe - cbs) * WEEK_PX_MIN) - 1, 20) + "px";
-              ov.textContent = "已封" + (bl.reason ? " · " + bl.reason : "");
-              ov.title = (bl.clinic || "") + " " + bl.start + "–" + bl.end + (bl.reason ? " " + bl.reason : "");
+              ov.textContent = "已封" + (isAllDayBlock(bl) ? " · 全天" : "") + (bl.reason ? " · " + bl.reason : "");
+              ov.title = (bl.clinic || "") + " " + (isAllDayBlock(bl) ? "全天" : bl.start + "–" + bl.end) + (bl.reason ? " " + bl.reason : "");
               body.appendChild(ov);
               var cells = body.querySelectorAll(".week-cell");
               cells.forEach(function (c) {
@@ -5174,6 +5183,11 @@
           }
         }
 
+        /* v85：全天封的行后端写成 00:00–23:59，前端据此判断（不依赖后端新字段）。 */
+        function isAllDayBlock(bl) {
+          return bl && bl.start === "00:00" && bl.end === "23:59";
+        }
+
         function renderBlocks() {
           var list = $("block-list");
           list.innerHTML = "";
@@ -5186,7 +5200,7 @@
               (CLINIC_LABEL[bl.clinic] || bl.clinic || ""),
               (bl.doctor || "全部"),
               (bl.date || ""),
-              ((bl.start || "") + " – " + (bl.end || ""))
+              (isAllDayBlock(bl) ? "全天" : ((bl.start || "") + " – " + (bl.end || "")))
             ].filter(Boolean).join(" · ");
             var strong = document.createElement("b");
             strong.textContent = parts;
@@ -7633,6 +7647,13 @@
         /* ---------- block form ---------- */
         /* 用户一旦手动改过封时段日期，就不再自动跟随预约日期（程序里改 .value 不会触发 change，所以同步本身不会把这个开关误触）。 */
         $("block-date").addEventListener("change", function () { blockDateTouched = true; });
+        /* v85：全天封勾选后隐藏/禁用时间输入（不校验、不提交时间值）；取消勾选恢复。结束日期不参与自动同步，只同步开始日期。 */
+        $("block-allday").addEventListener("change", function () {
+          var allDay = $("block-allday").checked;
+          $("block-time-row").style.display = allDay ? "none" : "";
+          $("block-start").disabled = allDay;
+          $("block-end").disabled = allDay;
+        });
         $("block-form").addEventListener("submit", function (ev) {
           ev.preventDefault();
           hideError();
@@ -7643,30 +7664,68 @@
           var clinic = $("block-clinic").value;
           var doctor = $("block-doctor").value;
           var date = $("block-date").value;
+          var dateTo = $("block-enddate").value;
+          var allDay = $("block-allday").checked;
           var start = $("block-start").value;
           var end = $("block-end").value;
           var reason = $("block-reason").value.trim();
-          if (!clinic || !date || !start || !end) {
-            errEl.textContent = "请把诊所、日期、开始和结束时间都填好。";
+          if (!clinic || !date) {
+            errEl.textContent = "请把诊所和日期都填好。";
             errEl.classList.add("show");
             return;
           }
-          if (end <= start) {
+          if (!allDay && (!start || !end)) {
+            errEl.textContent = "请把开始和结束时间都填好（勾了「全天封」就不用填时间）。";
+            errEl.classList.add("show");
+            return;
+          }
+          if (!allDay && end <= start) {
             errEl.textContent = "结束时间要晚于开始时间。";
             errEl.classList.add("show");
             return;
           }
+          if (dateTo) {
+            if (dateTo < date) {
+              errEl.textContent = "结束日期不能早于开始日期。";
+              errEl.classList.add("show");
+              return;
+            }
+            /* 含两端逐日算天数：同一天是 1 天，上限 31 天。 */
+            var dayCount = Math.round((new Date(dateTo + "T12:00:00") - new Date(date + "T12:00:00")) / 86400000) + 1;
+            if (dayCount > 31) {
+              errEl.textContent = "一次最多封 31 天，请把结束日期往前提。";
+              errEl.classList.add("show");
+              return;
+            }
+          }
           var btn = $("block-submit");
           btn.disabled = true;
-          apiPost({
+          var payload = {
             action: "block", doctor: doctor, clinic: clinic,
-            date: date, start: start, end: end, reason: reason,
+            date: date, reason: reason,
             sessionToken: getSession()
-          }).then(function (res) {
+          };
+          if (allDay) {
+            payload.allDay = true;
+          } else {
+            payload.start = start;
+            payload.end = end;
+          }
+          if (dateTo) payload.dateTo = dateTo;
+          apiPost(payload).then(function (res) {
             btn.disabled = false;
             if (res && res.ok === true) {
+              var n = (res.count && res.count > 0) ? res.count : 1;
+              okEl.textContent = "已封好 " + n + " 天，病人端这段时段不再可约。";
               okEl.classList.add("show");
               $("block-reason").value = "";
+              $("block-enddate").value = "";
+              if (allDay) {
+                $("block-allday").checked = false;
+                $("block-time-row").style.display = "";
+                $("block-start").disabled = false;
+                $("block-end").disabled = false;
+              }
               refreshAdminData();
             } else {
               handleAdminError(res, "封时段失败");
