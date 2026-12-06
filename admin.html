@@ -4609,10 +4609,32 @@
           var form = document.createElement("div");
           form.className = "mini-form";
           form.dataset.kind = "resched";
-          var dateInput = document.createElement("input");
-          dateInput.type = "date";
-          dateInput.value = b.date;
-          dateInput.min = todayToronto();
+          /* v97：改期日期改用下拉菜单（用户令：已约的单子改日期时间，下拉菜单选日期和时间）。
+             只列该诊所未来 60 天内开门的日子（按营业时间表），每项带星期；当前预约日期若不在列内也补上，避免丢值。 */
+          var dateInput = document.createElement("select");
+          dateInput.setAttribute("aria-label", "日期");
+          (function fillDateOptions() {
+            var seen = {};
+            var opts = [];
+            var today = todayToronto();
+            for (var i = 0; i < 60; i++) {
+              var ds = shiftDate(today, i);
+              var wd = weekdayCn(ds);
+              var segs = (HOURS_BY_CLINIC[b.clinic] || {})[wd] || [];
+              if (!segs.length) continue;
+              opts.push(ds);
+              seen[ds] = true;
+            }
+            if (b.date && !seen[b.date]) { opts.unshift(b.date); seen[b.date] = true; }
+            opts.forEach(function (ds) {
+              var o = document.createElement("option");
+              o.value = ds;
+              o.textContent = ds + " " + weekdayCn(ds);
+              dateInput.appendChild(o);
+            });
+            dateInput.value = b.date;
+            if (!dateInput.value && dateInput.options.length) dateInput.value = dateInput.options[0].value;
+          })();
           form.appendChild(dateInput);
           var startSel = document.createElement("select");
           form.appendChild(startSel);
