@@ -398,16 +398,25 @@
       #receipt-body { border: 1px solid var(--line); border-radius: 8px; padding: 16px; background: #fff; }
       #receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
       #receipt-status { font-size: 13.5px; color: var(--accent); margin-top: 8px; min-height: 18px; }
-      @page { margin: 0; }
+      /* v91：打印统一入口（替代原来 v18 收据与 v23 病历两处 @media print——两处规则
+         互相串扰：收据弹窗残留 show 时会跟着病历一起印出来；#note-print-area 的
+         position:absolute 在多页病历上分页不可靠；@page margin:0 让内容贴纸边，
+         实体打印机裁掉边缘。打印前由 JS 在 body 上挂 printing-note / printing-receipt，
+         只印指定的那一块，其余一律隐藏；页边距 12mm，打印区 position:static，正常分页。 */
+      @page { margin: 12mm; }
       @media print {
         body { background: #fff; }
-        body > *:not(#receipt-modal):not(#note-print-area) { display: none !important; }
-        #receipt-modal.show { display: block !important; position: static; background: none; padding: 12mm; }
-        #receipt-modal.show, #receipt-modal.show * { visibility: visible; }
-        #receipt-modal.show .modal { box-shadow: none; max-width: none; padding: 0; }
-        #receipt-modal.show #receipt-title { display: none !important; }
-        #receipt-modal.show #receipt-actions, #receipt-modal.show #receipt-status, #receipt-modal.show #receipt-note-row { display: none !important; }
-        #receipt-body { border: none; padding: 0; }
+        body > * { display: none !important; }
+        body.printing-note > #note-print-area { display: block !important; position: static; width: auto; }
+        body.printing-receipt > #receipt-modal { display: block !important; position: static; background: none; padding: 0; }
+        body.printing-receipt > #receipt-modal .modal { box-shadow: none; max-width: none; padding: 0; }
+        body.printing-receipt #receipt-title { display: none !important; }
+        body.printing-receipt #receipt-actions, body.printing-receipt #receipt-status, body.printing-receipt #receipt-note-row { display: none !important; }
+        body.printing-receipt #receipt-body { border: none; padding: 0; }
+        /* 病历打印分页：标题不落单、段落可断、长段不断在栏内 */
+        #note-print-area h3 { break-after: avoid; }
+        #note-print-area p { overflow-wrap: break-word; }
+        #note-print-area .np-col { break-inside: auto; }
       }
 
       /* v7：病历与问卷 */
@@ -559,11 +568,7 @@
       #note-print-area h3 { font-size: 15px; margin: 18px 0 6px; border-bottom: 1px solid #999; padding-bottom: 4px; }
       #note-print-area p { font-size: 14px; line-height: 1.6; white-space: pre-wrap; margin: 0 0 10px; }
       #note-print-area .meta { font-size: 13px; color: #555; line-height: 1.6; margin-bottom: 12px; }
-      @media print {
-        body * { visibility: hidden; }
-        #note-print-area, #note-print-area * { visibility: visible; }
-        #note-print-area { display: block !important; position: absolute; left: 0; top: 0; width: 100%; }
-      }
+      /* v91：v23 的 @media print 块已删（与 v18 块冲突，见上方统一打印入口）。 */
     </style>
   </head>
   <body>
@@ -1130,9 +1135,11 @@
         <div id="note-form"></div>
         <p class="err" id="note-err"></p>
         <p class="ok-note" id="note-ok">已保存 ✓</p>
-        <div style="display:flex;gap:10px;margin-top:14px;">
+        <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
           <button type="button" class="submit-btn" id="note-save" style="flex:1;">保存病历</button>
           <button type="button" class="day-btn" id="note-download" style="padding:12px 18px;">Download</button>
+          <button type="button" class="day-btn" id="note-pdf" style="padding:12px 18px;">PDF</button>
+          <button type="button" class="day-btn" id="note-word" style="padding:12px 18px;">Word</button>
           <button type="button" class="day-btn" id="note-print" style="padding:12px 18px;">Print</button>
           <button type="button" class="day-btn" id="note-close" style="padding:12px 18px;">关闭</button>
         </div>
@@ -6618,9 +6625,12 @@
           headerApptDate: "Appointment Date", headerOccupation: "Occupation",
           headerAddress: "Address"
         };
-        /* v23：取字段标签（中文模式用后端译文，取不到时回英文原文）。 */
+        /* v23：取字段标签（中文模式用后端译文，取不到时回英文原文）。
+           v91：noteLangOverride 由导出（打印/PDF/Word）强制英文时用，覆盖当前视图语言。 */
+        var noteLangOverride = null;
         function noteLabel(key) {
-          if (noteState.viewLang === "zh" && noteState.translatedHeadings) {
+          var lang = noteLangOverride || noteState.viewLang;
+          if (lang === "zh" && noteState.translatedHeadings) {
             return noteState.translatedHeadings["h:" + key] || NOTE_LABELS_EN[key];
           }
           return NOTE_LABELS_EN[key];
@@ -7136,8 +7146,17 @@
           if (!text || !String(text).trim()) return "";
           return '<h3>' + escHtml(title) + '</h3><p>' + escHtml(String(text).trim()) + '</p>';
         }
-        function buildNoteRecordHtml() {
-          var d = noteState.viewLang === "zh" ? displayDraft() : collectDraft();
+        /* v91：lang 指定导出语言；不传时用当前视图语言。打印/PDF/Word 一律传 "en"
+           （打印件不含中文）。中文视图下英文版用英文原档 noteState.draft，绝不从
+           中文表单读回（否则会把中文译文写进英文原档）。 */
+        function buildNoteRecordHtml(lang) {
+          var useLang = lang || noteState.viewLang;
+          var prevOverride = noteLangOverride;
+          noteLangOverride = lang || null;
+          var d;
+          if (useLang === "zh") d = displayDraft();
+          else if (noteState.viewLang === "zh") d = noteState.draft;
+          else d = collectDraft();
           var b = noteState.booking || {};
           var addr = b.clinic === "Goderich" ? "62A West St, Goderich" : "279 Wharncliffe Rd N, Unit 220, London";
           /* 表头：病人基本资料 8 项（顺序与编辑器一致），空值显示 —；其后是服务与医师 */
@@ -7193,14 +7212,21 @@
           }
           if (d.selfCare.length) plan.push(noteLabel("selfCare") + ": " + d.selfCare.join("; "));
           right += noteSectionHtml(noteLabel("planSection"), plan.join("\n"));
-          var consentText = noteState.viewLang === "zh" ? (noteState.translatedConsent || noteState.consent) : noteState.consent;
+          var consentText = useLang === "zh" ? (noteState.translatedConsent || noteState.consent) : noteState.consent;
           right += noteSectionHtml(noteLabel("consentSection"), consentText || "");
           h += '<div class="np-cols"><div class="np-col">' + left + '</div><div class="np-col">' + right + '</div></div>';
           if (d.signature) h += '<p style="margin-top:20px;">' + escHtml(noteLabel("signatureLine")) + ': ' + escHtml(d.signature) + '</p>';
+          noteLangOverride = prevOverride;
           return h;
         }
+        /* v91：病历文件名（Download / PDF / Word 共用同一前缀）。 */
+        function noteFileBase() {
+          var b = noteState.booking || {};
+          var safeName = String(b.name || "patient").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+          return "Medical-Record-" + safeName + "-" + (b.date || "");
+        }
         function downloadNote() {
-          var inner = buildNoteRecordHtml();
+          var inner = buildNoteRecordHtml("en"); /* v91：下载件与打印件一致，用英文版 */
           var doc = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Medical Record — ' +
             escHtml((noteState.booking || {}).name || "") + '</title>' +
             '<style>body{font-family:Arial,Helvetica,sans-serif;color:#222;margin:0;padding:24px;max-width:680px}' +
@@ -7210,9 +7236,7 @@
             '.meta{font-size:13px;color:#555;line-height:1.6;margin-bottom:12px}' +
             '.np-cols{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}.np-col{min-width:0}' +
             '@media print{body{padding:0}}</style></head><body>' + inner + '</body></html>';
-          var b = noteState.booking || {};
-          var safeName = String(b.name || "patient").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-          var fname = "Medical-Record-" + safeName + "-" + (b.date || "") + ".html";
+          var fname = noteFileBase() + ".html";
           var blob = new Blob([doc], { type: "text/html;charset=utf-8" });
           var a = document.createElement("a");
           a.href = URL.createObjectURL(blob);
@@ -7221,11 +7245,274 @@
           a.click();
           setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
         }
-        function printNote() {
-          $("note-print-area").innerHTML = buildNoteRecordHtml();
+        /* v91：打印前在 body 上挂 printing-note / printing-receipt，打印 CSS 只印
+           指定的那一块（收据弹窗残留 show 时不再跟着病历一起印出来）。afterprint
+           后清掉；10 秒兜底清理（个别浏览器不触发 afterprint）。 */
+        function printWithClass(cls) {
+          document.body.classList.add(cls);
+          var done = false;
+          function cleanup() {
+            if (done) return;
+            done = true;
+            document.body.classList.remove(cls);
+            window.removeEventListener("afterprint", cleanup);
+          }
+          window.addEventListener("afterprint", cleanup);
+          setTimeout(cleanup, 10000);
           window.print();
         }
+        function printNote() {
+          $("note-print-area").innerHTML = buildNoteRecordHtml("en");
+          printWithClass("printing-note");
+        }
+        /* ---------- v91：病历下载 PDF / Word（与打印共用同一份 buildNoteRecordHtml("en")） ---------- */
+
+        /* 把病历 HTML 解析成结构（表头 + 左右两栏 + 签名行），供 PDF 与 Word 共用；
+           内容与打印件同一份，不另写一套。 */
+        function parseNoteRecordHtml(html) {
+          var doc = new DOMParser().parseFromString(html, "text/html");
+          var model = { title: "", subtitle: "", metaLines: [], left: [], right: [], signature: "" };
+          var h1 = doc.querySelector("h1");
+          if (h1) model.title = (h1.textContent || "").trim();
+          var h2 = doc.querySelector("h2");
+          if (h2) model.subtitle = (h2.textContent || "").trim();
+          Array.prototype.forEach.call(doc.querySelectorAll(".meta"), function (m) {
+            m.innerHTML.split(/<br\s*\/?>/i).forEach(function (seg) {
+              /* innerHTML 里的 &amp; 等实体要先解码，否则 PDF/Word 里会原样印出 &amp; */
+              var ta = doc.createElement("textarea");
+              ta.innerHTML = seg.replace(/<[^>]+>/g, "");
+              var t = ta.value.trim();
+              if (t) model.metaLines.push(t);
+            });
+          });
+          function sectionsOf(col) {
+            var secs = [];
+            var cur = null;
+            Array.prototype.forEach.call(col ? col.children : [], function (el) {
+              if (el.tagName === "H3") { cur = { heading: (el.textContent || "").trim(), text: "" }; secs.push(cur); }
+              else if (el.tagName === "P" && cur) { cur.text = (el.textContent || "").trim(); }
+            });
+            return secs;
+          }
+          var cols = doc.querySelectorAll(".np-cols > .np-col");
+          if (cols[0]) model.left = sectionsOf(cols[0]);
+          if (cols[1]) model.right = sectionsOf(cols[1]);
+          var sig = doc.querySelector("body > p");
+          if (sig) model.signature = (sig.textContent || "").trim();
+          return model;
+        }
+
+        /* v91：PDF 排版（纯函数，不依赖 jsPDF；splitFn 由调用方传入——生产用 jsPDF 的
+           splitTextToSize，测试用简易分行）。Letter 纸，两栏与打印一致，标题/表头通栏，
+           签名行在两栏之后。返回每页的绘制指令（文字行与标题下划线）。 */
+        var NOTE_PDF = { pageW: 612, pageH: 792, margin: 54, top: 48, bottom: 48, colGap: 24 };
+        function notePdfSanitize(s) {
+          /* jsPDF 标准字体是 WinAnsi 编码：拉丁文、— – ‘’“”•…€ 都能印，中文等一律换成 ?（打印本就是英文版）。 */
+          return String(s || "").replace(/[^\x00-\xFF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026\u20AC]/g, "?");
+        }
+        function layoutNotePdf(model, splitFn) {
+          var o = NOTE_PDF;
+          var contentW = o.pageW - o.margin * 2;
+          var colW = (contentW - o.colGap) / 2;
+          var leftX = o.margin, rightX = o.margin + colW + o.colGap;
+          var bottom = o.pageH - o.bottom;
+          var pages = [];
+          var page = null, yL = 0, yR = 0;
+          function newPage() {
+            page = { items: [] };
+            pages.push(page);
+            yL = o.top; yR = o.top;
+          }
+          function textItem(x, y, text, font, size, color) {
+            page.items.push({ kind: "text", x: x, y: y, text: text, font: font, size: size, color: color });
+          }
+          function ruleItem(x, y, w) {
+            page.items.push({ kind: "rule", x1: x, y1: y, x2: x + w, y2: y });
+          }
+          function flatten(sections, x) {
+            var units = [];
+            sections.forEach(function (sec) {
+              units.push({ kind: "head", heading: sec.heading, h: 20, x: x });
+              var paras = String(sec.text || "").split(/\n\s*\n/);
+              paras.forEach(function (para, pi) {
+                if (pi > 0) units.push({ kind: "gap", h: 6, x: x });
+                para.split("\n").forEach(function (ln) {
+                  if (!ln.trim()) return;
+                  splitFn(ln, colW, 10).forEach(function (w) { units.push({ kind: "line", text: w, h: 15, x: x }); });
+                });
+              });
+              units.push({ kind: "gap", h: 8, x: x });
+            });
+            return units;
+          }
+          newPage();
+          var y = o.top;
+          if (model.title) { textItem(o.margin, y + 16, model.title, "bold", 16, 0x222222); y += 22; }
+          if (model.subtitle) { textItem(o.margin, y + 12, model.subtitle, "normal", 12, 0x555555); y += 18; }
+          model.metaLines.forEach(function (ln) {
+            splitFn(ln, contentW, 10).forEach(function (wline) {
+              textItem(o.margin, y + 10, wline, "normal", 10, 0x555555); y += 14;
+            });
+          });
+          y += 6;
+          yL = y; yR = y;
+          var leftUnits = flatten(model.left, leftX);
+          var rightUnits = flatten(model.right, rightX);
+          var li = 0, ri = 0;
+          function fillColumn(units, idx, yCur) {
+            while (idx < units.length) {
+              var u = units[idx];
+              if (u.kind === "head") {
+                var nextLine = units[idx + 1];
+                if (yCur + u.h + (nextLine ? nextLine.h : 0) > bottom) break; /* 标题不落单 */
+              } else if (yCur + u.h > bottom) break;
+              if (u.kind === "head") {
+                textItem(u.x, yCur + 11, u.heading, "bold", 11, 0x222222);
+                ruleItem(u.x, yCur + 15, colW);
+              } else if (u.kind === "line") {
+                textItem(u.x, yCur + 10, u.text, "normal", 10, 0x222222);
+              }
+              yCur += u.h; idx++;
+            }
+            return { idx: idx, y: yCur };
+          }
+          while (li < leftUnits.length || ri < rightUnits.length) {
+            var fl = fillColumn(leftUnits, li, yL);
+            li = fl.idx; yL = fl.y;
+            var fr = fillColumn(rightUnits, ri, yR);
+            ri = fr.idx; yR = fr.y;
+            if (li < leftUnits.length || ri < rightUnits.length) newPage();
+          }
+          if (model.signature) {
+            var sigY = Math.max(yL, yR) + 20;
+            if (sigY + 10 > bottom) { newPage(); sigY = o.top + 10; }
+            textItem(o.margin, sigY, model.signature, "normal", 10, 0x222222);
+          }
+          return { pages: pages };
+        }
+
+        /* v91：jsPDF 惰性加载（只在第一次点 PDF 时拉 CDN，不拖慢后台首页）。
+           CDN：cdnjs jsPDF 2.5.1 UMD —— https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js
+           只用 jsPDF 核心文字接口（text / splitTextToSize），PDF 里是真文字、可选可搜，不转图片。 */
+        var NOTE_PDF_CDN = "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";
+        var notePdfLoader = null;
+        function loadJsPdf() {
+          if (window.jspdf && window.jspdf.jsPDF) return Promise.resolve();
+          if (notePdfLoader) return notePdfLoader;
+          notePdfLoader = new Promise(function (resolve, reject) {
+            var finished = false;
+            var timer = setTimeout(function () { fail("jsPDF 加载超时，请检查网络后重试"); }, 20000);
+            function fail(msg) {
+              if (finished) return;
+              finished = true;
+              clearTimeout(timer);
+              notePdfLoader = null;
+              reject(new Error(msg));
+            }
+            var s = document.createElement("script");
+            s.src = NOTE_PDF_CDN;
+            s.onload = function () {
+              if (finished) return;
+              finished = true;
+              clearTimeout(timer);
+              if (window.jspdf && window.jspdf.jsPDF) resolve();
+              else { notePdfLoader = null; reject(new Error("jsPDF 加载后不可用")); }
+            };
+            s.onerror = function () { fail("jsPDF 加载失败，请检查网络后重试"); };
+            document.head.appendChild(s);
+          });
+          return notePdfLoader;
+        }
+        function renderNotePdf(model) {
+          var doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter", compress: true });
+          function splitFn(text, maxW, size) {
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(size);
+            return doc.splitTextToSize(notePdfSanitize(text), maxW);
+          }
+          var layout = layoutNotePdf(model, splitFn);
+          layout.pages.forEach(function (pg, pi) {
+            if (pi > 0) doc.addPage("letter");
+            pg.items.forEach(function (it) {
+              if (it.kind === "text") {
+                doc.setFont("helvetica", it.font === "bold" ? "bold" : "normal");
+                doc.setFontSize(it.size);
+                doc.setTextColor((it.color >> 16) & 255, (it.color >> 8) & 255, it.color & 255);
+                doc.text(notePdfSanitize(it.text), it.x, it.y);
+              } else if (it.kind === "rule") {
+                doc.setDrawColor(153, 153, 153);
+                doc.setLineWidth(0.75);
+                doc.line(it.x1, it.y1, it.x2, it.y2);
+              }
+            });
+          });
+          return doc;
+        }
+        function downloadNotePdf() {
+          var btn = $("note-pdf");
+          var errEl = $("note-err");
+          if (errEl) errEl.classList.remove("show");
+          if (btn) btn.disabled = true;
+          loadJsPdf().then(function () {
+            var model = parseNoteRecordHtml(buildNoteRecordHtml("en"));
+            var doc = renderNotePdf(model);
+            doc.save(noteFileBase() + ".pdf");
+            if (btn) btn.disabled = false;
+          }).catch(function (e) {
+            if (btn) btn.disabled = false;
+            if (errEl) {
+              errEl.textContent = "PDF 下载失败：" + (e && e.message ? e.message : "请检查网络后重试");
+              errEl.classList.add("show");
+            }
+          });
+        }
+
+        /* v91：Word 下载（.doc，Word HTML：表格做两栏，Word 直接打开，无需任何库；
+           CSS grid 在 Word 里不支持，所以两栏改用无边框表格，与打印版式一致）。 */
+        function buildNoteWordHtml(inner) {
+          var model = parseNoteRecordHtml(inner);
+          function sectionHtml(sec) {
+            var h = '<p style="font-size:11pt;font-weight:bold;border-bottom:1pt solid #999999;padding-bottom:2pt;margin:12pt 0 4pt 0;">' + escHtml(sec.heading) + '</p>';
+            (sec.text || "").split("\n").forEach(function (ln) {
+              if (!ln.trim()) return;
+              h += '<p style="font-size:11pt;line-height:1.5;margin:0 0 6pt 0;">' + escHtml(ln) + '</p>';
+            });
+            return h;
+          }
+          var leftHtml = model.left.map(sectionHtml).join("");
+          var rightHtml = model.right.map(sectionHtml).join("");
+          var metaHtml = model.metaLines.map(function (ln) {
+            return '<p style="font-size:10pt;color:#555555;line-height:1.5;margin:0;">' + escHtml(ln) + '</p>';
+          }).join("");
+          var sigHtml = model.signature ? '<p style="font-size:11pt;margin:16pt 0 0 0;">' + escHtml(model.signature) + '</p>' : "";
+          var body = '<p style="font-size:16pt;font-weight:bold;margin:0 0 3pt 0;">' + escHtml(model.title) + '</p>' +
+            '<p style="font-size:12pt;color:#555555;margin:0 0 8pt 0;">' + escHtml(model.subtitle) + '</p>' +
+            metaHtml +
+            '<table style="width:100%;border-collapse:collapse;margin-top:8pt;"><tr>' +
+            '<td style="width:50%;vertical-align:top;padding:0 12pt 0 0;">' + leftHtml + '</td>' +
+            '<td style="width:50%;vertical-align:top;padding:0 0 0 12pt;">' + rightHtml + '</td>' +
+            '</tr></table>' + sigHtml;
+          return '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">' +
+            '<head><meta charset="utf-8"><title>Medical Record</title>' +
+            '<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->' +
+            '<style>body{font-family:Arial,Helvetica,sans-serif;color:#222222;} p{margin:0;}</style>' +
+            '</head><body>' + body + '</body></html>';
+        }
+        function downloadNoteWord() {
+          var inner = buildNoteRecordHtml("en");
+          var wordDoc = buildNoteWordHtml(inner);
+          var blob = new Blob(["\ufeff" + wordDoc], { type: "application/msword;charset=utf-8" });
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = noteFileBase() + ".doc";
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        }
+
         $("note-download").addEventListener("click", downloadNote);
+        $("note-pdf").addEventListener("click", downloadNotePdf);
+        $("note-word").addEventListener("click", downloadNoteWord);
         $("note-print").addEventListener("click", printNote);
 
         /* ---------- v7：病人表单查看 ---------- */
@@ -7354,9 +7641,9 @@
         });
         $("receipt-print").addEventListener("click", function () {
           if ($("receipt-note").value !== receiptNoteLoaded) {
-            saveReceiptNote().then(function (ok) { if (ok) window.print(); });
+            saveReceiptNote().then(function (ok) { if (ok) printWithClass("printing-receipt"); });
           } else {
-            window.print();
+            printWithClass("printing-receipt");
           }
         });
         $("receipt-email").addEventListener("click", function () {
