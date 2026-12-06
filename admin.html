@@ -404,16 +404,18 @@
       #receipt-status { font-size: 13.5px; color: var(--accent); margin-top: 8px; min-height: 18px; }
       /* v91：打印统一入口（替代原来 v18 收据与 v23 病历两处 @media print——两处规则
          互相串扰：收据弹窗残留 show 时会跟着病历一起印出来；#note-print-area 的
-         position:absolute 在多页病历上分页不可靠；@page margin:0 让内容贴纸边，
-         实体打印机裁掉边缘。打印前由 JS 在 body 上挂 printing-note / printing-receipt，
-         只印指定的那一块，其余一律隐藏；页边距 12mm，打印区 position:static，正常分页。 */
-      @page { margin: 12mm; }
+         position:absolute 在多页病历上分页不可靠；打印前由 JS 在 body 上挂 printing-note / printing-receipt，
+         只印指定的那一块，其余一律隐藏；打印区 position:static，正常分页。
+         v96：@page margin:0 去掉浏览器自动加的页眉页脚（页顶“诊所后台 · Harmony TCM Wellness”、
+         页底网址/日期/页码）；12mm 安全边距改由打印区自身的 padding 提供，内容不贴纸边、
+         实体打印机不裁边缘。 */
+      @page { margin: 0; }
       @media print {
         body { background: #fff; }
         body > * { display: none !important; }
-        body.printing-note > #note-print-area { display: block !important; position: static; width: auto; }
+        body.printing-note > #note-print-area { display: block !important; position: static; width: auto; padding: 12mm; }
         body.printing-receipt > #receipt-modal { display: block !important; position: static; background: none; padding: 0; }
-        body.printing-receipt > #receipt-modal .modal { box-shadow: none; max-width: none; padding: 0; }
+        body.printing-receipt > #receipt-modal .modal { box-shadow: none; max-width: none; padding: 12mm; }
         body.printing-receipt #receipt-title { display: none !important; }
         body.printing-receipt #receipt-actions, body.printing-receipt #receipt-status, body.printing-receipt #receipt-note-row { display: none !important; }
         body.printing-receipt #receipt-body { border: none; padding: 0; }
