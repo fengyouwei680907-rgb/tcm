@@ -338,6 +338,15 @@
       .pay-opt input[type="number"] { width: 88px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13.5px; }
       .pay-opt input[type="number"]:disabled { opacity: .45; }
       .pay-sum { font-size: 13.5px; color: var(--ink-soft); }
+      /* v84：打折区（优惠码 / 百分比 / 固定金额，三选一；仿 ClinicSense 发票的折扣行） */
+      .discount-box { flex-basis: 100%; border: 1px dashed var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 13.5px; }
+      .discount-box .discount-title { flex-basis: 100%; font-weight: 700; }
+      .discount-box input[type="text"], .discount-box input[type="number"] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13.5px; }
+      .discount-box input[type="text"] { width: 210px; }
+      .discount-box input[type="number"] { width: 88px; }
+      .discount-box select { padding: 6px 4px; border: 1px solid var(--line); border-radius: 6px; font-size: 13.5px; background: var(--surface); color: var(--ink); }
+      .discount-box .discount-msg { flex-basis: 100%; color: var(--ink-soft); }
+      .discount-box .discount-msg.err { color: var(--danger); }
       /* v33：病人面板（日历/周视图点病人名） */
       .patient-panel { max-width: 880px; max-height: 88vh; overflow-y: auto; }
       .pp-section { margin: 0 0 18px; }
@@ -4211,6 +4220,106 @@
           newFold.body.appendChild(newRow);
           body.appendChild(newFold.section);
         }
+        /* v84：打折区（仿 ClinicSense 发票的折扣行）——优惠码 / 百分比 / 固定金额三选一，
+           调 applyDiscount；成功后调 refreshFn 刷新（应付价随之更新）。原价取后端 originalPrice，
+           没有时按服务表价格兜底。只用于未付单（已付单须先撤销已付，后端也会报 already_paid）。 */
+        var DISCOUNT_ERR = {
+          invalid_format: "优惠码格式不对（应为 HARMONY-2字母+年月日）。",
+          not_yet_valid: "优惠码还没到生效日期。",
+          expired: "优惠码已过期（只在发码后一周内有效）。",
+          invalid_discount: "折扣不对：百分比填 1–100，固定金额要大于 0、小于原价。",
+          already_paid: "这单已经付过了，不能再打折（要改先撤销已付）。",
+          already_cancelled: "这单已取消。",
+          not_found: "找不到这条预约。",
+          forbidden: "没有权限。"
+        };
+        function discountOriginalPrice(b) {
+          var orig = Number(b.originalPrice);
+          if (orig > 0) return orig;
+          var svc = null;
+          (state.services || []).forEach(function (s) { if (s.name === b.type) svc = s; });
+          if (svc && Number(svc.price) > 0) return Number(svc.price);
+          return Number(b.finalPrice) || 0;
+        }
+        function buildDiscountBox(b, refreshFn) {
+          var orig = discountOriginalPrice(b);
+          var final = Number(b.finalPrice) || 0;
+          var box = document.createElement("div");
+          box.className = "discount-box";
+          box.dataset.kind = "discount";
+          var title = document.createElement("div");
+          title.className = "discount-title";
+          title.textContent = "打折" + (orig > final ? "（原价 $" + orig.toFixed(2) + " · 已打折，应付 $" + final.toFixed(2) + (b.promoCode ? " · 优惠码 " + b.promoCode : "") + "）" : "（原价 $" + orig.toFixed(2) + "）");
+          box.appendChild(title);
+          var msg = document.createElement("div");
+          msg.className = "discount-msg";
+          function applyDiscount(body) {
+            msg.classList.remove("err");
+            msg.textContent = "正在打折…";
+            var payload = { action: "applyDiscount", bookingId: b.bookingId, sessionToken: getSession() };
+            Object.keys(body).forEach(function (k) { payload[k] = body[k]; });
+            apiPost(payload).then(function (r) {
+              if (r && r.ok === true) { refreshFn(); }
+              else { msg.classList.add("err"); msg.textContent = "打折失败：" + (DISCOUNT_ERR[(r && r.error) || ""] || "请再试一次。"); }
+            }).catch(function () { msg.classList.add("err"); msg.textContent = "网络异常，打折没有成功，请再试一次。"; });
+          }
+          /* 优惠码行：每日优惠码 HARMONY-2字母+年月日，9 折，一周内有效 */
+          var promoLabel = document.createElement("span");
+          promoLabel.textContent = "优惠码";
+          box.appendChild(promoLabel);
+          var promoInput = document.createElement("input");
+          promoInput.type = "text";
+          promoInput.placeholder = "如 HARMONY-AB20261205";
+          promoInput.setAttribute("aria-label", "优惠码");
+          box.appendChild(promoInput);
+          var promoBtn = document.createElement("button");
+          promoBtn.type = "button";
+          promoBtn.className = "pay-btn";
+          promoBtn.textContent = "用优惠码打折";
+          promoBtn.addEventListener("click", function () {
+            var code = promoInput.value.trim().toUpperCase();
+            if (!code) { msg.classList.add("err"); msg.textContent = "请先输入优惠码。"; return; }
+            applyDiscount({ promoCode: code });
+          });
+          box.appendChild(promoBtn);
+          /* 手动打折行：数字 + %/$ 切换（% 输 10 = 打 9 折；$ 输 20 = 减 $20） */
+          var manualLabel = document.createElement("span");
+          manualLabel.textContent = "或直接打折";
+          box.appendChild(manualLabel);
+          var numInput = document.createElement("input");
+          numInput.type = "number";
+          numInput.min = "0";
+          numInput.step = "0.01";
+          numInput.placeholder = "数字";
+          numInput.setAttribute("aria-label", "打折数字");
+          box.appendChild(numInput);
+          var modeSel = document.createElement("select");
+          modeSel.setAttribute("aria-label", "打折方式");
+          [["%", "%（百分比）"], ["$", "$（固定金额）"]].forEach(function (kv) {
+            var o = document.createElement("option");
+            o.value = kv[0];
+            o.textContent = kv[1];
+            modeSel.appendChild(o);
+          });
+          box.appendChild(modeSel);
+          var manualBtn = document.createElement("button");
+          manualBtn.type = "button";
+          manualBtn.className = "pay-btn";
+          manualBtn.textContent = "打折";
+          manualBtn.addEventListener("click", function () {
+            var v = Number(numInput.value);
+            if (modeSel.value === "%") {
+              if (isNaN(v) || v <= 0 || v > 100) { msg.classList.add("err"); msg.textContent = "百分比填 1–100（如 10 = 打 9 折）。"; return; }
+              applyDiscount({ discountPct: v });
+            } else {
+              if (isNaN(v) || v <= 0 || v >= orig) { msg.classList.add("err"); msg.textContent = "固定金额要大于 0、小于原价 $" + orig.toFixed(2) + "。"; return; }
+              applyDiscount({ discountAmount: Math.round(v * 100) / 100 });
+            }
+          });
+          box.appendChild(manualBtn);
+          box.appendChild(msg);
+          return box;
+        }
         /* 标记已付小表单（单方式 + 金额 + 中药；沿用 markPaid，v27 中药一起提交） */
         function ppShowPayForm(div, b) {
           var old = div.querySelector(".mini-form[data-kind='pay']");
@@ -4253,13 +4362,15 @@
           herbNameInput.placeholder = "如 六味地黄丸";
           herbNameInput.setAttribute("aria-label", "中药名");
           form.appendChild(herbNameInput);
+          /* v84：打折区（优惠码/百分比/固定金额；成功后刷新面板，应付价随之更新） */
+          form.appendChild(buildDiscountBox(b, refreshPanelAndCalendar));
           var saveBtn = document.createElement("button");
           saveBtn.type = "button";
           saveBtn.className = "pay-btn";
           saveBtn.textContent = "确认已付";
           saveBtn.addEventListener("click", function () {
             var amount = Number(amtInput.value);
-            if (isNaN(amount) || amount <= 0) { showError("请填写大于 0 的实收金额。"); return; }
+            if (isNaN(amount) || amount < 0) { showError("实收金额不能是负数（0 表示免费结清）。"); return; }
             var herb = Math.max(0, Number(herbInput.value) || 0);
             saveBtn.disabled = true;
             var herbName = herbNameInput.value.trim();
@@ -4653,7 +4764,7 @@
           if (b.phone) meta.push("电话 " + b.phone);
           if (b.email) meta.push("邮箱 " + b.email);
           meta.push("主诉：" + (b.complaint || "（未填）"));
-          meta.push((b.promoCode ? "优惠码 " + b.promoCode + " · " : "") + "应付 $" + b.finalPrice);
+          meta.push((b.promoCode ? "优惠码 " + b.promoCode + " · " : "") + (Number(b.originalPrice) > Number(b.finalPrice) ? "原价 $" + b.originalPrice + " · " : "") + "应付 $" + b.finalPrice);
           /* v11：取消类型与取消费用（W/X/Y 列） */
           if (b.cancelType) {
             meta.push("取消：" + b.cancelType + (Number(b.cancelFee) > 0 ? " · 取消费 " + fmtMoney(b.cancelFee) + " " + (b.cancelFeeStatus || "") : ""));
@@ -4754,6 +4865,8 @@
               var payForm = document.createElement("div");
               payForm.className = "pay-form";
               var price = Number(b.finalPrice) || 0;
+              /* v84：打折区（优惠码/百分比/固定金额；成功后刷新，应付价随之更新） */
+              payForm.appendChild(buildDiscountBox(b, refreshAdminData));
               var payInputs = {};
               PAY_METHODS.forEach(function (m) {
                 var row = document.createElement("label");
@@ -4817,6 +4930,8 @@
                 var hst = Math.round(herb * 13) / 100;
                 sumLine.textContent = "应付 $" + price.toFixed(2) + " · 实收 $" + total.toFixed(2) + (disc > 0 ? " · 折扣 $" + disc.toFixed(2) : "") +
                   (herb > 0 ? " · 中药 $" + herb.toFixed(2) + " · HST $" + hst.toFixed(2) : "");
+                /* v84：实收 $0 时按钮文案改为 $0 结清（mark 在下面创建，首次调用时还不存在，先判空） */
+                if (typeof mark !== "undefined" && mark) mark.textContent = total === 0 ? "标记已付 · $0 结清" : "标记已付";
               }
               updatePaySummary();
               payForm.appendChild(sumLine);
@@ -4828,11 +4943,12 @@
                 var payments = [];
                 PAY_METHODS.forEach(function (mm) {
                   if (payInputs[mm].cb.checked) {
+                    /* v84：金额可为 0（$0 收款即结清）；勾选了方式、金额留空按 0 算 */
                     var a = Number(payInputs[mm].amt.value) || 0;
-                    if (a > 0) payments.push({ method: mm, amount: a });
+                    payments.push({ method: mm, amount: Math.round(a * 100) / 100 });
                   }
                 });
-                if (!payments.length) { showError("请至少勾选一种付款方式并填写金额。"); return; }
+                if (!payments.length) { showError("请至少勾选一种付款方式。"); return; }
                 /* v27：中药金额随收款一起提交（> 0 才传；留空/0 表示没有中药）。v72：中药名同理（填了就传）。 */
                 var herbAmt = Math.max(0, Number(herbInput.value) || 0);
                 var payBody = { action: "markPaid", bookingId: b.bookingId, payments: payments, sessionToken: getSession() };
