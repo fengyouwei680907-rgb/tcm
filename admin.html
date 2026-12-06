@@ -373,12 +373,14 @@
       #receipt-body { border: 1px solid var(--line); border-radius: 8px; padding: 16px; background: #fff; }
       #receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
       #receipt-status { font-size: 13.5px; color: var(--accent); margin-top: 8px; min-height: 18px; }
+      @page { margin: 0; }
       @media print {
         body { background: #fff; }
         body > *:not(#receipt-modal):not(#note-print-area) { display: none !important; }
-        #receipt-modal.show { display: block !important; position: static; background: none; padding: 0; }
+        #receipt-modal.show { display: block !important; position: static; background: none; padding: 12mm; }
         #receipt-modal.show, #receipt-modal.show * { visibility: visible; }
         #receipt-modal.show .modal { box-shadow: none; max-width: none; padding: 0; }
+        #receipt-modal.show #receipt-title { display: none !important; }
         #receipt-modal.show #receipt-actions, #receipt-modal.show #receipt-status, #receipt-modal.show #receipt-note-row { display: none !important; }
         #receipt-body { border: none; padding: 0; }
       }
