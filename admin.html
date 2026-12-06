@@ -4107,8 +4107,8 @@
           grid.className = "pp-grid";
           var rows;
           if (state.role === "前台") {
-            /* v79：前台也看得到推荐人一行（后端 patientDetail 前台只拿姓名/电话/邮箱，介绍人无来源时显示“—”） */
-            rows = [["姓名", pt && pt.name], ["电话", pt && pt.phone], ["邮箱", pt && pt.email], ["推荐人", pt && pt.referrer]];
+            /* v96：前台也能看保险信息（用户令：点开病人名显示保险公司/保险号/团体号） */
+            rows = [["姓名", pt && pt.name], ["电话", pt && pt.phone], ["邮箱", pt && pt.email], ["保险公司", pt && pt.insurer], ["保险号", pt && pt.memberNumber], ["团体号", pt && pt.groupNumber], ["推荐人", pt && pt.referrer]];
           } else if (pt) {
             rows = [
               ["姓名", pt.name], ["电话", pt.phone], ["邮箱", pt.email],
