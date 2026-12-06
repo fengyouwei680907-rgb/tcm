@@ -375,10 +375,11 @@
       #receipt-status { font-size: 13.5px; color: var(--accent); margin-top: 8px; min-height: 18px; }
       @media print {
         body { background: #fff; }
-        body > *:not(#receipt-modal) { display: none !important; }
-        #receipt-modal { display: block !important; position: static; background: none; padding: 0; }
-        #receipt-modal .modal { box-shadow: none; max-width: none; padding: 0; }
-        #receipt-actions, #receipt-status, #receipt-note-row { display: none !important; }
+        body > *:not(#receipt-modal):not(#note-print-area) { display: none !important; }
+        #receipt-modal.show { display: block !important; position: static; background: none; padding: 0; }
+        #receipt-modal.show, #receipt-modal.show * { visibility: visible; }
+        #receipt-modal.show .modal { box-shadow: none; max-width: none; padding: 0; }
+        #receipt-modal.show #receipt-actions, #receipt-modal.show #receipt-status, #receipt-modal.show #receipt-note-row { display: none !important; }
         #receipt-body { border: none; padding: 0; }
       }
 
@@ -514,7 +515,7 @@
       @media print {
         body * { visibility: hidden; }
         #note-print-area, #note-print-area * { visibility: visible; }
-        #note-print-area { display: block; position: absolute; left: 0; top: 0; width: 100%; }
+        #note-print-area { display: block !important; position: absolute; left: 0; top: 0; width: 100%; }
       }
     </style>
   </head>
