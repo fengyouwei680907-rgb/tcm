@@ -130,13 +130,16 @@
       .appt.open .appt-head .name { text-decoration: none; }
       .appt-head .chev { margin-left: auto; color: var(--ink-soft); font-size: 14px; flex: none; }
       .appt-detail { margin-top: 12px; }
+      /* v92：详情页顶部服务下拉（替换原来的服务标签；与通知勾选并排） */
+      .appt-detail .top .svc-select { font-size: 13px; padding: 3px 6px; max-width: 250px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+      .appt-detail .top label { font-size: 12px; color: var(--ink-soft); }
       .appt-detail.hidden { display: none; }
       /* v36：日历/周视图就地展开的详情（外层套 .appt，复用列表展开详情的样式） */
       .cal-detail { margin-top: 14px; }
       .cal-detail-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; margin-bottom: 4px; }
       .cal-detail-head .t { font-size: 16px; font-weight: 800; }
       .cal-detail-head .n { font-size: 16px; font-weight: 700; color: var(--accent); }
-      .cal-detail-head .collapse-btn { margin-left: auto; }
+      /* v93：.collapse-btn 已随“收起”按钮移除 */
       /* 列表 / 日历切换（ClinicSense 日历视图） */
       .view-toggle { display: inline-flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; margin-bottom: 12px; }
       .view-toggle button { border: 0; background: var(--surface); color: var(--ink); padding: 7px 18px; cursor: pointer; font: inherit; font-size: 14px; }
@@ -433,6 +436,10 @@
         font-weight: 700; cursor: pointer; font: inherit; font-size: 13.5px;
       }
       .note-modal { max-width: 680px; max-height: 88vh; overflow-y: auto; }
+      /* v93：病历下载下拉——三个下载格式（HTML / PDF / Word）收进一个菜单，默认收起 */
+      .note-dl-wrap { display: flex; flex-direction: column; gap: 6px; }
+      .note-dl-menu { display: flex; flex-direction: column; gap: 6px; }
+      .note-dl-menu.hidden { display: none; }
       .type-toggle { display: flex; gap: 8px; margin-bottom: 12px; }
       .type-toggle button {
         flex: 1; padding: 9px 10px; border-radius: 10px; border: 1.5px solid var(--line);
@@ -694,8 +701,7 @@
           <button type="button" class="settings-nav-item" data-section="report-card">统计分析</button>
           <button type="button" class="settings-nav-item" data-section="block-card">封时段</button>
           <button type="button" class="settings-nav-item" data-section="hours-card">营业时间</button>
-          <button type="button" class="settings-nav-item" data-section="bulkmail-card">群发邮件</button>
-          <button type="button" class="settings-nav-item" data-section="email-log-card">邮件记录</button>
+          <button type="button" class="settings-nav-item" data-section="mail-card">邮件</button>
           <button type="button" class="settings-nav-item" data-section="accounts-card">后台账号</button>
           <button type="button" class="settings-nav-item" data-section="help-card">后台能做的事</button>
         </nav>
@@ -1137,9 +1143,15 @@
         <p class="ok-note" id="note-ok">已保存 ✓</p>
         <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
           <button type="button" class="submit-btn" id="note-save" style="flex:1;">保存病历</button>
-          <button type="button" class="day-btn" id="note-download" style="padding:12px 18px;">Download</button>
-          <button type="button" class="day-btn" id="note-pdf" style="padding:12px 18px;">PDF</button>
-          <button type="button" class="day-btn" id="note-word" style="padding:12px 18px;">Word</button>
+          <!-- v93：下载合成一个“下载 ▾”下拉（HTML / PDF / Word 三选一），按钮行 6 → 4 -->
+          <div class="note-dl-wrap">
+            <button type="button" class="day-btn" id="note-download-menu" style="padding:12px 18px;">下载 ▾</button>
+            <div class="note-dl-menu hidden" id="note-download-menu-list">
+              <button type="button" class="day-btn" id="note-download">HTML</button>
+              <button type="button" class="day-btn" id="note-pdf">PDF</button>
+              <button type="button" class="day-btn" id="note-word">Word</button>
+            </div>
+          </div>
           <button type="button" class="day-btn" id="note-print" style="padding:12px 18px;">Print</button>
           <button type="button" class="day-btn" id="note-close" style="padding:12px 18px;">关闭</button>
         </div>
@@ -1239,7 +1251,7 @@
     <div class="modal-backdrop" id="admin-book-modal">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="admin-book-title">
         <h2 id="admin-book-title">新建预约</h2>
-        <p>帮病人约一个时间段。工作人员代约只校验这个时间段有没有空，不拦新老病人分流、禁约与预付（电话约本来就走这条路）。</p>
+        <p>帮病人约一个时间段。工作人员代约只校验这个时间段有没有空，不拦新老病人分流、禁约与预付（电话约本来就走这条路）。勾选「无视预约规则」可在任意时间约任意服务（不校验档位、营业时间、封时段、房间容量与同一开始时间）。</p>
         <form id="admin-book-form" novalidate>
           <div class="two-col">
             <div class="field">
@@ -1259,11 +1271,23 @@
             <div class="field">
               <label for="ab-start">开始时间 Start *</label>
               <select id="ab-start"></select>
+              <input type="time" id="ab-start-free" class="hidden" aria-label="开始时间（任意分钟）" />
             </div>
           </div>
           <div class="field">
             <label for="ab-service">服务 Service *</label>
             <select id="ab-service"></select>
+          </div>
+          <!-- v92：越权代约（任意时间约）+ 通知开关。越权勾选仅管理者+前台可见（openAdminBook 里按 canDo("reschedule") 控制显示）；通知默认勾选。 -->
+          <div class="field hidden" id="ab-override-field">
+            <label style="display:flex;align-items:center;gap:6px;font-weight:400;">
+              <input type="checkbox" id="ab-override" style="width:auto;" /> 无视预约规则（任意时间约）
+            </label>
+          </div>
+          <div class="field">
+            <label style="display:flex;align-items:center;gap:6px;font-weight:400;">
+              <input type="checkbox" id="ab-notify" checked style="width:auto;" /> 通知病人（发确认邮件/短信）
+            </label>
           </div>
           <div class="two-col">
             <div class="field ab-suggest-field">
@@ -1285,6 +1309,9 @@
             <label for="ab-complaint">就诊原因 Reason（选填）</label>
             <select id="ab-complaint"></select>
           </div>
+          <!-- v93：推荐来源/推荐人/签名收进“选填更多”折叠，默认收起，代约表单首屏只留必填项 -->
+          <button type="button" class="day-btn" id="ab-more-toggle" style="align-self:flex-start;">选填更多 ▾</button>
+          <div id="ab-more-fields" class="hidden">
           <!-- v54：代客预约也问推荐信息（电话约新病人时顺口问一句）；选朋友/家人时再填推荐人姓名 -->
           <div class="field">
             <label for="ab-referral-source">推荐来源 Referral source（选填）</label>
@@ -1307,6 +1334,7 @@
             <label for="ab-signature">签名 Signature（选填：病人当面签了才填，没签留空）</label>
             <input type="text" id="ab-signature" class="sig-input" placeholder="病人当面签了，填病人姓名；没签留空" autocomplete="off" />
           </div>
+          </div>
           <p class="err" id="ab-err"></p>
           <p class="ok-note" id="ab-ok">已预约 ✓</p>
           <div style="display:flex;gap:8px;">
@@ -1317,31 +1345,7 @@
       </div>
     </div>
 
-    <!-- v30：周视图点预约色块 → 改时间（只改日期与开始时间，不改诊所/服务） -->
-    <div class="modal-backdrop" id="week-resched-modal">
-      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="week-resched-title">
-        <h2 id="week-resched-title">改时间</h2>
-        <p id="week-resched-info"></p>
-        <form id="week-resched-form" novalidate>
-          <div class="two-col">
-            <div class="field">
-              <label for="wr-date">日期 Date *</label>
-              <select id="wr-date"></select>
-            </div>
-            <div class="field">
-              <label for="wr-start">开始时间 Start *</label>
-              <select id="wr-start"></select>
-            </div>
-          </div>
-          <p class="err" id="wr-err"></p>
-          <p class="ok-note" id="wr-ok">已改好 ✓</p>
-          <div style="display:flex;gap:8px;">
-            <button type="submit" class="submit-btn" id="wr-save" style="flex:1;">保存</button>
-            <button type="button" class="submit-btn" id="wr-cancel" style="flex:1;background:#888;">取消</button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <!-- v93：周视图改期弹窗已去掉，改期统一为统一页面内嵌表单（ppShowReschedForm） -->
 
     <!-- v30：周视图点空白格 → 封时间（开始/结束时间可自由改，自定义时间段） -->
     <div class="modal-backdrop" id="week-block-modal">
@@ -1507,8 +1511,7 @@
           { id: "report-card", label: "统计分析", perm: "reports" },
           { id: "block-card", label: "封时段", perm: "block" },
           { id: "hours-card", label: "营业时间", perm: "hours" },
-          { id: "bulkmail-card", label: "群发邮件", perm: "bulkmail" },
-          { id: "email-log-card", label: "邮件记录", perm: "emailLog" }, // v49：通知邮件发送/打开/点击/退回记录
+          { id: "mail-card", label: "邮件", perm: "emailLog", cards: ["bulkmail-card", "email-log-card"] }, /* v93：群发邮件 + 邮件记录合并为“邮件”一个分类；两张卡各按自己的权限显示（群发仅管理者，邮件记录管理者+前台） */
           { id: "accounts-card", label: "后台账号", perm: "accounts" },
           { id: "help-card", label: "后台能做的事", perm: null }
         ];
@@ -1523,6 +1526,16 @@
           }
           settingsSection = id;
           SETTINGS_SECTIONS.forEach(function (s) {
+            if (s.cards) {
+              /* v93：邮件分类含两张卡，各按自己的权限显示 */
+              s.cards.forEach(function (cid) {
+                var cel = $(cid);
+                if (!cel) return;
+                var cperm = cid === "bulkmail-card" ? "bulkmail" : "emailLog";
+                cel.classList.toggle("hidden", s.id !== id || !canDo(cperm));
+              });
+              return;
+            }
             var el = $(s.id);
             if (el) el.classList.toggle("hidden", s.id !== id);
           });
@@ -1531,8 +1544,8 @@
             b.classList.toggle("active", on);
             if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
           });
-          /* v49：切到邮件记录时拉一次数据（设置页可见时才拉；登录时默认分类不是它，不会多请求） */
-          if (id === "email-log-card" && !$("settings-page").classList.contains("hidden")) loadEmailLog();
+          /* v49：切到邮件时拉一次邮件记录（设置页可见时才拉；登录时默认分类不是它，不会多请求） */
+          if (id === "mail-card" && !$("settings-page").classList.contains("hidden")) loadEmailLog();
           /* v57：切到客户资料库时拉一次数据（设置页可见时才拉） */
           if (id === "patient-db-card" && !$("settings-page").classList.contains("hidden")) loadPatientDb();
         }
@@ -2252,6 +2265,8 @@
         }
         /* v79：列表不再行内展开详情（点行直接打开统一页面）；expandedBookingId 只表示统一页面里选中的那单 */
         var expandedBookingId = null;
+        /* v93：详情区改期表单的展开状态（bookingId）。数据刷新重渲染详情后自动恢复展开，避免周视图点色块后表单一闪而没；只跟踪详情区的表单，病人面板里的改期表单保持旧行为（不跟踪）。 */
+        var reschedOpenFor = null;
         /* ---------- 日历视图（ClinicSense 式：时间轴 + 每间治疗室一列） ---------- */
         /* 治疗室数与后端 v25 一致：Goderich 2 间、London 3 间。改间数只改这里。 */
         var ROOMS_BY_CLINIC = { "Goderich": 2, "London": 3 };
@@ -2484,15 +2499,15 @@
           s.className = "tag";
           s.textContent = typeLabel(b.type);
           head.appendChild(s);
-          var c = document.createElement("button");
-          c.type = "button";
-          c.className = "pay-btn collapse-btn";
-          c.textContent = "收起";
-          c.addEventListener("click", function () { closeUnifiedPage(); });
-          head.appendChild(c);
+          /* v93：去掉“收起”按钮，只留“← 返回预约表”（两者都调 closeUnifiedPage()，功能相同） */
           wrap.appendChild(head);
-          wrap.appendChild(buildBookingDetail(b));
+          var detEl = buildBookingDetail(b);
+          wrap.appendChild(detEl);
           el.appendChild(wrap);
+          /* v93：改期表单展开是状态——数据刷新重渲染详情后自动恢复展开（周视图点色块自动展开后，病人资料异步拉回不再把表单冲掉） */
+          if (reschedOpenFor && canDo("reschedule") && reschedOpenFor === (b.bookingId || b.id || "")) {
+            ppShowReschedForm(detEl, b, true);
+          }
         }
         function renderUnifiedNote() {
           var el = $("unified-note");
@@ -3103,14 +3118,11 @@
                 block.appendChild(cx);
               }
               block.addEventListener("click", function () {
-                if (!canDo("reschedule") || cancelled) {
-                  /* v36：医生或已取消/未到诊：没有改时间入口，打开统一页面（再点一次收起） */
-                  var id = b.bookingId || b.id || "";
-                  if (expandedBookingId === id && !$("unified-page").classList.contains("hidden")) { closeUnifiedPage(); return; }
-                  openUnifiedPage(b.email, b.name, b);
-                  return;
-                }
-                openWeekResched(b);
+                /* v93：改期统一为统一页面内嵌表单——点色块开统一页面（再点一次收起）；管理者/前台且未取消/未到诊时直接展开改期表单（reschedOpenFor 状态，数据刷新重渲染后仍保持展开） */
+                var id = b.bookingId || b.id || "";
+                if (expandedBookingId === id && !$("unified-page").classList.contains("hidden")) { closeUnifiedPage(); return; }
+                if (canDo("reschedule") && !cancelled) reschedOpenFor = id; else reschedOpenFor = null;
+                openUnifiedPage(b.email, b.name, b);
               });
               body.appendChild(block);
             });
@@ -3154,7 +3166,6 @@
         $("week-mode-week").addEventListener("click", function () { setWeekMode("week"); });
 
         /* ---------- v30：周视图改时间（点预约色块） ---------- */
-        var weekReschedBooking = null;
         /* v55：London 按服务分档起步间隔（分钟）：初诊两项与针灸电拔罐 30，加长针灸 40，其余复诊 20；Goderich 仍 30。
            serviceName 是服务名（ab-service 的值、b.type），先按名查 id 再查档。 */
         var LONDON_STEP_BY_SERVICE_ID = { "tcm-assessment": 30, "assessment-acupuncture": 30, "acupuncture-cupping": 30, "extended-acupuncture": 40 };
@@ -3180,75 +3191,10 @@
           if (!opts.length) {
             for (var t2 = WEEK_START_MIN; t2 < WEEK_END_MIN; t2 += step) opts.push(toHHMM(t2));
           }
+        /* v93：周视图改期弹窗（openWeekResched / fillWeekReschedStarts / closeWeekResched / syncWrOverrideTime 与 wr-* 接线）已去掉；改期统一为统一页面内嵌表单 ppShowReschedForm。weekReschedStartOptions 保留（ppShowReschedForm 在用）。 */
           if (keep && opts.indexOf(keep) < 0) opts = [keep].concat(opts);
           return opts;
         }
-        function fillWeekReschedStarts() {
-          var sel = $("wr-start");
-          var cur = sel.value;
-          sel.innerHTML = "";
-          var b = weekReschedBooking;
-          if (!b) return;
-          weekReschedStartOptions(b.clinic, $("wr-date").value, cur || b.start, b.type).forEach(function (t) {
-            var o = document.createElement("option"); o.value = t; o.textContent = t;
-            sel.appendChild(o);
-          });
-          sel.value = cur || b.start;
-          if (!sel.value && sel.options.length) sel.value = sel.options[0].value;
-        }
-        function openWeekResched(b) {
-          weekReschedBooking = b;
-          var days = weekSevenDays();
-          var dateSel = $("wr-date");
-          dateSel.innerHTML = "";
-          days.forEach(function (iso) {
-            var o = document.createElement("option");
-            o.value = iso;
-            o.textContent = weekDayLabel(iso) + " " + weekdayCn(iso);
-            dateSel.appendChild(o);
-          });
-          dateSel.value = days.indexOf(b.date) >= 0 ? b.date : days[0];
-          $("week-resched-info").textContent = (b.name || "") + " · " + (b.type || "") + " · " +
-            (CLINIC_LABEL[b.clinic] || b.clinic || "") + " · 现在：" + (b.date || "") + " " + (b.start || "") + "–" + (b.end || "");
-          $("wr-err").classList.remove("show");
-          $("wr-ok").classList.remove("show");
-          fillWeekReschedStarts();
-          $("week-resched-modal").classList.add("show");
-        }
-        function closeWeekResched() { $("week-resched-modal").classList.remove("show"); }
-        $("wr-date").addEventListener("change", fillWeekReschedStarts);
-        $("wr-cancel").addEventListener("click", closeWeekResched);
-        $("week-resched-form").addEventListener("submit", function (ev) {
-          ev.preventDefault();
-          var b = weekReschedBooking;
-          if (!b) return;
-          var err = $("wr-err");
-          function fail(msg) { err.textContent = msg; err.classList.add("show"); }
-          var btn = $("wr-save");
-          btn.disabled = true;
-          btn.textContent = "正在保存…";
-          apiPost({
-            action: "adminReschedule", sessionToken: getSession(),
-            bookingId: b.bookingId, date: $("wr-date").value, start: $("wr-start").value
-          }).then(function (res) {
-            btn.disabled = false;
-            btn.textContent = "保存";
-            if (res && res.ok === true) {
-              $("wr-ok").classList.add("show");
-              refreshAdminData();
-              setTimeout(closeWeekResched, 800);
-            } else if (res && (isSessionError(res) || res.error === "forbidden")) {
-              handleAdminError(res, "改时间失败");
-            } else {
-              fail(WEEK_RESCHED_ERR[(res && res.error) || ""] ||
-                ("改时间失败" + (res && res.error ? "：" + res.error : "，请再试一次。")));
-            }
-          }).catch(function () {
-            btn.disabled = false;
-            btn.textContent = "保存";
-            fail("网络异常，请再试一次。");
-          });
-        });
 
         /* ---------- v30：周视图封时间（点空白格） ---------- */
         function fillWeekBlockSelects() {
@@ -3442,6 +3388,18 @@
           });
           sel.value = cur || "";
         }
+        /* v92：越权代约时间切换——勾选越权时开始时间改自由输入（time input，可填任意分钟）；
+           取消勾选时回到档位下拉，并把自由输入的时间吸附到最近的下一个档。 */
+        function syncAbOverrideTime() {
+          var ov = $("ab-override").checked;
+          $("ab-start").classList.toggle("hidden", ov);
+          $("ab-start-free").classList.toggle("hidden", !ov);
+          if (ov) {
+            if (!$("ab-start-free").value) $("ab-start-free").value = $("ab-start").value || "";
+          } else {
+            fillAdminBookStartTimes($("ab-start-free").value || "");
+          }
+        }
         /* v43：代客预约默认服务改为第一个复诊服务（Acupuncture Follow-up，$100/50 分钟）；
          * 大多数电话约的都是老病人，默认复诊省一次选择；新病人仍可手动改回初诊。
          * 2026-12-05 修正：按名找 Follow-up，不按类别找第一个——服务下拉是字母序（services 接口按 createdAt 再按名排），
@@ -3466,6 +3424,12 @@
           if (!show) $("ab-referrer").value = "";
         }
         $("ab-referral-source").addEventListener("change", syncAbReferrerField);
+        /* v93：代约“选填更多”折叠——推荐来源/推荐人/签名默认收起，点开后正常填写提交 */
+        $("ab-more-toggle").addEventListener("click", function () {
+          var more = $("ab-more-fields");
+          more.classList.toggle("hidden");
+          $("ab-more-toggle").textContent = more.classList.contains("hidden") ? "选填更多 ▾" : "选填更多 ▴";
+        });
         function openAdminBook(prefill) {
           prefill = prefill || {};
           fillAdminBookSelects();
@@ -3485,6 +3449,14 @@
           $("ab-referrer").value = "";
           $("ab-referrer-field").classList.add("hidden");
           $("ab-signature").value = ""; /* v82：再打开代约弹窗时签名清空，不沿用上一次的 */
+          /* v93：再打开代约弹窗时“选填更多”恢复收起 */
+          $("ab-more-fields").classList.add("hidden");
+          $("ab-more-toggle").textContent = "选填更多 ▾";
+          /* v92：越权与通知开关重置（只影响本次，不改全局默认）；越权勾选仅管理者+前台可见，通知默认勾选 */
+          $("ab-override").checked = false;
+          $("ab-notify").checked = true;
+          $("ab-override-field").classList.toggle("hidden", !canDo("reschedule"));
+          syncAbOverrideTime();
           $("ab-err").classList.remove("show");
           $("ab-ok").classList.remove("show");
           $("ab-ok").textContent = "已预约 ✓";
@@ -3571,6 +3543,7 @@
         $("ab-clinic").addEventListener("change", function () { fillAdminBookStartTimes($("ab-start").value); });
         $("ab-date").addEventListener("change", function () { fillAdminBookStartTimes($("ab-start").value); });
         $("ab-service").addEventListener("change", function () { fillAdminBookStartTimes($("ab-start").value); });
+        $("ab-override").addEventListener("change", syncAbOverrideTime);
         $("ab-cancel").addEventListener("click", closeAdminBook);
         /* 预约区「新建预约」按钮：诊所/日期默认当前查看的，开始时间空着选 */
         $("new-booking-btn").addEventListener("click", function () {
@@ -3594,14 +3567,19 @@
           var abReferrer = abReferralSource === "Friend / family member" ? $("ab-referrer").value.trim() : "";
           /* v82：代约签名随单提交（可选项；没签传空字符串，后端记为未签、不挡代约）。 */
           var abSignature = $("ab-signature").value.trim();
+          /* v92：越权代约（override）与通知开关（notify）。越权时开始时间用自由输入（time input），不校验档位/营业时间/封时段/房间容量。 */
+          var abOverride = $("ab-override").checked;
+          var abStart = abOverride ? $("ab-start-free").value : $("ab-start").value;
+          if (abOverride && !/^\d{2}:\d{2}$/.test(abStart)) return fail("请填写开始时间（任意分钟，如 10:07）。");
           apiPost({
             action: "adminBook", sessionToken: getSession(),
             clinic: $("ab-clinic").value, doctor: $("ab-doctor").value,
-            date: $("ab-date").value, start: $("ab-start").value,
+            date: $("ab-date").value, start: abStart,
             service: $("ab-service").value, name: name, phone: phone,
             email: email, complaint: $("ab-complaint").value,
             referralSource: abReferralSource, referrer: abReferrer,
-            consentSignature: abSignature
+            consentSignature: abSignature,
+            override: abOverride, notify: $("ab-notify").checked
           }).then(function (res) {
             btn.disabled = false;
             btn.textContent = "创建预约";
@@ -3760,6 +3738,7 @@
         function closeUnifiedPage() {
           $("unified-page").classList.add("hidden");
           expandedBookingId = null;
+          reschedOpenFor = null; /* v93：关统一页面时改期表单展开状态一并清掉 */
           renderUnifiedSections();
           var pt = document.querySelector(".page-toggle");
           if (pt) pt.classList.remove("hidden");
@@ -3986,6 +3965,19 @@
           }
           meta.textContent = parts.join("　");
           div.appendChild(meta);
+          /* v92：服务字段直接做成下拉菜单（列全部服务，不按新老病人过滤；当前服务为选中值；选了即改）。
+             仅管理者+前台可见（canDo("reschedule")）；医生看不到下拉，服务仍显示在上方跳转行文字里。 */
+          if (!cancelled && !noshow && canDo("reschedule")) {
+            var svcRow = document.createElement("div");
+            svcRow.className = "pay-row";
+            var svcLabel = document.createElement("span");
+            svcLabel.textContent = "服务";
+            svcRow.appendChild(svcLabel);
+            var svcNotify = createNotifyCheckbox();
+            svcRow.appendChild(createServiceSelect(b, refreshPanelAndCalendar, svcNotify.cb));
+            svcRow.appendChild(svcNotify.label);
+            div.appendChild(svcRow);
+          }
           /* 每单的操作（沿用现有接口与权限；写病历/新建预约弹窗盖在病人页上，关掉后回到病人页） */
           var acts = document.createElement("div");
           acts.className = "actions";
@@ -4041,22 +4033,18 @@
             rsBtn.textContent = "改期";
             rsBtn.addEventListener("click", function () { ppShowReschedForm(div, b); });
             acts.appendChild(rsBtn);
-            /* v34：改服务（管理者+前台；可改任意服务，含已付的；只改服务与结束时间） */
-            var csBtn = document.createElement("button");
-            csBtn.type = "button";
-            csBtn.className = "pay-btn";
-            csBtn.textContent = "改服务";
-            csBtn.addEventListener("click", function () { showChangeServiceForm(div, b, refreshPanelAndCalendar); });
-            acts.appendChild(csBtn);
           }
           if (!cancelled && !noshow && canDo("pay")) {
+            /* v92：取消旁加「通知病人」勾选（默认勾选；只影响本次取消，不改全局默认） */
+            var ppCancelNotify = createNotifyCheckbox();
+            acts.appendChild(ppCancelNotify.label);
             var cxBtn = document.createElement("button");
             cxBtn.type = "button";
             cxBtn.className = "pay-btn danger";
             cxBtn.textContent = "取消预约";
             cxBtn.addEventListener("click", function () {
               ppTwoStep(cxBtn, "取消预约", "再点一次确认取消", function (done) {
-                apiPost({ action: "adminCancel", bookingId: b.bookingId, sessionToken: getSession() })
+                apiPost({ action: "adminCancel", bookingId: b.bookingId, sessionToken: getSession(), notify: ppCancelNotify.cb.checked })
                   .then(function (r) {
                     if (r && r.ok === true) { refreshPanelAndCalendar(); }
                     else { done(); handleAdminError(r, "取消失败"); }
@@ -4410,36 +4398,15 @@
               else { msg.classList.add("err"); msg.textContent = "打折失败：" + (DISCOUNT_ERR[(r && r.error) || ""] || "请再试一次。"); }
             }).catch(function () { msg.classList.add("err"); msg.textContent = "网络异常，打折没有成功，请再试一次。"; });
           }
-          /* 优惠码行：每日优惠码 HARMONY-4字母+年月日（2026-12-05 及以前是 2 字母），9 折，一周内有效；v89 只认官网发过的码 */
-          var promoLabel = document.createElement("span");
-          promoLabel.textContent = "优惠码";
-          box.appendChild(promoLabel);
-          var promoInput = document.createElement("input");
-          promoInput.type = "text";
-          promoInput.placeholder = "如 HARMONY-ABCD20261205";
-          promoInput.setAttribute("aria-label", "优惠码");
-          box.appendChild(promoInput);
-          var promoBtn = document.createElement("button");
-          promoBtn.type = "button";
-          promoBtn.className = "pay-btn";
-          promoBtn.textContent = "用优惠码打折";
-          promoBtn.addEventListener("click", function () {
-            var code = promoInput.value.trim().toUpperCase();
-            if (!code) { msg.classList.add("err"); msg.textContent = "请先输入优惠码。"; return; }
-            applyDiscount({ promoCode: code });
-          });
-          box.appendChild(promoBtn);
-          /* 手动打折行：数字 + %/$ 切换（% 输 10 = 打 9 折；$ 输 20 = 减 $20） */
-          var manualLabel = document.createElement("span");
-          manualLabel.textContent = "或直接打折";
-          box.appendChild(manualLabel);
-          var numInput = document.createElement("input");
-          numInput.type = "number";
-          numInput.min = "0";
-          numInput.step = "0.01";
-          numInput.placeholder = "数字";
-          numInput.setAttribute("aria-label", "打折数字");
-          box.appendChild(numInput);
+          /* v93：打折合成一个输入框 + 一个“打折”按钮，自动识别——输 HARMONY-… 走优惠码（v89 只认官网发过的码），输数字走手动打折（% 输 10 = 打 9 折；$ 输 20 = 减 $20）。 */
+          var discLabel = document.createElement("span");
+          discLabel.textContent = "优惠码 / 打折";
+          box.appendChild(discLabel);
+          var discInput = document.createElement("input");
+          discInput.type = "text";
+          discInput.placeholder = "优惠码（如 HARMONY-ABCD20261205）或数字";
+          discInput.setAttribute("aria-label", "优惠码或打折数字");
+          box.appendChild(discInput);
           var modeSel = document.createElement("select");
           modeSel.setAttribute("aria-label", "打折方式");
           [["%", "%（百分比）"], ["$", "$（固定金额）"]].forEach(function (kv) {
@@ -4449,21 +4416,25 @@
             modeSel.appendChild(o);
           });
           box.appendChild(modeSel);
-          var manualBtn = document.createElement("button");
-          manualBtn.type = "button";
-          manualBtn.className = "pay-btn";
-          manualBtn.textContent = "打折";
-          manualBtn.addEventListener("click", function () {
-            var v = Number(numInput.value);
+          var discBtn = document.createElement("button");
+          discBtn.type = "button";
+          discBtn.className = "pay-btn";
+          discBtn.textContent = "打折";
+          discBtn.addEventListener("click", function () {
+            var raw = discInput.value.trim();
+            if (!raw) { msg.classList.add("err"); msg.textContent = "请先输入优惠码或打折数字。"; return; }
+            if (/^HARMONY-/i.test(raw)) { applyDiscount({ promoCode: raw.toUpperCase() }); return; }
+            var v = Number(raw);
+            if (isNaN(v)) { msg.classList.add("err"); msg.textContent = "请输入优惠码（如 HARMONY-ABCD20261205）或数字。"; return; }
             if (modeSel.value === "%") {
-              if (isNaN(v) || v <= 0 || v > 100) { msg.classList.add("err"); msg.textContent = "百分比填 1–100（如 10 = 打 9 折）。"; return; }
+              if (v <= 0 || v > 100) { msg.classList.add("err"); msg.textContent = "百分比填 1–100（如 10 = 打 9 折）。"; return; }
               applyDiscount({ discountPct: v });
             } else {
-              if (isNaN(v) || v <= 0 || v >= orig) { msg.classList.add("err"); msg.textContent = "固定金额要大于 0、小于原价 $" + orig.toFixed(2) + "。"; return; }
+              if (v <= 0 || v >= orig) { msg.classList.add("err"); msg.textContent = "固定金额要大于 0、小于原价 $" + orig.toFixed(2) + "。"; return; }
               applyDiscount({ discountAmount: Math.round(v * 100) / 100 });
             }
           });
-          box.appendChild(manualBtn);
+          box.appendChild(discBtn);
           box.appendChild(msg);
           return box;
         }
@@ -4582,9 +4553,55 @@
           div.appendChild(form);
         }
         /* 改期小表单（日期 + 开始时间，沿用 adminReschedule；开始时间档位与周视图改时间一致） */
-        function ppShowReschedForm(div, b) {
+        /* v92：服务下拉直改（列全部服务，不按新老病人过滤；当前服务为选中值；选了即改，
+           调 changeService 并传 override:true + notify；同服务不调接口）。仅管理者+前台可用（调用方按 canDo("reschedule") 控制显示）；
+           医生看不到下拉，服务仍显示文字。refresh 为改完后的刷新函数（病人面板用 refreshPanelAndCalendar，统一页面用 refreshAdminData）。 */
+        function createServiceSelect(b, refresh, notifyCb) {
+          var sel = document.createElement("select");
+          sel.setAttribute("aria-label", "服务");
+          var curId = "";
+          (state.services || []).forEach(function (s) {
+            var o = document.createElement("option");
+            o.value = s.id;
+            o.textContent = s.name + " · $" + s.price;
+            sel.appendChild(o);
+            if (s.name === b.type) curId = s.id;
+          });
+          sel.value = curId;
+          sel.addEventListener("change", function () {
+            if (!sel.value || sel.value === curId) { sel.value = curId; return; }
+            var newId = sel.value;
+            sel.disabled = true;
+            apiPost({
+              action: "changeService", bookingId: b.bookingId || b.id, service: newId,
+              override: true, notify: notifyCb ? notifyCb.checked : true, sessionToken: getSession()
+            }).then(function (r) {
+              if (r && r.ok === true) { refresh(); }
+              else {
+                sel.disabled = false; sel.value = curId;
+                handleAdminError(r, "改服务失败");
+              }
+            }).catch(function () {
+              sel.disabled = false; sel.value = curId;
+              showError("网络异常，改服务没有成功，请再试一次。");
+            });
+          });
+          return sel;
+        }
+        /* v92：「通知病人」勾选（默认勾选；只影响本次操作，不改全局默认）。返回 { label, cb }。 */
+        function createNotifyCheckbox() {
+          var label = document.createElement("label");
+          label.style.cssText = "display:inline-flex;align-items:center;gap:4px;font-weight:400;white-space:nowrap;";
+          var cb = document.createElement("input");
+          cb.type = "checkbox"; cb.checked = true; cb.style.width = "auto";
+          cb.setAttribute("aria-label", "通知病人");
+          label.appendChild(cb);
+          label.appendChild(document.createTextNode("通知病人"));
+          return { label: label, cb: cb };
+        }
+        function ppShowReschedForm(div, b, track) {
           var old = div.querySelector(".mini-form[data-kind='resched']");
-          if (old) { old.remove(); return; }
+          if (old) { old.remove(); if (track) reschedOpenFor = null; return; }
           var form = document.createElement("div");
           form.className = "mini-form";
           form.dataset.kind = "resched";
@@ -4595,6 +4612,12 @@
           form.appendChild(dateInput);
           var startSel = document.createElement("select");
           form.appendChild(startSel);
+          /* v92：越权改约用自由时间输入（任意分钟）；通知开关默认勾选。 */
+          var startFree = document.createElement("input");
+          startFree.type = "time";
+          startFree.className = "hidden";
+          startFree.setAttribute("aria-label", "开始时间（任意分钟）");
+          form.appendChild(startFree);
           function fillStarts(keep) {
             startSel.innerHTML = "";
             weekReschedStartOptions(b.clinic, dateInput.value, keep || b.start, b.type).forEach(function (t) {
@@ -4608,104 +4631,44 @@
           }
           fillStarts();
           dateInput.addEventListener("change", function () { fillStarts(""); });
+          /* v92：越权改约（任意时间）+ 通知开关。此表单只在 canDo("reschedule") 时打开（管理者+前台），故越权勾选直接显示。 */
+          var ovLabel = document.createElement("label");
+          ovLabel.style.cssText = "display:flex;align-items:center;gap:4px;font-weight:400;";
+          var ovCb = document.createElement("input");
+          ovCb.type = "checkbox"; ovCb.style.width = "auto";
+          ovLabel.appendChild(ovCb);
+          ovLabel.appendChild(document.createTextNode("无视预约规则（任意时间）"));
+          form.appendChild(ovLabel);
+          var rsNotify = createNotifyCheckbox();
+          form.appendChild(rsNotify.label);
+          function syncRsOv() {
+            var ov = ovCb.checked;
+            startSel.classList.toggle("hidden", ov);
+            startFree.classList.toggle("hidden", !ov);
+            if (ov && !startFree.value) startFree.value = startSel.value || b.start;
+            if (!ov) fillStarts(startFree.value || "");
+          }
+          ovCb.addEventListener("change", syncRsOv);
           var saveBtn = document.createElement("button");
           saveBtn.type = "button";
           saveBtn.className = "pay-btn";
           saveBtn.textContent = "保存";
           saveBtn.addEventListener("click", function () {
-            if (!dateInput.value || !startSel.value) { showError("请选择日期和开始时间。"); return; }
+            var start = ovCb.checked ? startFree.value : startSel.value;
+            if (!dateInput.value || !start) { showError("请选择日期和开始时间。"); return; }
             saveBtn.disabled = true;
             apiPost({
               action: "adminReschedule", bookingId: b.bookingId,
-              date: dateInput.value, start: startSel.value, sessionToken: getSession()
+              date: dateInput.value, start: start, sessionToken: getSession(),
+              override: ovCb.checked, notify: rsNotify.cb.checked
             }).then(function (r) {
-              if (r && r.ok === true) { refreshPanelAndCalendar(); }
+              if (r && r.ok === true) { if (track) reschedOpenFor = null; refreshPanelAndCalendar(); }
               else { saveBtn.disabled = false; handleAdminError(r, "改期失败"); }
             }).catch(function () { saveBtn.disabled = false; showError("网络异常，改期没有成功，请再试一次。"); });
           });
           form.appendChild(saveBtn);
           div.appendChild(form);
-        }
-        /* v34：改服务小表单（服务下拉 + 新价格预览 + 保存；后台可改任意服务，含已付的；
-           只改服务与结束时间，日期与开始时间不变；成功后调 refresh 刷新面板/日历/列表） */
-        var CHANGE_SVC_ERR = {
-          slot_taken: "新服务时长塞不下，这个时间段已被约满。",
-          same_service: "已经是这个服务了。",
-          invalid_service: "这个服务不存在或已停用。",
-          not_found: "找不到这条预约。",
-          already_started: "这条预约已经开始了。",
-          already_cancelled: "这条预约已经取消了。",
-          already_noshow: "这条预约已经标记未到诊了。"
-        };
-        function showChangeServiceForm(container, b, refresh) {
-          var old = container.querySelector(".mini-form[data-kind='changesvc']");
-          if (old) { old.remove(); return; }
-          var opts = (state.services || []).filter(function (s) { return s.name !== b.type; });
-          if (!opts.length) { showError("服务列表还没加载出来，请刷新页面再试。"); return; }
-          var form = document.createElement("div");
-          form.className = "mini-form";
-          form.dataset.kind = "changesvc";
-          var sel = document.createElement("select");
-          sel.setAttribute("aria-label", "新服务");
-          opts.forEach(function (s) {
-            var o = document.createElement("option");
-            o.value = s.id;
-            o.textContent = s.name + " · " + (s.displayMinutes || ((Number(s.minutes) || 0) + " min")) + " · $" + s.price;
-            sel.appendChild(o);
-          });
-          form.appendChild(sel);
-          var price = document.createElement("span");
-          form.appendChild(price);
-          /* 优惠码仍有效：约期在发码日（含）起 7 天内（含第 7 天），与后端 validatePromoCode_ 的窗口同口径；
-             前端只做格式 + 窗口提示，是否真是官网发的码由后端核对（v89） */
-          function promoValid() {
-            if (!b.promoCode) return false;
-            var m = String(b.promoCode).toUpperCase().match(/^HARMONY-(?:[A-Z]{2}|[A-Z]{4})(\d{8})$/);
-            if (!m) return false;
-            var d = m[1];
-            var issue = d.substr(0, 4) + "-" + d.substr(4, 2) + "-" + d.substr(6, 2);
-            return b.date >= issue && b.date <= shiftDate(issue, 7);
-          }
-          function updatePrice() {
-            var s = null;
-            for (var i = 0; i < (state.services || []).length; i++) {
-              if (state.services[i].id === sel.value) { s = state.services[i]; break; }
-            }
-            if (!s) { price.textContent = ""; return; }
-            var p = Number(s.price) || 0;
-            var disc = promoValid();
-            var final = disc ? Math.round(p * 0.9) : p;
-            var end = toHHMM((toMin(b.start) || 0) + (Number(s.minutes) || 0));
-            price.textContent = "新价格 $" + final + (disc ? "（优惠码 9 折）" : "") + " · 结束 " + end;
-          }
-          sel.addEventListener("change", updatePrice);
-          updatePrice();
-          if (b.payStatus === "已付") {
-            var note = document.createElement("span");
-            note.textContent = "已付的单：差额到店处理。";
-            form.appendChild(note);
-          }
-          var saveBtn = document.createElement("button");
-          saveBtn.type = "button";
-          saveBtn.className = "pay-btn";
-          saveBtn.textContent = "保存";
-          saveBtn.addEventListener("click", function () {
-            if (!sel.value) { showError("请选择新服务。"); return; }
-            saveBtn.disabled = true;
-            apiPost({
-              action: "changeService", bookingId: b.bookingId,
-              service: sel.value, sessionToken: getSession()
-            }).then(function (r) {
-              if (r && r.ok === true) { refresh(); }
-              else {
-                saveBtn.disabled = false;
-                if (r && r.error && CHANGE_SVC_ERR[r.error]) showError("改服务失败：" + CHANGE_SVC_ERR[r.error]);
-                else handleAdminError(r, "改服务失败");
-              }
-            }).catch(function () { saveBtn.disabled = false; showError("网络异常，改服务没有成功，请再试一次。"); });
-          });
-          form.appendChild(saveBtn);
-          container.appendChild(form);
+          if (track) reschedOpenFor = b.bookingId || b.id || "";
         }
         /* ---- Statement 渲染 / 打印 / CSV（只含该病人的单） ---- */
         function renderStatement(out, pt, from, to, rows, totals) {
@@ -4907,7 +4870,18 @@
           var tags = detail.querySelectorAll(".tag");
           tags[0].textContent = CLINIC_LABEL[b.clinic] || b.clinic || "";
           tags[1].textContent = b.doctor || "";
-          tags[2].textContent = typeLabel(b.type);
+          /* v92：服务字段直接做成下拉菜单（列全部服务，不按新老病人过滤；当前服务为选中值；选了即改，
+             调 changeService 并传 override:true + notify；同服务不调接口）。仅管理者+前台可见（canDo("reschedule")）；
+             医生与已取消/未到诊的单仍显示文字。 */
+          if (!cancelled && !noshow && canDo("reschedule")) {
+            var svcNotify = createNotifyCheckbox();
+            var svcSel = createServiceSelect(b, refreshAdminData, svcNotify.cb);
+            svcSel.className = "svc-select";
+            tags[2].replaceWith(svcSel);
+            svcSel.after(svcNotify.label);
+          } else {
+            tags[2].textContent = typeLabel(b.type);
+          }
           var meta = [];
           if (b.phone) meta.push("电话 " + b.phone);
           if (b.email) meta.push("邮箱 " + b.email);
@@ -5123,6 +5097,9 @@
                在列表上方提示“有 N 人在等这个时段”，并把候补名单筛到这一天/诊所/医生。 */
             var cancelRow = document.createElement("div");
             cancelRow.className = "pay-row";
+            /* v92：取消旁加「通知病人」勾选（默认勾选；只影响本次取消，不改全局默认） */
+            var udCancelNotify = createNotifyCheckbox();
+            cancelRow.appendChild(udCancelNotify.label);
             var cancelBtn = document.createElement("button");
             cancelBtn.type = "button";
             cancelBtn.className = "pay-btn danger";
@@ -5138,7 +5115,7 @@
               }
               delete cancelBtn.dataset.armed;
               cancelBtn.disabled = true;
-              apiPost({ action: "adminCancel", bookingId: b.bookingId, sessionToken: getSession() })
+              apiPost({ action: "adminCancel", bookingId: b.bookingId, sessionToken: getSession(), notify: udCancelNotify.cb.checked })
                 .then(function (res) {
                   if (res && res.ok === true) {
                     refreshAdminData();
@@ -5181,23 +5158,14 @@
                 });
             });
             cancelRow.appendChild(nsBtn);
-            /* v79：改期（管理者+前台；统一页面预约区保留改期入口，与改服务并列） */
+            /* v79：改期（管理者+前台；统一页面预约区保留改期入口） */
             if (canDo("reschedule")) {
               var rsBtn = document.createElement("button");
               rsBtn.type = "button";
               rsBtn.className = "pay-btn";
               rsBtn.textContent = "改期";
-              rsBtn.addEventListener("click", function () { ppShowReschedForm(detail, b); });
+              rsBtn.addEventListener("click", function () { ppShowReschedForm(detail, b, true); });
               cancelRow.appendChild(rsBtn);
-            }
-            /* v34：改服务（管理者+前台；可改任意服务，含已付的；成功后 loadAdmin，展开状态由 expandedBookingId 保持） */
-            if (canDo("reschedule")) {
-              var csBtn = document.createElement("button");
-              csBtn.type = "button";
-              csBtn.className = "pay-btn";
-              csBtn.textContent = "改服务";
-              csBtn.addEventListener("click", function () { showChangeServiceForm(detail, b, refreshAdminData); });
-              cancelRow.appendChild(csBtn);
             }
             detail.appendChild(cancelRow);
           }
@@ -7008,6 +6976,8 @@
           $("note-err").classList.remove("show");
           $("note-ok").classList.remove("show");
           $("note-title").textContent = "写病历";
+          /* v93：打开病历时下载下拉默认收起 */
+          $("note-download-menu-list").classList.add("hidden");
           $("note-form").innerHTML = '<p style="font-size:14px;color:var(--ink-soft);">正在加载病历…</p>';
           $("note-modal").classList.add("show");
           apiGet("getNote", { bookingId: b.bookingId, sessionToken: getSession() }).then(function (res) {
@@ -7514,6 +7484,13 @@
         $("note-pdf").addEventListener("click", downloadNotePdf);
         $("note-word").addEventListener("click", downloadNoteWord);
         $("note-print").addEventListener("click", printNote);
+        /* v93：下载下拉——点“下载 ▾”展开/收起菜单，选了格式后收起菜单 */
+        $("note-download-menu").addEventListener("click", function () {
+          $("note-download-menu-list").classList.toggle("hidden");
+        });
+        ["note-download", "note-pdf", "note-word"].forEach(function (id) {
+          $(id).addEventListener("click", function () { $("note-download-menu-list").classList.add("hidden"); });
+        });
 
         /* ---------- v7：病人表单查看 ---------- */
         var FORM_SHORT_LABEL = {
@@ -7648,6 +7625,9 @@
         });
         $("receipt-email").addEventListener("click", function () {
           if (!receiptBookingId) return;
+          /* v93：无邮箱前置提示——先查本单邮箱，没有就不发请求（原来是等后端报 missing_email 才显示通用错误） */
+          var rbk = findBookingById(receiptBookingId);
+          if (rbk && !String(rbk.email || "").trim()) { showError("该病人没有邮箱，无法发邮件。"); return; }
           var isInvoice = receiptDocKind === "invoice"; /* v73：发票走 emailInvoice，收据走 emailReceipt */
           var btn = $("receipt-email");
           btn.disabled = true;
