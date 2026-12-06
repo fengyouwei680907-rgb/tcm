@@ -4610,14 +4610,17 @@
           form.className = "mini-form";
           form.dataset.kind = "resched";
           /* v97：改期日期改用下拉菜单（用户令：已约的单子改日期时间，下拉菜单选日期和时间）。
-             只列该诊所未来 60 天内开门的日子（按营业时间表），每项带星期；当前预约日期若不在列内也补上，避免丢值。 */
+             只列该诊所未来 60 天内开门的日子（按营业时间表），每项带星期；当前预约日期若不在列内也补上，避免丢值。
+             v98（2026-12-06 用户令）：管理者可改过去的日期（往前 60 天也列出来），前台只能改今天及以后。 */
+          var isManager = canDo("waive"); /* v98：仅管理者能无视规则/改过去的日期（waive 天然仅管理者） */
           var dateInput = document.createElement("select");
           dateInput.setAttribute("aria-label", "日期");
           (function fillDateOptions() {
             var seen = {};
             var opts = [];
             var today = todayToronto();
-            for (var i = 0; i < 60; i++) {
+            var fromDay = isManager ? -60 : 0;
+            for (var i = fromDay; i < 60; i++) {
               var ds = shiftDate(today, i);
               var wd = weekdayCn(ds);
               var segs = (HOURS_BY_CLINIC[b.clinic] || {})[wd] || [];
@@ -4657,36 +4660,44 @@
           }
           fillStarts();
           dateInput.addEventListener("change", function () { fillStarts(""); });
-          /* v92：越权改约（任意时间）+ 通知开关。此表单只在 canDo("reschedule") 时打开（管理者+前台），故越权勾选直接显示。 */
-          var ovLabel = document.createElement("label");
-          ovLabel.style.cssText = "display:flex;align-items:center;gap:4px;font-weight:400;";
-          var ovCb = document.createElement("input");
-          ovCb.type = "checkbox"; ovCb.style.width = "auto";
-          ovLabel.appendChild(ovCb);
-          ovLabel.appendChild(document.createTextNode("无视预约规则（任意时间）"));
-          form.appendChild(ovLabel);
+          /* v98（2026-12-06 用户令）：改期默认无视规则——病人来早了、有空房间就先治，时间要改成实际时间。
+             越权勾选仅管理者可见、默认勾上，时间用自由输入（任意分钟），后端 adminReschedule 走 override 跳过全部排班校验；
+             前台没有越权勾选，只能用规则档位下拉。日期仍是 v97 下拉（开门日；管理者往前 60 天也列）。此表单只在 canDo("reschedule") 时打开（管理者+前台）。 */
+          var ovCb = null;
+          if (isManager) {
+            var ovLabel = document.createElement("label");
+            ovLabel.style.cssText = "display:flex;align-items:center;gap:4px;font-weight:400;";
+            ovCb = document.createElement("input");
+            ovCb.type = "checkbox"; ovCb.style.width = "auto";
+            ovCb.checked = true;
+            ovLabel.appendChild(ovCb);
+            ovLabel.appendChild(document.createTextNode("无视预约规则（任意时间）"));
+            form.appendChild(ovLabel);
+          }
           var rsNotify = createNotifyCheckbox();
           form.appendChild(rsNotify.label);
           function syncRsOv() {
-            var ov = ovCb.checked;
+            var ov = !!(ovCb && ovCb.checked);
             startSel.classList.toggle("hidden", ov);
             startFree.classList.toggle("hidden", !ov);
             if (ov && !startFree.value) startFree.value = startSel.value || b.start;
             if (!ov) fillStarts(startFree.value || "");
           }
-          ovCb.addEventListener("change", syncRsOv);
+          if (ovCb) ovCb.addEventListener("change", syncRsOv);
+          syncRsOv(); /* v98：管理者默认越权，打开表单即显示自由时间输入（预填本单开始时间），档位下拉隐藏；前台无越权，直接显示档位下拉 */
           var saveBtn = document.createElement("button");
           saveBtn.type = "button";
           saveBtn.className = "pay-btn";
           saveBtn.textContent = "保存";
           saveBtn.addEventListener("click", function () {
-            var start = ovCb.checked ? startFree.value : startSel.value;
+            var ov = !!(ovCb && ovCb.checked);
+            var start = ov ? startFree.value : startSel.value;
             if (!dateInput.value || !start) { showError("请选择日期和开始时间。"); return; }
             saveBtn.disabled = true;
             apiPost({
               action: "adminReschedule", bookingId: b.bookingId,
               date: dateInput.value, start: start, sessionToken: getSession(),
-              override: ovCb.checked, notify: rsNotify.cb.checked
+              override: ov, notify: rsNotify.cb.checked
             }).then(function (r) {
               if (r && r.ok === true) { if (track) reschedOpenFor = null; refreshPanelAndCalendar(); }
               else { saveBtn.disabled = false; handleAdminError(r, "改期失败"); }
