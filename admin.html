@@ -7691,14 +7691,24 @@
         }
 
         function renderPromo(r) {
-          var h = '<div class="report-sec" id="report-sec-promo"><h3>优惠码 Promo codes <button type="button" class="csv-btn" data-csv="promo">下载 CSV</button></h3>';
+          var h = '<div class="report-sec" id="report-sec-promo"><h3>优惠码 Promo codes <button type="button" class="csv-btn" data-csv="promo">下载 CSV</button> <button type="button" class="csv-btn" data-csv="promo-details">下载明细 CSV</button></h3>';
           if (!r.rows.length) { return h + '<p class="report-note">这段时间没有用优惠码的预约。</p></div>'; }
           h += '<table class="report-table"><thead><tr><th>优惠码</th><th class="num">使用次数</th><th class="num">折扣总额</th></tr></thead><tbody>';
           r.rows.forEach(function (row) {
             h += "<tr><td>" + escHtml(row.code) + '</td><td class="num">' + row.uses + '</td><td class="num">' + fmtMoney(row.discount) + "</td></tr>";
           });
           h += '<tr class="total"><td>合计</td><td class="num">' + r.totals.uses + '</td><td class="num">' + fmtMoney(r.totals.discount) + "</td></tr>";
-          h += "</tbody></table></div>";
+          h += "</tbody></table>";
+          /* v90：用码病人明细（按约诊日期倒序；老后端没返回 details 时不显示）。 */
+          if (r.details && r.details.length) {
+            h += '<h4>用码病人明细</h4>';
+            h += '<table class="report-table"><thead><tr><th>日期</th><th>病人</th><th>诊所</th><th>服务</th><th>优惠码</th><th class="num">原价</th><th class="num">折后价</th><th class="num">优惠金额</th></tr></thead><tbody>';
+            r.details.forEach(function (d) {
+              h += "<tr><td>" + escHtml(d.date) + "</td><td>" + escHtml(d.name) + "</td><td>" + escHtml(d.clinic) + "</td><td>" + escHtml(d.service) + "</td><td>" + escHtml(d.promoCode) + '</td><td class="num">' + fmtMoney(d.originalPrice) + '</td><td class="num">' + fmtMoney(d.finalPrice) + '</td><td class="num">' + fmtMoney(d.discount) + "</td></tr>";
+            });
+            h += "</tbody></table>";
+          }
+          h += "</div>";
           return h;
         }
 
@@ -7716,7 +7726,8 @@
         }
 
         function downloadReportCsv(key, byType, suffix) {
-          var r = byType[key];
+          /* v90：明细 CSV 取 promo 的 details（byType 里没有 promo-details 这一项）。 */
+          var r = key === "promo-details" ? byType.promo : byType[key];
           if (!r) return;
           function m2(n) { return Number(n).toFixed(2); }
           if (key === "summary") {
@@ -7764,6 +7775,10 @@
             downloadCsv("promo" + suffix + ".csv", ["优惠码", "使用次数", "折扣总额"],
               r.rows.map(function (x) { return [x.code, x.uses, m2(x.discount)]; })
                 .concat([["合计", r.totals.uses, m2(r.totals.discount)]]));
+          } else if (key === "promo-details") {
+            /* v90：用码病人明细 CSV（聚合 CSV 原样不动）。 */
+            downloadCsv("promo-details" + suffix + ".csv", ["日期", "病人", "诊所", "服务", "优惠码", "原价", "折后价", "优惠金额"],
+              (r.details || []).map(function (x) { return [x.date, x.name, x.clinic, x.service, x.promoCode, m2(x.originalPrice), m2(x.finalPrice), m2(x.discount)]; }));
           } else if (key === "yearly") {
             /* v15：年度对比与日期范围无关，文件名不带范围后缀。 */
             downloadCsv("yearly.csv", ["年份", "收入", "HST", "预约数", "到诊", "取消", "爽约", "到诊率", "收款合计", "礼品卡兑换", "坏账", "平均每到诊收入", "收入同比", "预约同比"],
