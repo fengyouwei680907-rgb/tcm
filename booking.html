@@ -362,7 +362,7 @@
             <div class="field">
               <label for="f-promo">Promo code <span class="opt">(optional)</span></label>
               <div class="promo-row">
-                <input id="f-promo" type="text" placeholder="e.g. HARMONY-AB20261201" autocomplete="off" />
+                <input id="f-promo" type="text" placeholder="e.g. HARMONY-ABCD20261201" autocomplete="off" />
                 <button type="button" class="ghost-btn" id="promo-apply">Apply</button>
               </div>
               <p class="promo-msg" id="promo-msg" aria-live="polite"></p>
@@ -836,7 +836,7 @@
           return parts.join("; ");
         }
 
-        /* ---------- promo code（可选；只按格式 + 日期窗口校验，后端不查码表） ---------- */
+        /* ---------- promo code（可选；v89：后端核对官网发码记录，只认官网发过的码） ---------- */
         /* 服务或日期变了，已验证的码失效（输入框里的码留着，病人可点 Apply 重新验证）。 */
         function clearPromo() {
           state.promo = null;
@@ -846,8 +846,10 @@
         function promoErrorText(err) {
           if (err === "expired") return "This code has expired. Codes are valid for one week.";
           if (err === "not_yet_valid") return "This code isn't valid yet.";
+          if (err === "not_issued") return "This code wasn't issued on our website. Please check the code and try again.";
+          if (err === "lookup_failed") return "We couldn't verify the code right now. Please try again, or continue without a code.";
           if (err === "invalid_service") return "Please choose a service first.";
-          return "That code doesn't look right. Promo codes look like HARMONY-AB20261201.";
+          return "That code doesn't look right. Promo codes look like HARMONY-ABCD20261201.";
         }
         $("promo-apply").addEventListener("click", function () {
           var msg = $("promo-msg");

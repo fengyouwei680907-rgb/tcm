@@ -615,10 +615,11 @@
           var m = d.getMonth() + 1, day = d.getDate();
           return d.getFullYear() + "-" + (m < 10 ? "0" : "") + m + "-" + (day < 10 ? "0" : "") + day;
         }
-        /* 优惠码仍有效：约期在发码日（含）起 7 天内（含第 7 天），与后端 validatePromoCode_ 同口径 */
+        /* 优惠码仍有效：约期在发码日（含）起 7 天内（含第 7 天），与后端 validatePromoCode_ 的窗口同口径；
+           前端只做格式 + 窗口提示，是否真是官网发的码由后端核对（v89） */
         function changePromoStillValid() {
           if (!booking || !booking.promoCode) return false;
-          var m = String(booking.promoCode).toUpperCase().match(/^HARMONY-[A-Z]{2}(\d{8})$/);
+          var m = String(booking.promoCode).toUpperCase().match(/^HARMONY-(?:[A-Z]{2}|[A-Z]{4})(\d{8})$/);
           if (!m) return false;
           var d = m[1];
           var issue = d.substr(0, 4) + "-" + d.substr(4, 2) + "-" + d.substr(6, 2);

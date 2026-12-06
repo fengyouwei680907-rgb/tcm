@@ -4362,9 +4362,11 @@
            调 applyDiscount；成功后调 refreshFn 刷新（应付价随之更新）。原价取后端 originalPrice，
            没有时按服务表价格兜底。只用于未付单（已付单须先撤销已付，后端也会报 already_paid）。 */
         var DISCOUNT_ERR = {
-          invalid_format: "优惠码格式不对（应为 HARMONY-2字母+年月日）。",
+          invalid_format: "优惠码格式不对（应为 HARMONY-2或4字母+年月日）。",
           not_yet_valid: "优惠码还没到生效日期。",
           expired: "优惠码已过期（只在发码后一周内有效）。",
+          not_issued: "这个优惠码不是官网发的码，请核对。",
+          lookup_failed: "暂时无法验证优惠码，请稍后再试。",
           invalid_discount: "折扣不对：百分比填 1–100，固定金额要大于 0、小于原价。",
           already_paid: "这单已经付过了，不能再打折（要改先撤销已付）。",
           already_cancelled: "这单已取消。",
@@ -4401,13 +4403,13 @@
               else { msg.classList.add("err"); msg.textContent = "打折失败：" + (DISCOUNT_ERR[(r && r.error) || ""] || "请再试一次。"); }
             }).catch(function () { msg.classList.add("err"); msg.textContent = "网络异常，打折没有成功，请再试一次。"; });
           }
-          /* 优惠码行：每日优惠码 HARMONY-2字母+年月日，9 折，一周内有效 */
+          /* 优惠码行：每日优惠码 HARMONY-4字母+年月日（2026-12-05 及以前是 2 字母），9 折，一周内有效；v89 只认官网发过的码 */
           var promoLabel = document.createElement("span");
           promoLabel.textContent = "优惠码";
           box.appendChild(promoLabel);
           var promoInput = document.createElement("input");
           promoInput.type = "text";
-          promoInput.placeholder = "如 HARMONY-AB20261205";
+          promoInput.placeholder = "如 HARMONY-ABCD20261205";
           promoInput.setAttribute("aria-label", "优惠码");
           box.appendChild(promoInput);
           var promoBtn = document.createElement("button");
@@ -4647,10 +4649,11 @@
           form.appendChild(sel);
           var price = document.createElement("span");
           form.appendChild(price);
-          /* 优惠码仍有效：约期在发码日（含）起 7 天内（含第 7 天），与后端 validatePromoCode_ 同口径 */
+          /* 优惠码仍有效：约期在发码日（含）起 7 天内（含第 7 天），与后端 validatePromoCode_ 的窗口同口径；
+             前端只做格式 + 窗口提示，是否真是官网发的码由后端核对（v89） */
           function promoValid() {
             if (!b.promoCode) return false;
-            var m = String(b.promoCode).toUpperCase().match(/^HARMONY-[A-Z]{2}(\d{8})$/);
+            var m = String(b.promoCode).toUpperCase().match(/^HARMONY-(?:[A-Z]{2}|[A-Z]{4})(\d{8})$/);
             if (!m) return false;
             var d = m[1];
             var issue = d.substr(0, 4) + "-" + d.substr(4, 2) + "-" + d.substr(6, 2);
