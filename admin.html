@@ -200,7 +200,7 @@
       .mch-day.sel .dnum { background: var(--accent-soft); color: var(--accent); }
       .mch-day.today .dnum { background: var(--accent); color: var(--accent-ink); }
       .mch-day:disabled { opacity: .35; cursor: default; }
-      .cal-grid { position: relative; border-top: 1px solid var(--line); border-right: 1px solid var(--line); overflow: hidden; cursor: pointer; }
+      .cal-grid { position: relative; border-top: 1px solid var(--line); border-right: 1px solid var(--line); overflow: hidden; cursor: pointer; background: var(--surface); /* v106：日历背景白色（浅色模式纯白） */ }
       /* v45：日历 8:00–20:00 滚动容器（定高 640px，上下滑动，不把整个页面拉长） */
       .cal-scroll { height: 640px; overflow-y: auto; }
       /* v38：关闭时段斜线底纹（反向浅斜线；与已封灰块区分：已封是灰块，关闭是斜线底） */
@@ -552,7 +552,7 @@
       .week-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
       .week-nav .week-label { font-size: 15px; font-weight: 700; margin: 0 4px; }
       .week-nav .view-toggle { margin-bottom: 0; margin-left: auto; }
-      .week-scroll { overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--line); border-right: 1px solid var(--line); max-height: 640px; /* v45：8:00–20:00 网格上下滑动 */ }
+      .week-scroll { overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--line); border-right: 1px solid var(--line); max-height: 640px; /* v45：8:00–20:00 网格上下滑动 */ background: var(--surface); /* v106：周视图背景白色（浅色模式纯白） */ }
       .week-grid { display: flex; min-width: 0; }
       .week-gutter { flex: none; width: 54px; position: relative; }
       .week-gutter .week-time { position: absolute; right: 6px; transform: translateY(-50%); font-size: 11px; color: var(--ink-soft); white-space: nowrap; }
@@ -1614,7 +1614,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v104-fix2";
+        var APP_VERSION = "v106";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -2605,16 +2605,17 @@
           if (hoursSegmentsFor("Goderich", "", wd).length) return "Goderich";
           return "Goderich";
         }
-        /* 日历块颜色：按服务区分，7 项服务各一种颜色（用户 2026-12-04 定：颜色不同服务不同颜色，好区别）。
+        /* 日历块颜色：按价格分（用户 2026-12-07 定：价低浅冷色、价高浓暖色；同价同色）。
+           $80 淡蓝、$100 浅青、$120 淡黄、$150 暖橙、$180 深橙红。
            改颜色只改这里。文字颜色按底色选，保证可读（浅底深字、深底白字）。 */
         var SERVICE_COLORS = {
-          "TCM Assessment": { bg: "#ddd6fe", fg: "#5b21b6" },
-          "Assessment & Acupuncture Treatment": { bg: "#c026d3", fg: "#ffffff" },
-          "Acupuncture Follow-up": { bg: "#fda4af", fg: "#7f1d1d" },
-          "Acupuncture & Electric Cupping": { bg: "#86efac", fg: "#14532d" },
-          "Acupuncture & Electric Moxibustion": { bg: "#fdba74", fg: "#7c2d12" },
-          "Electro-acupuncture": { bg: "#fde047", fg: "#713f12" },
-          "Extended Acupuncture Treatment": { bg: "#93c5fd", fg: "#1e3a8a" }
+          "TCM Assessment": { bg: "#dbeafe", fg: "#1e40af" },
+          "Assessment & Acupuncture Treatment": { bg: "#fdba74", fg: "#7c2d12" },
+          "Acupuncture Follow-up": { bg: "#ccfbf1", fg: "#115e59" },
+          "Acupuncture & Electric Cupping": { bg: "#fdba74", fg: "#7c2d12" },
+          "Acupuncture & Electric Moxibustion": { bg: "#fef9c3", fg: "#854d0e" },
+          "Electro-acupuncture": { bg: "#fef9c3", fg: "#854d0e" },
+          "Extended Acupuncture Treatment": { bg: "#ea580c", fg: "#ffffff" }
         };
         var SERVICE_COLOR_DEFAULT = { bg: "#d6d3d1", fg: "#44403c" };
         /* 初诊（新病人）块上加 NEW 文字标签（颜色仍按服务走，不按新老区分） */
