@@ -2662,16 +2662,19 @@
         /* v100：预约记录——以前的预约（已到诊/已完成，日期倒序）与未来预约（日期正序）分组；
            统计次数按已到诊/已发生的算（过去到诊 + 历史累计），未来预约只计单数；
            每条前面可勾选（多选进合并文件）、点开看全部内容（复用 buildBookingDetail，过去与未来功能一致）。 */
-        function renderUnifiedHistory() {
+        function renderUnifiedHistory(data) {
           var el = $("unified-history");
           if (!el) return;
           el.innerHTML = "";
           var h = document.createElement("h3");
           h.textContent = "预约记录";
           el.appendChild(h);
-          var data = patientPanel.data;
-          var list = (data && data.appointments) || [];
-          var totals = (data && data.totals) || {};
+          /* v100-fix：优先用传入的 patientDetail 响应（与病人资料统计同一份数据、同一时刻渲染，
+             不再只依赖 renderCurrentView 链尾的重渲染——那条链一旦跳过，分区就永远停在初始空渲染，
+             而详情/发票（读 state）与病人资料（直接渲染）看起来都正常，最容易误判为“没数据”）。 */
+          var d = data || patientPanel.data;
+          var list = (d && d.appointments) || [];
+          var totals = (d && d.totals) || {};
           var today = todayToronto();
           var past = [], future = [];
           list.forEach(function (b) {
@@ -4549,6 +4552,9 @@
           newRow.appendChild(newBtn);
           newFold.body.appendChild(newRow);
           body.appendChild(newFold.section);
+          /* v100-fix：预约记录与病人资料统计用同一份 patientDetail 响应、同一时刻渲染——
+             数据一到就更新，不再只靠 renderCurrentView 链尾的重渲染。 */
+          renderUnifiedHistory(res);
         }
         /* v84：打折区（仿 ClinicSense 发票的折扣行）——优惠码 / 百分比 / 固定金额三选一，
            调 applyDiscount；成功后调 refreshFn 刷新（应付价随之更新）。原价取后端 originalPrice，
@@ -5126,8 +5132,13 @@
           var sigLine = document.createElement("div");
           sigLine.className = "consent-status";
           var sigName = (b.consentSignature || "").trim();
+          /* v100-fix：与右侧“治疗同意”药丸同一口径——病人签过治疗同意书（问卷表 consent-treatment）
+             也算已签，不只看本单 AH 列签名；否则表单有、详情却报未签，两处打架。 */
+          var consentForm = (b.forms && b.forms["consent-treatment"]) || null;
           if (sigName) {
             sigLine.textContent = "知情同意书：已签 · " + sigName + (b.consentSignedAt ? " · " + b.consentSignedAt : "");
+          } else if (consentForm && consentForm.done) {
+            sigLine.textContent = "知情同意书：已签" + (consentForm.submittedAt ? " · " + consentForm.submittedAt : "");
           } else {
             sigLine.textContent = "知情同意书：未签";
             sigLine.classList.add("unsigned");
@@ -5280,7 +5291,11 @@
                 var disc = Math.round((price - total) * 100) / 100;
                 var herb = Math.max(0, Number(herbInput.value) || 0);
                 var hst = Math.round(herb * 13) / 100;
-                sumLine.textContent = "应付 $" + price.toFixed(2) + " · 实收 $" + total.toFixed(2) + (disc > 0 ? " · 折扣 $" + disc.toFixed(2) : "") +
+                /* v100-fix：还没收钱（实收 $0）时差额是“待付”不是“折扣”；只有已收一部分、
+                   差额才按 v19 口径算折扣。未收款被计为折扣会误导。 */
+                var discTxt = "";
+                if (disc > 0) discTxt = total > 0 ? " · 折扣 $" + disc.toFixed(2) : " · 待付 $" + disc.toFixed(2);
+                sumLine.textContent = "应付 $" + price.toFixed(2) + " · 实收 $" + total.toFixed(2) + discTxt +
                   (herb > 0 ? " · 中药 $" + herb.toFixed(2) + " · HST $" + hst.toFixed(2) : "");
                 /* v84：实收 $0 时按钮文案改为 $0 结清（mark 在下面创建，首次调用时还不存在，先判空） */
                 if (typeof mark !== "undefined" && mark) mark.textContent = total === 0 ? "标记已付 · $0 结清" : "标记已付";
@@ -5581,8 +5596,17 @@
                 savePm.disabled = true;
                 apiPost({ action: "changePayMethod", bookingId: b.bookingId, payments: payments, sessionToken: getSession() })
                   .then(function (res) {
-                    if (res && res.ok === true) { refreshAdminData(); }
-                    else { savePm.disabled = false; handleAdminError(res, "改付款方式失败"); }
+                    /* v100-fix：成功后同时刷新病人面板数据（patientDetail）——只刷预约列表的话，
+                       预约记录区（读 patientPanel.data）仍显示旧方式，需整页刷新才更新；
+                       按钮也在这里恢复可用，免得重渲染没换掉表单时一直禁用。 */
+                    savePm.disabled = false;
+                    if (res && res.ok === true) {
+                      refreshAdminData();
+                      if (patientPanel.email && (b.email || "") && patientPanel.email === (b.email || "").trim().toLowerCase() && !$("unified-page").classList.contains("hidden")) {
+                        refreshPanelAndCalendar();
+                      }
+                    }
+                    else { handleAdminError(res, "改付款方式失败"); }
                   })
                   .catch(function () {
                     savePm.disabled = false;
