@@ -5087,10 +5087,38 @@
           setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
         }
 
-        /* v100-fix2：最近一次非空预约主诉（按日期倒序取第一条非空 K 列；已取消/未到诊的跳过）。
-           供问诊表顶部主诉块与页眉“主诉”行共用，不依赖 patientPanel.data.appointments 的原始顺序。 */
-        function mostRecentComplaint() {
-          var appts = (patientPanel.data && patientPanel.data.appointments) || [];
+        /* v100-fix3：最近一次非空预约主诉（按日期倒序取第一条非空 K 列；已取消/未到诊的跳过）。
+           候选不只读 patientPanel.data.appointments——patientDetail 后端很慢（线上 20–30 秒），
+           统一页面与表单药丸在打开瞬间就用列表数据渲染好了，patientDetail 没回来之前
+           patientPanel.data 还是空，点开问诊表就会因数据没到而回落到问诊表字段（Anne/Sophie
+           线上实测）；列表数据（state.bookings / state.weekBookings）里已有本病人的单（含焦点单），
+           两边合起来取。email 参数指定看谁的主诉（详情行调时传本单邮箱，避免用 stale 的面板病人）；
+           省略时默认当前面板病人。patientDetail 数据只属于当前面板病人，邮箱对得上才用；
+           列表只取与该邮箱相同的单（没邮箱时不取，避免串到别人身上）；按 bookingId 去重。 */
+        function mostRecentComplaint(email) {
+          var emailKey = String(email || patientPanel.email || "").trim().toLowerCase();
+          var seen = {};
+          var appts = [];
+          function collect(list) {
+            (list || []).forEach(function (a) {
+              var id = a.bookingId || a.id || "";
+              if (id) { if (seen[id]) return; seen[id] = 1; }
+              appts.push(a);
+            });
+          }
+          if (emailKey && emailKey === String(patientPanel.email || "").trim().toLowerCase()) {
+            collect((patientPanel.data && patientPanel.data.appointments) || []);
+          }
+          if (emailKey) {
+            [state.bookings, state.weekBookings].forEach(function (list) {
+              (list || []).forEach(function (a) {
+                if (String(a.email || "").trim().toLowerCase() !== emailKey) return;
+                var id = a.bookingId || a.id || "";
+                if (id) { if (seen[id]) return; seen[id] = 1; }
+                appts.push(a);
+              });
+            });
+          }
           var sorted = appts.slice().sort(function (x, y) { return (x.date < y.date) ? 1 : (x.date > y.date) ? -1 : 0; });
           for (var i = 0; i < sorted.length; i++) {
             var st = String(sorted[i].status || "");
@@ -5140,9 +5168,13 @@
           /* v100-fix2：页眉主诉口径与问诊表统一——本单 K 列为空时取最近一次非空预约主诉；
              若仍为空且有问诊表，下方异步拉问诊表 chiefComplaint 补上，不再显示“未填”与问诊表有内容打架。 */
           var effComplaint = String(b.complaint || "").trim();
-          if (!effComplaint) effComplaint = mostRecentComplaint().complaint;
+          if (!effComplaint) effComplaint = mostRecentComplaint(b.email).complaint;
           var complaintIdx = meta.length;
-          meta.push("主诉：" + (effComplaint || "（未填）"));
+          /* v100-fix3：主诉还没定论时（本单与最近预约都无主诉、但有问诊表可查），先显示“加载中…”；
+             之前直接写“（未填）”，打开统一页面的一瞬间会闪一下错误的“未填”，等问诊表异步回来才改对。
+             没问诊表可查时才直接写“（未填）”。 */
+          var intakePending = !effComplaint && b.forms && b.forms.intake && b.forms.intake.formId;
+          meta.push("主诉：" + (effComplaint || (intakePending ? "加载中…" : "（未填）")));
           meta.push((b.promoCode ? "优惠码 " + b.promoCode + " · " : "") + (Number(b.originalPrice) > Number(b.finalPrice) ? "原价 $" + b.originalPrice + " · " : "") + "应付 $" + b.finalPrice);
           /* v11：取消类型与取消费用（W/X/Y 列） */
           if (b.cancelType) {
@@ -5154,8 +5186,9 @@
             (function (metaEl, metaArr, idx) {
               var emailKey = String(b.email || "").toLowerCase();
               function applyIntakeComplaint(cc) {
-                if (!cc) return;
-                metaArr[idx] = "主诉：" + cc;
+                /* v100-fix3：有主诉写主诉；确认没有（问诊表里没填，或拉取失败）才写“（未填）”，
+                   把上面“加载中…”的占位换掉。 */
+                metaArr[idx] = "主诉：" + (cc ? cc : "（未填）");
                 metaEl.textContent = metaArr.join("　");
               }
               if (intakeComplaintCache[emailKey] !== undefined) {
@@ -5171,7 +5204,7 @@
                 }
                 intakeComplaintCache[emailKey] = cc;
                 applyIntakeComplaint(cc);
-              }).catch(function () { intakeComplaintCache[emailKey] = ""; });
+              }).catch(function () { intakeComplaintCache[emailKey] = ""; applyIntakeComplaint(""); });
             })(detail.querySelector(".meta"), meta, complaintIdx);
           }
           /* v82：知情同意签署状态（AH 签名 / AI 签署时间；没签红色加粗，方便当面补签） */
