@@ -260,6 +260,13 @@
       .hours-row input[type="time"]:disabled { opacity: .45; }
       .hours-row .dash { color: var(--ink-soft); }
       .hours-row label.rest { display: flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 400; }
+      /* v114：小时+分钟下拉（代替原生 <input type="time">；分钟顺序只在 MINUTE_ORDER 里定义一次）。 */
+      .time-pair { display: inline-flex; align-items: center; gap: 2px; }
+      .time-pair select { width: 64px; padding: 7px 4px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; }
+      .time-pair select:disabled { opacity: .45; }
+      .time-pair .time-sep { color: var(--ink-soft); }
+      .field .time-pair select { width: 64px; flex: none; padding: 7px 4px; }
+      .hours-row .time-pair select { width: 58px; }
       .hours-rest-note { color: var(--ink-soft); font-size: 13.5px; margin: 0 0 10px; }
       .mini-btn { padding: 6px 13px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
       .mini-btn:disabled { opacity: .45; cursor: not-allowed; }
@@ -1741,7 +1748,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v113";
+        var APP_VERSION = "v115";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -1793,11 +1800,14 @@
             .then(function (r) { return r.json(); });
         }
         /* v108：busy_retry 自动重试——后端写操作共用一把锁，锁被占时 tryLock(10000) 失败即报
-           busy_retry；锁一般几秒就释放，前端自动重试（最多 3 次，间隔 2/4/6 秒），点一次
+           busy_retry；锁一般几秒就释放，前端自动重试（v115 起最多 5 次，间隔 2/4/6/10/15 秒，
+           总预算约 40 秒；2026-12-07 付款要点好几次：后端持锁经常超过旧的 12 秒预算），点一次
            就能成，不用反复手动点。只对后端明确回 busy_retry 的才重试（此时后端还没动过
-           数据，重发安全）；其他错误与网络异常不重试，原样返回/抛出。 */
-        var BUSY_RETRY_DELAYS_MS = [2000, 4000, 6000];
-        function apiPost(body, attempt) {
+           数据，重发安全）；其他错误与网络异常不重试，原样返回/抛出。
+           v115：重试时调 onRetry（可选回调），调用方据此把按钮文案改成“重试中”，让用户知道
+           点一次就够了；apiPost 本身不碰 DOM。 */
+        var BUSY_RETRY_DELAYS_MS = [2000, 4000, 6000, 10000, 15000];
+        function apiPost(body, attempt, onRetry) {
           attempt = attempt || 0;
           return fetch(BACKEND_URL, {
             method: "POST",
@@ -1805,8 +1815,9 @@
             body: JSON.stringify(body)
           }).then(function (r) { return r.json(); }).then(function (res) {
             if (res && res.error === "busy_retry" && attempt < BUSY_RETRY_DELAYS_MS.length) {
+              if (onRetry) onRetry(attempt + 1);
               return new Promise(function (resolve) {
-                setTimeout(function () { resolve(apiPost(body, attempt + 1)); }, BUSY_RETRY_DELAYS_MS[attempt]);
+                setTimeout(function () { resolve(apiPost(body, attempt + 1, onRetry)); }, BUSY_RETRY_DELAYS_MS[attempt]);
               });
             }
             return res;
@@ -2096,6 +2107,7 @@
         function init() {
           /* v103：页脚显示版本号（与 APP_VERSION 常量同源）。 */
           $("app-version").textContent = "admin.html " + APP_VERSION;
+          upgradeStaticTimeInputs(); /* v114：原生 time 输入换成小时+分钟下拉 */
           if (!BACKEND_URL || BACKEND_URL.indexOf("___") >= 0) {
             showError("后台系统正在准备中，请稍后再试。");
             return;
@@ -2830,12 +2842,10 @@
         function dayHoursSegRowEl(start, end) {
           var wrap = document.createElement("div");
           wrap.className = "hours-row dh-seg";
-          var s = document.createElement("input");
-          s.type = "time"; s.className = "dh-start"; s.value = toTimeInput(start); s.setAttribute("aria-label", "开始时间");
+          var s = timeSelectPair(toTimeInput(start), "开始时间", "dh-start");
           var dash = document.createElement("span");
           dash.className = "dash"; dash.textContent = "–";
-          var e = document.createElement("input");
-          e.type = "time"; e.className = "dh-end"; e.value = toTimeInput(end); e.setAttribute("aria-label", "结束时间");
+          var e = timeSelectPair(toTimeInput(end), "结束时间", "dh-end");
           var rm = document.createElement("button");
           rm.type = "button"; rm.className = "mini-btn del"; rm.textContent = "✕";
           rm.addEventListener("click", function () { wrap.remove(); });
@@ -2848,7 +2858,7 @@
           if (!dis && !$("dh-segments").querySelector(".dh-seg")) {
             $("dh-segments").appendChild(dayHoursSegRowEl("09:00", "18:00"));
           }
-          $("dh-segments").querySelectorAll("input,button").forEach(function (el) { el.disabled = dis; });
+          $("dh-segments").querySelectorAll("input,button,select").forEach(function (el) { el.disabled = dis; });
           $("dh-add-seg").disabled = dis;
         }
         /* v109：按当前框里的诊所/医生/日期预填——已有按日设置带出来；没有则按周时段预填一段；按周也不开门则默认 09:00–18:00 */
@@ -2864,7 +2874,12 @@
           if (rows.length && !closed) {
             rows.forEach(function (r) { segs.push([r.start, r.end]); });
           } else if (!rows.length && clinic && date) {
-            hoursSegmentsFor(clinic, doctor, weekdayCn(date)).forEach(function (sg) {
+            /* v115：医生选“全部”时精确匹配不到任何周表行（行上医生是人名），改按诊所+星期取并集
+               （忽略医生）；再查不到才用通用默认 09:00–18:00。2026-12-07 事故：医生选“全部”
+               预填了错误的 09:00–18:00，用户点 CONFIRM 后存下 3 行错的按日设置。 */
+            var weekly = hoursSegmentsFor(clinic, doctor, weekdayCn(date));
+            if (!weekly.length && doctor) weekly = hoursSegmentsFor(clinic, "", weekdayCn(date));
+            weekly.forEach(function (sg) {
               segs.push([toHHMM(sg[0]), toHHMM(sg[1])]);
             });
           }
@@ -4293,7 +4308,8 @@
           $("ab-start").classList.toggle("hidden", ov);
           $("ab-start-free").classList.toggle("hidden", !ov);
           if (ov) {
-            if (!$("ab-start-free").value) $("ab-start-free").value = $("ab-start").value || "";
+            /* v115：勾选越权时总是以下拉当前选中的时间为准（旧的自由输入残留 13:30 会吃掉下拉刚选的 14:00；2026-12-07 Sarah 个案）。 */
+            $("ab-start-free").value = $("ab-start").value || "";
           } else {
             fillAdminBookStartTimes($("ab-start-free").value || "");
           }
@@ -4338,6 +4354,10 @@
           $("ab-doctor").value = doctor;
           $("ab-date").value = prefill.date || $("admin-date").value;
           $("ab-service").value = prefill.service || defaultAdminBookService();
+          /* v115：每次打开代约弹窗都清空上一次的时间，避免旧值被沿用（2026-12-07：Sarah 选了 14:00 却建成 13:30）。
+             只清自由输入不够——fillAdminBookStartTimes("") 会拿下拉的残留值当 cur，所以下拉的 innerHTML 也先清空。 */
+          $("ab-start").innerHTML = "";
+          $("ab-start-free").value = "";
           fillAdminBookStartTimes(prefill.start || "");
           $("ab-name").value = prefill.name || "";
           $("ab-phone").value = prefill.phone || "";
@@ -5482,10 +5502,11 @@
               herbAmount: ppRound2(herb), sessionToken: getSession()
             };
             if (herbName) payBody.herbName = herbName;
-            apiPost(payBody).then(function (r) {
+            /* v115：busy_retry 重试时按钮显示“系统正忙，重试中…”，让用户知道点一次就够了，不用手动连点；失败时文案恢复。 */
+            apiPost(payBody, 0, function () { saveBtn.textContent = "系统正忙，重试中…"; }).then(function (r) {
               if (r && r.ok === true) { refreshPanelAndCalendar(); }
-              else { saveBtn.disabled = false; handleAdminError(r, "标记已付失败"); }
-            }).catch(function () { saveBtn.disabled = false; showError("网络异常，标记没有成功，请再试一次。"); });
+              else { saveBtn.disabled = false; saveBtn.textContent = "确认已付"; handleAdminError(r, "标记已付失败"); }
+            }).catch(function () { saveBtn.disabled = false; saveBtn.textContent = "确认已付"; showError("网络异常，标记没有成功，请再试一次。"); });
           });
           form.appendChild(saveBtn);
           div.appendChild(form);
@@ -5622,10 +5643,7 @@
           var startSel = document.createElement("select");
           form.appendChild(startSel);
           /* v92：越权改约用自由时间输入（任意分钟）；通知开关默认勾选。 */
-          var startFree = document.createElement("input");
-          startFree.type = "time";
-          startFree.className = "hidden";
-          startFree.setAttribute("aria-label", "开始时间（任意分钟）");
+          var startFree = timeSelectPair("", "开始时间（任意分钟）", "hidden");
           form.appendChild(startFree);
           function fillStarts(keep) {
             startSel.innerHTML = "";
@@ -5660,7 +5678,8 @@
             var ov = !!(ovCb && ovCb.checked);
             startSel.classList.toggle("hidden", ov);
             startFree.classList.toggle("hidden", !ov);
-            if (ov && !startFree.value) startFree.value = startSel.value || b.start;
+            /* v115：勾选越权时总是以下拉当前选中的时间为准（同款问题：自由输入残留会吃掉下拉刚改的时间）。 */
+            if (ov) startFree.value = startSel.value || b.start;
             if (!ov) fillStarts(startFree.value || "");
           }
           if (ovCb) ovCb.addEventListener("change", syncRsOv);
@@ -6183,13 +6202,16 @@
                 var herbName = herbNameInput.value.trim();
                 if (herbName) payBody.herbName = herbName;
                 mark.disabled = true;
-                apiPost(payBody)
+                /* v115：busy_retry 重试时按钮显示“系统正忙，重试中…”，让用户知道点一次就够了，不用手动连点；失败时文案恢复（$0 结清时是“标记已付 · $0 结清”）。 */
+                var markText = mark.textContent;
+                apiPost(payBody, 0, function () { mark.textContent = "系统正忙，重试中…"; })
                   .then(function (res) {
                     if (res && res.ok === true) { refreshAdminData(); }
-                    else { mark.disabled = false; handleAdminError(res, "标记已付失败"); }
+                    else { mark.disabled = false; mark.textContent = markText; handleAdminError(res, "标记已付失败"); }
                   })
                   .catch(function () {
                     mark.disabled = false;
+                    mark.textContent = markText;
                     showError("网络异常，标记没有成功，请再试一次。");
                   });
               });
@@ -6654,6 +6676,83 @@
           if (p.length < 2 || p[0] === "" || p[1] === "") return "";
           return p[0].padStart(2, "0") + ":" + p[1].padStart(2, "0");
         }
+        /* v114：分钟下拉顺序只在这里定义一次——00、15、30、20、40 在最前面，其余分钟按数字顺序排在后面。
+           原生 <input type="time"> 的分钟列表顺序浏览器改不了，所以自由选时间的地方都改成“小时下拉 + 分钟下拉”，
+           60 个分钟都能选到（越权代约/改约要能填任意分钟，如 10:07）。 */
+        var MINUTE_ORDER = (function () {
+          var order = ["00", "15", "30", "20", "40"];
+          for (var m = 0; m < 60; m++) {
+            var s = (m < 10 ? "0" : "") + m;
+            if (order.indexOf(s) < 0) order.push(s);
+          }
+          return order;
+        })();
+        /* v114：造一对小时+分钟下拉。外层 span 挂 .value（读出来仍是 "HH:MM"，没选时是 ""，与原来空的 time input 一致）
+           和 .disabled（同时禁两个下拉），原来读 .value / 写 .value / 设 .disabled 的代码不用改。 */
+        function timeSelectPair(initialValue, ariaLabel, extraClass) {
+          var wrap = document.createElement("span");
+          wrap.className = "time-pair" + (extraClass ? " " + extraClass : "");
+          var hSel = document.createElement("select");
+          hSel.className = "time-hour";
+          hSel.setAttribute("aria-label", "小时");
+          for (var h = 0; h < 24; h++) {
+            var ho = document.createElement("option");
+            ho.value = (h < 10 ? "0" : "") + h; ho.textContent = ho.value;
+            hSel.appendChild(ho);
+          }
+          var sep = document.createElement("span");
+          sep.className = "time-sep"; sep.textContent = ":";
+          var mSel = document.createElement("select");
+          mSel.className = "time-min";
+          mSel.setAttribute("aria-label", "分钟");
+          MINUTE_ORDER.forEach(function (mm) {
+            var mo = document.createElement("option");
+            mo.value = mm; mo.textContent = mm;
+            mSel.appendChild(mo);
+          });
+          wrap.appendChild(hSel); wrap.appendChild(sep); wrap.appendChild(mSel);
+          hSel.selectedIndex = -1; mSel.selectedIndex = -1; /* 没选时 value 为空串 */
+          Object.defineProperty(wrap, "value", {
+            configurable: true,
+            get: function () {
+              if (hSel.selectedIndex < 0 || mSel.selectedIndex < 0) return "";
+              return hSel.value + ":" + mSel.value;
+            },
+            set: function (v) {
+              var p = String(v || "").split(":");
+              if (p.length < 2 || p[0] === "" || p[1] === "") { hSel.selectedIndex = -1; mSel.selectedIndex = -1; return; }
+              var hh = p[0].length < 2 ? "0" + p[0] : p[0];
+              var mm = p[1].length < 2 ? "0" + p[1] : p[1];
+              hSel.value = hh; mSel.value = mm;
+              if (hSel.value !== hh) hSel.selectedIndex = -1;
+              if (mSel.value !== mm) mSel.selectedIndex = -1;
+            }
+          });
+          Object.defineProperty(wrap, "disabled", {
+            configurable: true,
+            get: function () { return hSel.disabled; },
+            set: function (d) { hSel.disabled = !!d; mSel.disabled = !!d; }
+          });
+          if (ariaLabel) wrap.setAttribute("aria-label", ariaLabel);
+          if (initialValue) wrap.value = initialValue;
+          return wrap;
+        }
+        /* v114：把一个原生 <input type="time"> 就地换成小时+分钟下拉，保留 id / class / aria-label / 初始值；
+           已换过的跳过（init 可能重跑）。 */
+        function upgradeTimeInput(el) {
+          if (!el || el.tagName !== "INPUT") return el;
+          var pair = timeSelectPair(el.value, el.getAttribute("aria-label"));
+          pair.id = el.id;
+          if (el.className) pair.className += " " + el.className;
+          el.parentNode.replaceChild(pair, el);
+          return pair;
+        }
+        /* v114：静态 time 输入（代约自由时间、候补、封时段、周视图封时间）统一在 init 里换掉。 */
+        function upgradeStaticTimeInputs() {
+          ["ab-start-free", "wl-start", "block-start", "block-end", "wb-start", "wb-end"].forEach(function (id) {
+            upgradeTimeInput($(id));
+          });
+        }
         function hoursToMin(s) {
           var p = String(s || "").split(":");
           var h = parseInt(p[0], 10), m = parseInt(p[1], 10);
@@ -6711,17 +6810,11 @@
         function hoursRowEl(r, doctor, clinic, weekday) {
           var wrap = document.createElement("div");
           wrap.className = "hours-row";
-          var startInput = document.createElement("input");
-          startInput.type = "time";
-          startInput.value = r ? toTimeInput(r.start) : "09:00";
-          startInput.setAttribute("aria-label", "开始时间");
+          var startInput = timeSelectPair(r ? toTimeInput(r.start) : "09:00", "开始时间");
           var dash = document.createElement("span");
           dash.className = "dash";
           dash.textContent = "–";
-          var endInput = document.createElement("input");
-          endInput.type = "time";
-          endInput.value = r ? toTimeInput(r.end) : "18:00";
-          endInput.setAttribute("aria-label", "结束时间");
+          var endInput = timeSelectPair(r ? toTimeInput(r.end) : "18:00", "结束时间");
           var restLabel = document.createElement("label");
           restLabel.className = "rest";
           var restBox = document.createElement("input");
