@@ -419,6 +419,15 @@
       .discount-box select { padding: 6px 4px; border: 1px solid var(--line); border-radius: 6px; font-size: 13.5px; background: var(--surface); color: var(--ink); }
       .discount-box .discount-msg { flex-basis: 100%; color: var(--ink-soft); }
       .discount-box .discount-msg.err { color: var(--danger); }
+      /* v111：打折开关（仿 ClinicSense Add discount：关=灰、开=绿）与打折行 */
+      .discount-box .discount-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .discount-box .discount-row { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+      .disc-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; flex: none; font-weight: 400; font-size: 13.5px; }
+      .disc-toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
+      .disc-toggle-track { width: 38px; height: 21px; border-radius: 999px; background: #9aa5a0; position: relative; transition: background .15s; flex: none; display: inline-block; }
+      .disc-toggle-knob { position: absolute; top: 2.5px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+      .disc-toggle input:checked + .disc-toggle-track { background: #22a06b; }
+      .disc-toggle input:checked + .disc-toggle-track .disc-toggle-knob { left: 20px; }
       /* v33：病人面板（日历/周视图点病人名） */
       .patient-panel { max-width: 880px; max-height: 88vh; overflow-y: auto; }
       .pp-section { margin: 0 0 18px; }
@@ -1147,6 +1156,11 @@
           </div>
         </div>
         <div id="hours-list"></div>
+        <!-- v109：按日设置列表（点日历/周视图日期表头设某一天；删掉后那天恢复按周） -->
+        <h3 style="margin:16px 0 8px;">按日设置 · By date</h3>
+        <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 8px;">已设的按日营业时间（日期、诊所、医生、时段/休息），点“删除”后那天恢复按周的营业时间。</p>
+        <div id="dayhours-list"></div>
+        <p class="err" id="dayhours-err"></p>
         <p class="err" id="hours-err"></p>
         <p class="ok-note" id="hours-ok">已保存。</p>
       </div>
@@ -1608,6 +1622,102 @@
       </div>
     </div>
 
+    <!-- v109：按日营业时间（点日历/周视图日期表头弹出；仿 ClinicSense：Working / Not Working + 多段） -->
+    <div class="modal-backdrop" id="day-hours-modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="day-hours-title">
+        <h2 id="day-hours-title">按日营业时间</h2>
+        <button type="button" class="day-btn modal-close-x" id="dh-cancel">✕ 关闭</button>
+        <p>只改这一天的营业时间，不影响按周的营业时间。删掉按日设置后，这天恢复按周的营业时间。</p>
+        <form id="day-hours-form" novalidate>
+          <div class="two-col">
+            <div class="field">
+              <label for="dh-clinic">诊所 Clinic *</label>
+              <select id="dh-clinic"></select>
+            </div>
+            <div class="field">
+              <label for="dh-doctor">医生 Doctor *</label>
+              <select id="dh-doctor"></select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="dh-date">日期 Date *</label>
+            <input type="date" id="dh-date" />
+          </div>
+          <div class="field">
+            <label>状态 Status *</label>
+            <div style="display:flex;gap:16px;align-items:center;">
+              <label style="display:flex;gap:6px;align-items:center;font-weight:400;"><input type="radio" name="dh-status" id="dh-working" value="working" checked /> Working</label>
+              <label style="display:flex;gap:6px;align-items:center;font-weight:400;"><input type="radio" name="dh-status" id="dh-not-working" value="not-working" /> Not Working</label>
+            </div>
+          </div>
+          <div class="field">
+            <label>营业时段 Hours</label>
+            <div id="dh-segments"></div>
+            <button type="button" class="mini-btn add" id="dh-add-seg">+ 加一段</button>
+          </div>
+          <p class="err" id="dh-err"></p>
+          <p class="ok-note" id="dh-ok">已保存，这天的营业时间已更新。</p>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="day-btn" id="dh-cancel-btn" style="flex:1;">CANCEL</button>
+            <button type="submit" class="submit-btn" id="dh-save" style="flex:1;">CONFIRM</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- v110：编辑保险信息（病人详情保险区；管理者+前台可改，医生仅查看） -->
+    <div class="modal-backdrop" id="insurance-edit-modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="insurance-edit-title">
+        <h2 id="insurance-edit-title">编辑保险信息</h2>
+        <button type="button" class="day-btn modal-close-x" id="ie-cancel">✕ 关闭</button>
+        <p>改完同时更新保险授权表与病人资料表（保险公司 / 保险号 / 团体号）。没有保险授权的病人，保存后新建一份授权。</p>
+        <form id="insurance-edit-form" novalidate>
+          <div class="field">
+            <label for="ie-company">保险公司 Insurance company *</label>
+            <input type="text" id="ie-company" placeholder="例：Green Shield" />
+          </div>
+          <div class="two-col">
+            <div class="field">
+              <label for="ie-member">保险号 Member number *</label>
+              <input type="text" id="ie-member" placeholder="例：00123456" />
+            </div>
+            <div class="field">
+              <label for="ie-group">团体号 Group number</label>
+              <input type="text" id="ie-group" placeholder="例：G123" />
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="field">
+              <label for="ie-holder-name">持有人姓名 Policyholder name</label>
+              <input type="text" id="ie-holder-name" placeholder="例：病人本人姓名" />
+            </div>
+            <div class="field">
+              <label for="ie-holder-rel">与持有人关系 Relationship</label>
+              <select id="ie-holder-rel">
+                <option value="Self">本人 Self</option>
+                <option value="Spouse">配偶 Spouse</option>
+                <option value="Parent">父母 Parent</option>
+                <option value="Other">其他 Other</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="ie-holder-dob">持有人生日 Policyholder date of birth</label>
+            <input type="date" id="ie-holder-dob" />
+          </div>
+          <div class="field">
+            <label style="display:flex;gap:8px;align-items:center;font-weight:400;"><input type="checkbox" id="ie-authorized" checked /> 直接理赔授权 Direct billing authorization *</label>
+          </div>
+          <p class="err" id="ie-err"></p>
+          <p class="ok-note" id="ie-ok">已保存，保险信息已更新。</p>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="day-btn" id="ie-cancel-btn" style="flex:1;">CANCEL</button>
+            <button type="submit" class="submit-btn" id="ie-save" style="flex:1;">CONFIRM</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <!-- v37：点空白时间二选一：预约 / 封时间（医生只看到“预约”） -->
     <div class="modal-backdrop" id="blank-choice-modal">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="blank-choice-title">
@@ -1629,13 +1739,13 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v108";
+        var APP_VERSION = "v111";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
         var CLINIC_LABEL = { London: "伦敦 London", Goderich: "Goderich" };
 
-        var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, complaintOptions: null, noteOptions: null, formTypes: [], reportData: {}, waitlist: [], servicesAll: [], hours: [], hoursLoaded: false, adminLoaded: false, weekBookings: [], weekBlocks: [] };
+        var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, complaintOptions: null, noteOptions: null, formTypes: [], reportData: {}, waitlist: [], servicesAll: [], hours: [], hoursLoaded: false, dayHours: [], dayHoursLoaded: false, adminLoaded: false, weekBookings: [], weekBlocks: [] };
         /* 封时段日期默认跟随当前查看的预约日期：用户没手动改过封时段日期时，切日期就自动同步；一旦手动改过，就尊重用户自己的选择，不再自动改（2026-12-04：用户本想封 12 月 6 日，表单却默认停在今天 12 月 4 日，封错了日子）。 */
         var blockDateTouched = false;
         function syncBlockDate() {
@@ -1726,6 +1836,7 @@
           if (perm === "patientList") return r === "医生" || r === "前台"; /* v57：客户资料库三角色都能看 */
           if (perm === "pay" || perm === "block" || perm === "waitlist" || perm === "reschedule" || perm === "emailLog") return r === "前台"; /* v30：改时间也是管理者+前台，医生只能看；v49：邮件记录也是管理者+前台 */
           if (perm === "hours") return r === "管理者" || r === "医生" || r === "前台"; /* v26：营业时间三个角色都能改 */
+          if (perm === "insuranceEdit") return r === "前台"; /* v110：保险编辑是结算工作，管理者+前台；医生仅查看（管理者走上面第一行全 true） */
           return false; /* services / reports / bulkmail / accounts：仅管理者 */
         }
         function setVisible(id, show) {
@@ -1957,6 +2068,7 @@
               loadWaitlist();
               loadServices();
               loadHours(); /* v26：营业时间 */
+              loadDayHours(); /* v109：按日营业时间 */
               if (canDo("accounts")) loadAccounts();
             } else if (res && res.error === "bad_credentials") {
               fail("账号或密码不对，请重新输入。");
@@ -2024,6 +2136,7 @@
                 loadWaitlist();
                 loadServices();
                 loadHours(); /* v26：营业时间 */
+                loadDayHours(); /* v109：按日营业时间 */
                 if (canDo("accounts")) loadAccounts();
               } else {
                 clearSession();
@@ -2564,6 +2677,362 @@
         function isOpenMin(min, segs) {
           return (segs || []).some(function (sg) { return min >= sg[0] && min < sg[1]; });
         }
+        /* ---------- v109：按日营业时间（精确到日期，优先于按周；医生先找专属行、再找“全部”行） ---------- */
+        var DAY_HOURS_ERR = {
+          invalid_date: "日期格式不对。",
+          invalid_time: "开始或结束时间格式不对。",
+          invalid_range: "结束时间要晚于开始时间。",
+          hours_overlap: "时段重叠了，请调整。",
+          invalid_doctor: "医生不对。",
+          invalid_clinic: "诊所不对。",
+          busy_retry: "系统正忙，请再试一次。"
+        };
+        /* 该日期+诊所+医生的按日行：专属行优先，没有再找“全部”行（与后端 getDayHours_ 同口径） */
+        function dayHoursRowsForKey_(dateStr, clinic, doctor) {
+          if (!state.dayHoursLoaded) return [];
+          var rows = (state.dayHours || []).filter(function (r) {
+            return r.date === dateStr && r.clinic === clinic;
+          });
+          var specific = rows.filter(function (r) { return r.doctor === doctor; });
+          if (specific.length) return specific;
+          return rows.filter(function (r) { return r.doctor === "全部"; });
+        }
+        /* 该日期+诊所+医生的按日时段：有按日行返回 {closed, segs}，没有返回 null */
+        function dayHoursSegmentsForDate_(clinic, doctor, dateStr) {
+          if (!state.dayHoursLoaded) return null;
+          var picked = dayHoursRowsForKey_(dateStr, clinic, doctor);
+          if (!picked.length) return null;
+          if (picked.some(function (r) { return r.closed; })) return { closed: true, segs: [] };
+          var segs = [];
+          picked.forEach(function (r) {
+            var a = toMin(r.start), b = toMin(r.end);
+            if (a !== null && b !== null && b > a) segs.push([a, b]);
+          });
+          segs.sort(function (x, y) { return x[0] - y[0]; });
+          return { closed: false, segs: segs };
+        }
+        /* v109：按日期算开放时段——有按日设置用按日，没有回落按周（hoursSegmentsFor）。
+           doctor 为 "" 时按每个医生分别解析再取并集（与按周的“全部”口径一致）。 */
+        function hoursSegmentsForDate(clinic, doctor, dateStr) {
+          if (doctor) {
+            var dh = dayHoursSegmentsForDate_(clinic, doctor, dateStr);
+            if (dh) return dh.closed ? [] : dh.segs;
+            return hoursSegmentsFor(clinic, doctor, weekdayCn(dateStr));
+          }
+          var segs = [];
+          var docs = (state.doctors || []).map(function (d) { return d.name; });
+          docs.push("全部");
+          var seen = {};
+          docs.forEach(function (dn) {
+            if (seen[dn]) return; seen[dn] = true;
+            hoursSegmentsForDate(clinic, dn, dateStr).forEach(function (sg) { segs.push(sg); });
+          });
+          segs.sort(function (x, y) { return x[0] - y[0]; });
+          var merged = [];
+          segs.forEach(function (sg) {
+            var last = merged[merged.length - 1];
+            if (last && sg[0] <= last[1]) last[1] = Math.max(last[1], sg[1]);
+            else merged.push([sg[0], sg[1]]);
+          });
+          return merged;
+        }
+        /* v109：登录后拉全部按日设置一次；保存/删除后重拉。页签不存在时后端返回空列表。 */
+        function loadDayHours() {
+          if (!getSession()) return;
+          apiGet("dayHours", { sessionToken: getSession() }).then(function (res) {
+            if (res && res.ok === true) {
+              state.dayHours = res.dayHours || [];
+              state.dayHoursLoaded = true;
+              renderDayHoursList();
+              /* v38 同理：按日设置刚拉到，日历/周视图的底纹立即跟着变 */
+              if (apptView === "cal" || apptView === "week") renderCurrentView();
+            } else if (res) {
+              handleAdminError(res, "读取按日营业时间失败");
+            }
+          }).catch(function () { showError("网络异常，按日营业时间没有读到，请再试一次。"); });
+        }
+        /* v109：设置页「营业时间」区下面的按日设置列表（按 key 分组：一天多段合成一行） */
+        function renderDayHoursList() {
+          var list = $("dayhours-list");
+          if (!list) return;
+          list.innerHTML = "";
+          var rows = (state.dayHours || []).slice();
+          if (!rows.length) {
+            var note = document.createElement("p");
+            note.className = "hours-rest-note";
+            note.textContent = "还没有按日设置。";
+            list.appendChild(note);
+            return;
+          }
+          var byKey = {};
+          rows.forEach(function (r) {
+            var k = [r.date, r.clinic, r.doctor].join("|");
+            (byKey[k] = byKey[k] || []).push(r);
+          });
+          Object.keys(byKey).sort().forEach(function (k) {
+            var rs = byKey[k];
+            var first = rs[0];
+            var wrap = document.createElement("div");
+            wrap.className = "hours-row";
+            var txt = document.createElement("span");
+            var closed = rs.some(function (r) { return r.closed; });
+            var segsTxt = closed ? "休息" : rs.slice().sort(function (a, b) {
+              return (a.start || "") < (b.start || "") ? -1 : 1;
+            }).map(function (r) { return r.start + "–" + r.end; }).join("、");
+            txt.textContent = first.date + " " + weekdayCn(first.date) + " · " + (CLINIC_LABEL[first.clinic] || first.clinic) + " · " + first.doctor + " · " + segsTxt;
+            wrap.appendChild(txt);
+            var del = document.createElement("button");
+            del.type = "button";
+            del.className = "mini-btn del";
+            del.textContent = "删除";
+            del.addEventListener("click", function () {
+              del.disabled = true;
+              apiPost({ action: "deleteDayHours", date: first.date, clinic: first.clinic, doctor: first.doctor, sessionToken: getSession() }).then(function (res) {
+                if (res && res.ok === true) {
+                  loadDayHours();
+                } else if (res && (isSessionError(res) || res.error === "forbidden")) {
+                  del.disabled = false;
+                  handleAdminError(res, "删除失败");
+                } else {
+                  del.disabled = false;
+                  var e = $("dayhours-err");
+                  e.textContent = "删除失败" + (res && res.error ? "：" + res.error : "，请再试一次。");
+                  e.classList.add("show");
+                }
+              }).catch(function () {
+                del.disabled = false;
+                showError("网络异常，按日设置没有删除，请再试一次。");
+              });
+            });
+            wrap.appendChild(del);
+            list.appendChild(wrap);
+          });
+        }
+        /* v109：按日设置框的诊所/医生下拉（与封时间框同源；医生含“全部医生”） */
+        function fillDayHoursSelects() {
+          var clinicSel = $("dh-clinic"), doctorSel = $("dh-doctor");
+          clinicSel.innerHTML = "";
+          state.clinics.forEach(function (c) {
+            var o = document.createElement("option"); o.value = c; o.textContent = CLINIC_LABEL[c] || c;
+            clinicSel.appendChild(o);
+          });
+          doctorSel.innerHTML = "";
+          var all = document.createElement("option"); all.value = "全部"; all.textContent = "全部医生";
+          doctorSel.appendChild(all);
+          state.doctors.forEach(function (d) {
+            var o = document.createElement("option"); o.value = d.name; o.textContent = d.name;
+            doctorSel.appendChild(o);
+          });
+        }
+        /* v109：按日设置框里的一段时段行（开始–结束 + ✕ 删段） */
+        function dayHoursSegRowEl(start, end) {
+          var wrap = document.createElement("div");
+          wrap.className = "hours-row dh-seg";
+          var s = document.createElement("input");
+          s.type = "time"; s.className = "dh-start"; s.value = toTimeInput(start); s.setAttribute("aria-label", "开始时间");
+          var dash = document.createElement("span");
+          dash.className = "dash"; dash.textContent = "–";
+          var e = document.createElement("input");
+          e.type = "time"; e.className = "dh-end"; e.value = toTimeInput(end); e.setAttribute("aria-label", "结束时间");
+          var rm = document.createElement("button");
+          rm.type = "button"; rm.className = "mini-btn del"; rm.textContent = "✕";
+          rm.addEventListener("click", function () { wrap.remove(); });
+          wrap.appendChild(s); wrap.appendChild(dash); wrap.appendChild(e); wrap.appendChild(rm);
+          return wrap;
+        }
+        /* v109：Not Working 时段行不可填（与按周行的“休息”勾选同理）；切回 Working 且没有段时补一段默认时段 */
+        function syncDayHoursSegDisabled() {
+          var dis = $("dh-not-working").checked;
+          if (!dis && !$("dh-segments").querySelector(".dh-seg")) {
+            $("dh-segments").appendChild(dayHoursSegRowEl("09:00", "18:00"));
+          }
+          $("dh-segments").querySelectorAll("input,button").forEach(function (el) { el.disabled = dis; });
+          $("dh-add-seg").disabled = dis;
+        }
+        /* v109：按当前框里的诊所/医生/日期预填——已有按日设置带出来；没有则按周时段预填一段；按周也不开门则默认 09:00–18:00 */
+        function prefillDayHoursModal() {
+          var clinic = $("dh-clinic").value, doctor = $("dh-doctor").value, date = $("dh-date").value;
+          var rows = (clinic && date) ? dayHoursRowsForKey_(date, clinic, doctor) : [];
+          var closed = rows.length > 0 && rows.some(function (r) { return r.closed; });
+          $("dh-working").checked = !closed;
+          $("dh-not-working").checked = closed;
+          var box = $("dh-segments");
+          box.innerHTML = "";
+          var segs = [];
+          if (rows.length && !closed) {
+            rows.forEach(function (r) { segs.push([r.start, r.end]); });
+          } else if (!rows.length && clinic && date) {
+            hoursSegmentsFor(clinic, doctor, weekdayCn(date)).forEach(function (sg) {
+              segs.push([toHHMM(sg[0]), toHHMM(sg[1])]);
+            });
+          }
+          if (!segs.length && !closed) segs.push(["09:00", "18:00"]);
+          segs.forEach(function (sg) { box.appendChild(dayHoursSegRowEl(sg[0], sg[1])); });
+          syncDayHoursSegDisabled();
+        }
+        /* v109：点日视图/周视图日期表头弹出按日设置框（诊所默认当前日历诊所、医生默认当前医生筛选） */
+        function openDayHoursModal(dateStr, clinic, doctor) {
+          if (!canDo("hours")) return;
+          fillDayHoursSelects();
+          $("dh-clinic").value = clinic || state.clinics[0] || "Goderich";
+          $("dh-doctor").value = doctor || "全部";
+          $("dh-date").value = dateStr;
+          $("dh-err").classList.remove("show");
+          $("dh-ok").classList.remove("show");
+          prefillDayHoursModal();
+          $("day-hours-modal").classList.add("show");
+        }
+        function closeDayHoursModal() { $("day-hours-modal").classList.remove("show"); }
+        $("dh-cancel").addEventListener("click", closeDayHoursModal);
+        $("dh-cancel-btn").addEventListener("click", closeDayHoursModal);
+        $("dh-clinic").addEventListener("change", prefillDayHoursModal);
+        $("dh-doctor").addEventListener("change", prefillDayHoursModal);
+        $("dh-date").addEventListener("change", prefillDayHoursModal);
+        $("dh-working").addEventListener("change", syncDayHoursSegDisabled);
+        $("dh-not-working").addEventListener("change", syncDayHoursSegDisabled);
+        $("dh-add-seg").addEventListener("click", function () {
+          var box = $("dh-segments");
+          var segRows = box.querySelectorAll(".dh-seg");
+          var start = "09:00", end = "18:00";
+          if (segRows.length) {
+            var lastEnd = segRows[segRows.length - 1].querySelector(".dh-end").value;
+            if (lastEnd) {
+              start = lastEnd;
+              var m = toMin(lastEnd);
+              end = (m === null) ? "18:00" : toHHMM(Math.min(m + 60, 23 * 60 + 59));
+            }
+          }
+          box.appendChild(dayHoursSegRowEl(start, end));
+        });
+        $("day-hours-form").addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          var err = $("dh-err");
+          function fail(msg) { err.textContent = msg; err.classList.add("show"); }
+          var clinic = $("dh-clinic").value;
+          var doctor = $("dh-doctor").value;
+          var date = $("dh-date").value;
+          var closed = $("dh-not-working").checked;
+          if (!clinic || !date) return fail("请选诊所和日期。");
+          var segs = [];
+          if (!closed) {
+            var segRows = $("dh-segments").querySelectorAll(".dh-seg");
+            for (var i = 0; i < segRows.length; i++) {
+              var s = segRows[i].querySelector(".dh-start").value;
+              var e = segRows[i].querySelector(".dh-end").value;
+              if (!s || !e) return fail("请把每段的开始和结束时间都填好。");
+              if (e <= s) return fail("结束时间要晚于开始时间。");
+              segs.push({ start: s, end: e });
+            }
+            if (!segs.length) return fail("Working 时至少要有一段营业时间；不营业请选 Not Working。");
+            segs.sort(function (a, b) { return a.start < b.start ? -1 : 1; });
+            for (var j = 1; j < segs.length; j++) {
+              if (segs[j].start < segs[j - 1].end) return fail("时段重叠了，请调整。");
+            }
+          }
+          var btn = $("dh-save");
+          btn.disabled = true;
+          apiPost({
+            action: "saveDayHours", date: date, clinic: clinic, doctor: doctor,
+            closed: closed, segments: segs, sessionToken: getSession()
+          }).then(function (res) {
+            btn.disabled = false;
+            if (res && res.ok === true) {
+              $("dh-ok").classList.add("show");
+              loadDayHours();
+              setTimeout(closeDayHoursModal, 800);
+            } else if (res && (isSessionError(res) || res.error === "forbidden")) {
+              handleAdminError(res, "保存失败");
+            } else {
+              fail(DAY_HOURS_ERR[(res && res.error) || ""] ||
+                ("保存失败" + (res && res.error ? "：" + res.error : "，请再试一次。")));
+            }
+          }).catch(function () {
+            btn.disabled = false;
+            fail("网络异常，按日营业时间没有保存，请再试一次。");
+          });
+        });
+        /* ---------- v110：编辑保险信息（病人详情保险区；管理者+前台可改，医生仅查看） ---------- */
+        var INSURANCE_EDIT_ERR = {
+          invalid_email: "邮箱格式不对。",
+          missing_name: "病人姓名不对。",
+          missing_insuranceCompany: "请填保险公司。",
+          missing_memberNumber: "请填保险号。",
+          authorization_required: "请勾选直接理赔授权。",
+          invalid_dob: "持有人生日格式不对。",
+          not_found: "找不到这个病人。",
+          busy_retry: "系统正忙，请再试一次。"
+        };
+        /* v110：打开保险编辑框，按当前病人详情的保险值预填（没有授权的病人留空；授权默认勾选，
+           已有授权全带直接理赔授权）；已存的关系不在四个选项里时（如 Child）保留原值选项，不让保存时丢值 */
+        function openInsuranceEditModal() {
+          if (!canDo("insuranceEdit")) return;
+          var pt = (patientPanel.data && patientPanel.data.patient) || null;
+          $("ie-company").value = (pt && pt.insurer) || "";
+          $("ie-member").value = (pt && pt.memberNumber) || "";
+          $("ie-group").value = (pt && pt.groupNumber) || "";
+          $("ie-holder-name").value = (pt && pt.policyholderName) || "";
+          var rel = (pt && pt.policyholderRelationship) || "";
+          var relSel = $("ie-holder-rel");
+          var known = ["Self", "Spouse", "Parent", "Other"];
+          if (rel && known.indexOf(rel) < 0) {
+            var hasOpt = false;
+            for (var i = 0; i < relSel.options.length; i++) {
+              if (relSel.options[i].value === rel) { hasOpt = true; break; }
+            }
+            if (!hasOpt) {
+              var extra = document.createElement("option");
+              extra.value = rel; extra.textContent = rel;
+              relSel.appendChild(extra);
+            }
+          }
+          relSel.value = rel || "Self";
+          $("ie-holder-dob").value = (pt && pt.policyholderDob) || "";
+          $("ie-authorized").checked = true;
+          $("ie-err").classList.remove("show");
+          $("ie-ok").classList.remove("show");
+          $("insurance-edit-modal").classList.add("show");
+        }
+        function closeInsuranceEditModal() { $("insurance-edit-modal").classList.remove("show"); }
+        $("ie-cancel").addEventListener("click", closeInsuranceEditModal);
+        $("ie-cancel-btn").addEventListener("click", closeInsuranceEditModal);
+        $("insurance-edit-form").addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          var err = $("ie-err");
+          function fail(msg) { err.textContent = msg; err.classList.add("show"); }
+          var company = $("ie-company").value.trim();
+          var member = $("ie-member").value.trim();
+          var group = $("ie-group").value.trim();
+          var holderName = $("ie-holder-name").value.trim();
+          var holderRel = $("ie-holder-rel").value;
+          var holderDob = $("ie-holder-dob").value;
+          var authorized = $("ie-authorized").checked;
+          if (!company) return fail("请填保险公司。");
+          if (!member) return fail("请填保险号。");
+          if (!authorized) return fail("请勾选直接理赔授权。");
+          var btn = $("ie-save");
+          btn.disabled = true;
+          apiPost({
+            action: "updateInsurance", email: patientPanel.email, name: patientPanel.name,
+            insuranceCompany: company, memberNumber: member, groupNumber: group,
+            policyholderName: holderName, policyholderRelationship: holderRel, policyholderDob: holderDob,
+            authorized: authorized, sessionToken: getSession()
+          }).then(function (res) {
+            btn.disabled = false;
+            if (res && res.ok === true) {
+              $("ie-ok").classList.add("show");
+              refreshPatientPanel(); /* v110：重拉病人详情，保险区显示新值 */
+              setTimeout(closeInsuranceEditModal, 800);
+            } else if (res && (isSessionError(res) || res.error === "forbidden")) {
+              handleAdminError(res, "保存失败");
+            } else {
+              fail(INSURANCE_EDIT_ERR[(res && res.error) || ""] ||
+                ("保存失败" + (res && res.error ? "：" + res.error : "，请再试一次。")));
+            }
+          }).catch(function () {
+            btn.disabled = false;
+            fail("网络异常，保险信息没有保存，请再试一次。");
+          });
+        });
         /* v38：滚动定位的 key（日期/诊所/医生变了才重定位；同条件重渲染保持原滚动位置） */
         var calScrollKey = "";
         var weekScrollKey = "";
@@ -2628,9 +3097,10 @@
           var f = $("admin-clinic").value;
           if (f) return f;
           if (state.bookings.length) return state.bookings[0].clinic || "Goderich";
-          var wd = weekdayCn($("admin-date").value);
-          if (hoursSegmentsFor("London", "", wd).length) return "London";
-          if (hoursSegmentsFor("Goderich", "", wd).length) return "Goderich";
+          var dateStr = $("admin-date").value;
+          /* v109：按日设置优先于按周（当天改过开门时间也跟着变） */
+          if (hoursSegmentsForDate("London", "", dateStr).length) return "London";
+          if (hoursSegmentsForDate("Goderich", "", dateStr).length) return "Goderich";
           return "Goderich";
         }
         /* 日历块颜色：按价格分（用户 2026-12-07 定：价低浅冷色、价高浓暖色；同价同色）。
@@ -3088,13 +3558,19 @@
           var rooms = ROOMS_BY_CLINIC[clinic] || 2;
           var date = $("admin-date").value;
           var wd = weekdayCn(date);
-          /* v38：开放时段取后台「营业时间」表（hoursSegmentsFor）；网格固定 8:00–20:00（v45） */
-          var segs = hoursSegmentsFor(clinic, doctorF, wd);
+          /* v109：开放时段按日优先（当天改过开门时间，底纹与斜线跟着变）；网格固定 8:00–20:00（v45） */
+          var segs = hoursSegmentsForDate(clinic, doctorF, date);
           /* 标题：日期 + 星期 + 营业时间 + 间数 */
           var head = document.createElement("div");
           head.className = "cal-head";
           var hoursTxt = segs.length ? segs.map(function (sg) { return toHHMM(sg[0]) + " – " + toHHMM(sg[1]); }).join("、") : (state.hoursLoaded ? "今天不营业" : "（营业时间未填）");
           head.textContent = date + " " + wd + " · " + hoursTxt + " · " + rooms + " 间治疗室";
+          /* v109：点日期表头设这天的按日营业时间（限能改营业时间的人） */
+          if (canDo("hours")) {
+            head.style.cursor = "pointer";
+            head.title = "点此设置这天的营业时间";
+            head.addEventListener("click", function () { openDayHoursModal(date, clinic, doctorF); });
+          }
           cal.appendChild(head);
           /* v38：当天完全不营业时整天斜线，并保留“这一天不营业”的小提示 */
           if (!segs.length) {
@@ -3314,11 +3790,10 @@
           $("week-mode-week").classList.toggle("active", m === "week");
           renderWeek();
         }
-        /* 那天开门的是哪家诊所（按营业时间表；两家都不开时默认 Goderich） */
+        /* 那天开门的是哪家诊所（按营业时间表；两家都不开时默认 Goderich；v109：按日优先） */
         function weekClinicForDay(iso) {
-          var wd = weekdayCn(iso);
-          if (hoursSegmentsFor("London", "", wd).length) return "London";
-          if (hoursSegmentsFor("Goderich", "", wd).length) return "Goderich";
+          if (hoursSegmentsForDate("London", "", iso).length) return "London";
+          if (hoursSegmentsForDate("Goderich", "", iso).length) return "Goderich";
           return "Goderich";
         }
         function weekDayLabel(iso) {
@@ -3380,12 +3855,18 @@
             var dn = document.createElement("span");
             dn.textContent = weekDayLabel(iso);
             head.appendChild(wd); head.appendChild(dn);
+            /* v109：点日期表头设这天的按日营业时间（限能改营业时间的人） */
+            if (canDo("hours")) {
+              head.style.cursor = "pointer";
+              head.title = "点此设置这天的营业时间";
+              head.addEventListener("click", function () { openDayHoursModal(iso, clinicF || weekClinicForDay(iso), doctorF); });
+            }
             col.appendChild(head);
             var body = document.createElement("div");
             body.className = "week-daybody";
             body.style.height = gridH + "px";
-            /* v38：这天的开放时段（按当前诊所/医生筛选；“全部”取并集），供斜线底纹用 */
-            var daySegs = hoursSegmentsFor(clinicF, doctorF, weekdayCn(iso));
+            /* v109：这天的开放时段（按日优先；按当前诊所/医生筛选；“全部”取并集），供斜线底纹用 */
+            var daySegs = hoursSegmentsForDate(clinicF, doctorF, iso);
             /* v37：空白格：每 30 分钟一格，点格先弹二选一（预约 / 封时间）；
                已封格子（.blocked-cell）仍不可点；医生点空白格只看到“预约”（封时间限管理者+前台） */
             for (var m = WEEK_GRID_START_MIN; m < WEEK_GRID_END_MIN; m += 30) {
@@ -3521,7 +4002,7 @@
             weekScrollKey = weekKey;
             var firstOpen = null;
             days.forEach(function (d) {
-              var ds = hoursSegmentsFor(clinicF, doctorF, weekdayCn(d));
+              var ds = hoursSegmentsForDate(clinicF, doctorF, d);
               if (ds.length && (firstOpen === null || ds[0][0] < firstOpen)) firstOpen = ds[0][0];
             });
             weekScroller.scrollTop = firstOpen === null ? 0 : Math.max(0, Math.round((firstOpen - WEEK_GRID_START_MIN) * WEEK_PX_MIN) - 45);
@@ -3531,7 +4012,7 @@
                用户主动滚到过别处（scrollTop 非 0）时不动。 */
             var firstOpen2 = null;
             days.forEach(function (d) {
-              var ds = hoursSegmentsFor(clinicF, doctorF, weekdayCn(d));
+              var ds = hoursSegmentsForDate(clinicF, doctorF, d);
               if (ds.length && (firstOpen2 === null || ds[0][0] < firstOpen2)) firstOpen2 = ds[0][0];
             });
             if (firstOpen2 !== null) weekScroller.scrollTop = Math.max(0, Math.round((firstOpen2 - WEEK_GRID_START_MIN) * WEEK_PX_MIN) - 45);
@@ -4519,6 +5000,16 @@
             grid.appendChild(v);
           });
           infoFold.body.appendChild(grid);
+          /* v110：保险信息可编辑（管理者+前台；医生仅查看） */
+          if (canDo("insuranceEdit") && patientPanel.email) {
+            var insEditBtn = document.createElement("button");
+            insEditBtn.type = "button";
+            insEditBtn.className = "mini-btn";
+            insEditBtn.id = "insurance-edit-btn";
+            insEditBtn.textContent = "编辑保险信息";
+            insEditBtn.addEventListener("click", function () { openInsuranceEditModal(); });
+            infoFold.body.appendChild(insEditBtn);
+          }
           body.appendChild(infoFold.section);
           /* ---- 全部预约（折叠；标题与区内顶部都显示历史总就诊次数） ---- */
           var apptFold = ppFoldSection("appt", "全部预约", list.length + " 单 · " + ppHistoryText(hist));
@@ -4761,6 +5252,8 @@
           invalid_discount: "折扣不对：百分比填 1–100，固定金额要大于 0、小于原价。",
           already_paid: "这单已经付过了，不能再打折（要改先撤销已付）。",
           already_cancelled: "这单已取消。",
+          no_discount: "这单没有打折，不用取消。",
+          verify_failed: "取消没有成功，请再试一次。",
           not_found: "找不到这条预约。",
           forbidden: "没有权限。"
         };
@@ -4775,12 +5268,16 @@
         function buildDiscountBox(b, refreshFn) {
           var orig = discountOriginalPrice(b);
           var final = Number(b.finalPrice) || 0;
+          var discounted = orig > final;
+          var isPaid = b.payStatus === "已付";
           var box = document.createElement("div");
           box.className = "discount-box";
           box.dataset.kind = "discount";
           var title = document.createElement("div");
           title.className = "discount-title";
-          title.textContent = "打折" + (orig > final ? "（原价 $" + orig.toFixed(2) + " · 已打折，应付 $" + final.toFixed(2) + (b.promoCode ? " · 优惠码 " + b.promoCode : "") + "）" : "（原价 $" + orig.toFixed(2) + "）");
+          var titleText = document.createElement("span");
+          titleText.textContent = "打折" + (discounted ? "（原价 $" + orig.toFixed(2) + " · 已打折，应付 $" + final.toFixed(2) + (b.promoCode ? " · 优惠码 " + b.promoCode : "") + "）" : "（原价 $" + orig.toFixed(2) + "）");
+          title.appendChild(titleText);
           box.appendChild(title);
           var msg = document.createElement("div");
           msg.className = "discount-msg";
@@ -4794,43 +5291,96 @@
               else { msg.classList.add("err"); msg.textContent = "打折失败：" + (DISCOUNT_ERR[(r && r.error) || ""] || "请再试一次。"); }
             }).catch(function () { msg.classList.add("err"); msg.textContent = "网络异常，打折没有成功，请再试一次。"; });
           }
-          /* v93：打折合成一个输入框 + 一个“打折”按钮，自动识别——输 HARMONY-… 走优惠码（v89 只认官网发过的码），输数字走手动打折（% 输 10 = 打 9 折；$ 输 20 = 减 $20）。 */
-          var discLabel = document.createElement("span");
-          discLabel.textContent = "优惠码 / 打折";
-          box.appendChild(discLabel);
-          var discInput = document.createElement("input");
-          discInput.type = "text";
-          discInput.placeholder = "优惠码（如 HARMONY-ABCD20261205）或数字";
-          discInput.setAttribute("aria-label", "优惠码或打折数字");
-          box.appendChild(discInput);
-          var modeSel = document.createElement("select");
-          modeSel.setAttribute("aria-label", "打折方式");
-          [["%", "%（百分比）"], ["$", "$（固定金额）"]].forEach(function (kv) {
-            var o = document.createElement("option");
-            o.value = kv[0];
-            o.textContent = kv[1];
-            modeSel.appendChild(o);
-          });
-          box.appendChild(modeSel);
-          var discBtn = document.createElement("button");
-          discBtn.type = "button";
-          discBtn.className = "pay-btn";
-          discBtn.textContent = "打折";
-          discBtn.addEventListener("click", function () {
-            var raw = discInput.value.trim();
-            if (!raw) { msg.classList.add("err"); msg.textContent = "请先输入优惠码或打折数字。"; return; }
-            if (/^HARMONY-/i.test(raw)) { applyDiscount({ promoCode: raw.toUpperCase() }); return; }
-            var v = Number(raw);
-            if (isNaN(v)) { msg.classList.add("err"); msg.textContent = "请输入优惠码（如 HARMONY-ABCD20261205）或数字。"; return; }
-            if (modeSel.value === "%") {
-              if (v <= 0 || v > 100) { msg.classList.add("err"); msg.textContent = "百分比填 1–100（如 10 = 打 9 折）。"; return; }
-              applyDiscount({ discountPct: v });
-            } else {
-              if (v <= 0 || v >= orig) { msg.classList.add("err"); msg.textContent = "固定金额要大于 0、小于原价 $" + orig.toFixed(2) + "。"; return; }
-              applyDiscount({ discountAmount: Math.round(v * 100) / 100 });
+          /* v111：打折开关（仿 ClinicSense Add discount：关=灰、开=绿）——平时只显示开关，
+             打开才出现打折行；已打折的单子开关默认开、输入框里显示当前折扣；关掉开关直接
+             调 removeDiscount 取消打折（不用确认）。已付单不显示开关与打折行。 */
+          if (!isPaid) {
+            var toggleLabel = document.createElement("label");
+            toggleLabel.className = "disc-toggle";
+            var toggleInput = document.createElement("input");
+            toggleInput.type = "checkbox";
+            toggleInput.setAttribute("aria-label", "打折开关");
+            toggleInput.checked = discounted;
+            var track = document.createElement("span");
+            track.className = "disc-toggle-track";
+            var knob = document.createElement("span");
+            knob.className = "disc-toggle-knob";
+            track.appendChild(knob);
+            var toggleText = document.createElement("span");
+            toggleText.textContent = "打折";
+            toggleLabel.appendChild(toggleInput);
+            toggleLabel.appendChild(track);
+            toggleLabel.appendChild(toggleText);
+            title.appendChild(toggleLabel);
+            /* v93：打折行一个输入框 + 一个“打折”按钮，自动识别——输 HARMONY-… 走优惠码（v89 只认官网发过的码），输数字走手动打折（% 输 10 = 打 9 折；$ 输 20 = 减 $20）。 */
+            var discRow = document.createElement("div");
+            discRow.className = "discount-row";
+            var discLabel = document.createElement("span");
+            discLabel.textContent = "优惠码 / 打折";
+            discRow.appendChild(discLabel);
+            var discInput = document.createElement("input");
+            discInput.type = "text";
+            discInput.placeholder = "优惠码（如 HARMONY-ABCD20261205）或数字";
+            discInput.setAttribute("aria-label", "优惠码或打折数字");
+            discRow.appendChild(discInput);
+            var modeSel = document.createElement("select");
+            modeSel.setAttribute("aria-label", "打折方式");
+            [["$", "$（固定金额）"], ["%", "%（百分比）"]].forEach(function (kv) {
+              var o = document.createElement("option");
+              o.value = kv[0];
+              o.textContent = kv[1];
+              modeSel.appendChild(o);
+            });
+            modeSel.value = "%";
+            discRow.appendChild(modeSel);
+            var discBtn = document.createElement("button");
+            discBtn.type = "button";
+            discBtn.className = "pay-btn";
+            discBtn.textContent = "打折";
+            discBtn.addEventListener("click", function () {
+              var raw = discInput.value.trim();
+              if (!raw) { msg.classList.add("err"); msg.textContent = "请先输入优惠码或打折数字。"; return; }
+              if (/^HARMONY-/i.test(raw)) { applyDiscount({ promoCode: raw.toUpperCase() }); return; }
+              var v = Number(raw);
+              if (isNaN(v)) { msg.classList.add("err"); msg.textContent = "请输入优惠码（如 HARMONY-ABCD20261205）或数字。"; return; }
+              if (modeSel.value === "%") {
+                if (v <= 0 || v > 100) { msg.classList.add("err"); msg.textContent = "百分比填 1–100（如 10 = 打 9 折）。"; return; }
+                applyDiscount({ discountPct: v });
+              } else {
+                if (v <= 0 || v >= orig) { msg.classList.add("err"); msg.textContent = "固定金额要大于 0、小于原价 $" + orig.toFixed(2) + "。"; return; }
+                applyDiscount({ discountAmount: Math.round(v * 100) / 100 });
+              }
+            });
+            discRow.appendChild(discBtn);
+            /* 已打折：输入框显示当前折扣——优惠码打的折显示码本身；手动打的折显示折掉的金额（原价−应付，方式默认 $）。 */
+            if (discounted) {
+              if (b.promoCode) { discInput.value = b.promoCode; modeSel.value = "%"; }
+              else { discInput.value = String(Math.round((orig - final) * 100) / 100); modeSel.value = "$"; }
             }
-          });
-          box.appendChild(discBtn);
+            discRow.style.display = discounted ? "" : "none";
+            box.appendChild(discRow);
+            /* 关掉开关 = 直接取消打折（不用确认）：成功后刷新（应付价恢复原价、开关回到关）；
+               失败时开关拨回开、提示错误。没打折时关开关只收起打折行，不调接口。 */
+            var removeDiscount = function () {
+              msg.classList.remove("err");
+              msg.textContent = "正在取消打折…";
+              apiPost({ action: "removeDiscount", bookingId: b.bookingId, sessionToken: getSession() }).then(function (r) {
+                if (r && r.ok === true) { refreshFn(); }
+                else {
+                  msg.classList.add("err"); msg.textContent = "取消打折失败：" + (DISCOUNT_ERR[(r && r.error) || ""] || "请再试一次。");
+                  toggleInput.checked = true; discRow.style.display = "";
+                }
+              }).catch(function () {
+                msg.classList.add("err"); msg.textContent = "网络异常，取消打折没有成功，请再试一次。";
+                toggleInput.checked = true; discRow.style.display = "";
+              });
+            };
+            toggleInput.addEventListener("change", function () {
+              if (toggleInput.checked) { discRow.style.display = ""; }
+              else if (discounted) { removeDiscount(); }
+              else { discRow.style.display = "none"; }
+            });
+          }
           box.appendChild(msg);
           return box;
         }
