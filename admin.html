@@ -52,6 +52,23 @@
           --shadow: 0 2px 14px rgba(0,0,0,.35);
         }
       }
+      /* v103：问诊表分区块颜色（浅色/深色各一套；疼痛区块复用 --danger/--danger-bg）；日期范围高亮同此 */
+      :root {
+        --intake-blue: #2563a8; --intake-blue-bg: #e9f1fa;
+        --intake-green: #2e7d32; --intake-green-bg: #e9f5ec;
+        --intake-purple: #6a4fa3; --intake-purple-bg: #f0eaf8;
+        --intake-amber: #8a6d1b; --intake-amber-bg: #faf3e3;
+        --dr-sel: #2563eb; --dr-in: #dbeafe;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --intake-blue: #7aa7d9; --intake-blue-bg: #1d2c3d;
+          --intake-green: #7fc98f; --intake-green-bg: #1e3325;
+          --intake-purple: #b39ddb; --intake-purple-bg: #2b2340;
+          --intake-amber: #d9b45b; --intake-amber-bg: #33291a;
+          --dr-sel: #3b82f6; --dr-in: #1e3a5f;
+        }
+      }
       * { box-sizing: border-box; }
       body {
         margin: 0;
@@ -301,6 +318,10 @@
         max-height: 88vh; overflow-y: auto; /* v95：框比屏幕高时内部滚动，提交按钮总能滑到（代约框在矮屏上按钮被截断） */
       }
       .modal h2 { margin: 0 0 6px; font-size: 19px; }
+      /* v103：弹窗关闭按钮统一右上方（“✕ 关闭”样式：X + 文字）；标题留出右上空间，不与按钮重叠 */
+      .modal { position: relative; }
+      .modal > h2 { padding-right: 96px; }
+      .modal-close-x { position: absolute; top: 14px; right: 14px; padding: 6px 12px; font-size: 13.5px; z-index: 1; }
       .modal p { margin: 0 0 14px; font-size: 14px; color: var(--ink-soft); }
 
       footer { text-align: center; color: var(--ink-soft); font-size: 13px; margin-top: 30px; }
@@ -320,6 +341,35 @@
         background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; font-size: 14px;
       }
       .range-btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+      /* v103：统计分析日期范围（ClinicSense 式 Date range + 弹出双月日历） */
+      .dr-wrap { position: relative; }
+      .dr-field { padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; min-width: 250px; text-align: left; }
+      .dr-pop { position: fixed; z-index: 30; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 12px; width: 640px; max-width: calc(100vw - 16px); }
+      .dr-body { display: flex; gap: 16px; }
+      .dr-quick { flex: none; width: 150px; display: flex; flex-direction: column; gap: 2px; }
+      .dr-quick-btn { text-align: left; padding: 7px 10px; border: none; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+      .dr-quick-btn:hover { background: var(--surface-2); }
+      .dr-quick-btn.on { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+      .dr-years { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0 4px 10px; }
+      .dr-year-btn { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+      .dr-year-btn:hover { border-color: var(--accent); color: var(--accent); }
+      .dr-cals { flex: 1; display: flex; gap: 16px; min-width: 0; }
+      .dr-cal { flex: 1; min-width: 0; }
+      .dr-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+      .dr-cal-title { font-weight: 700; font-size: 14.5px; }
+      .dr-nav { border: none; background: transparent; color: var(--ink); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; padding: 4px 8px; border-radius: 8px; }
+      .dr-nav:hover { background: var(--surface-2); }
+      .dr-nav-hidden { visibility: hidden; }
+      .dr-cal-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
+      .dr-cal-tbl th { font-size: 12px; color: var(--ink-soft); font-weight: 700; padding: 4px 0; text-align: center; }
+      .dr-cal-tbl td { padding: 1px; text-align: center; }
+      .dr-day { width: 100%; min-height: 30px; border: none; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; cursor: pointer; padding: 0; }
+      .dr-day:hover { background: var(--surface-2); }
+      .dr-day.dr-in { background: var(--dr-in); border-radius: 0; }
+      .dr-day.dr-sel { background: var(--dr-sel); color: #fff; font-weight: 700; }
+      .dr-day.dr-today { box-shadow: inset 0 0 0 1.5px var(--accent); }
+      .dr-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--ink-soft); }
+      .dr-foot span { color: var(--ink); font-weight: 700; }
       .report-sec { margin-top: 20px; }
       .report-sec h3 { margin: 0 0 8px; font-size: 16px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
       .report-sec h3 .sub { font-size: 13px; font-weight: 400; color: var(--ink-soft); }
@@ -466,6 +516,31 @@
       .form-view-dl { margin: 0; }
       .form-view-dl dt { font-weight: 700; font-size: 13.5px; margin-top: 10px; }
       .form-view-dl dd { margin: 2px 0 0; font-size: 14.5px; white-space: pre-wrap; word-break: break-word; }
+      /* v103：问诊表表格化显示——表头一般信息 2 列；表身按区块分色小表；重点行加粗/底纹；用药与过敏非空时暖底最醒目；空值弱化 */
+      .intake-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 0 0 14px; font-size: 14.5px; }
+      .intake-tbl th, .intake-tbl td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; word-break: break-word; }
+      .intake-tbl th { width: 34%; font-size: 13px; color: var(--ink-soft); font-weight: 700; }
+      .intake-tbl thead th { width: auto; font-size: 14.5px; color: #fff; border-color: transparent; }
+      .intake-tbl thead th.intake-sec-head { background: var(--accent); }
+      .intake-tbl thead th.intake-sec-green { background: var(--intake-green); }
+      .intake-tbl thead th.intake-sec-red { background: var(--danger); }
+      .intake-tbl thead th.intake-sec-blue { background: var(--intake-blue); }
+      .intake-tbl thead th.intake-sec-purple { background: var(--intake-purple); }
+      .intake-tbl thead th.intake-sec-amber { background: var(--intake-amber); }
+      .intake-head-tbl tbody th { width: 17%; }
+      .intake-head-tbl tbody td { width: 33%; }
+      .intake-tbl tbody tr.intake-hl td { font-weight: 700; }
+      .intake-tbl.intake-t-green tbody tr.intake-hl td { background: var(--intake-green-bg); }
+      .intake-tbl.intake-t-red tbody tr.intake-hl td { background: var(--danger-bg); }
+      .intake-tbl.intake-t-blue tbody tr.intake-hl td { background: var(--intake-blue-bg); }
+      .intake-tbl.intake-t-purple tbody tr.intake-hl td { background: var(--intake-purple-bg); }
+      .intake-tbl.intake-t-amber tbody tr.intake-hl td { background: var(--intake-amber-bg); }
+      .intake-tbl tbody tr.intake-alert td { font-weight: 700; background: var(--warn-bg); color: var(--warn-ink); }
+      .intake-tbl tbody tr.intake-alert th { color: var(--warn-ink); }
+      .intake-tbl td.intake-empty { color: var(--ink-soft); font-weight: 400; }
+      .intake-chip { display: inline-block; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; margin: 1px 4px 1px 0; font-size: 13.5px; }
+      .intake-complaint { background: var(--accent-soft); border: 1px solid var(--accent); border-left-width: 4px; border-radius: 8px; padding: 10px 12px; margin: 0 0 14px; font-size: 14.5px; }
+      .intake-complaint b { color: var(--accent); }
       /* v30：周视图（横屏：一周 7 天作列、时间作行，每 30 分钟一档 8:00–20:00，v45 起；v38 是 24 小时） */
       .page-toggle { margin-bottom: 14px; }
       .week-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
@@ -543,6 +618,19 @@
         /* v88：手机版没有列表视图——切换器只剩日历与周视图 */
         #view-toggle-list { display: none; }
         .report-day-nav { display: contents; } /* v70：窄屏取消 ‹ 今天 › 分组，恢复原来换行 */
+        /* v103：问诊表手机窄屏下改堆叠（标签在上、值在下），不横向溢出 */
+        .intake-tbl { border: none; }
+        .intake-tbl thead, .intake-tbl tbody, .intake-tbl tr, .intake-tbl th, .intake-tbl td { display: block; width: auto; }
+        .intake-tbl thead th { border: none; border-radius: 8px 8px 0 0; }
+        .intake-tbl tbody tr { border: 1px solid var(--line); border-top: none; }
+        .intake-tbl tbody th { border: none; padding: 6px 10px 0; font-size: 12.5px; }
+        .intake-tbl tbody td { border: none; padding: 2px 10px 8px; }
+        /* v103：日期范围弹窗手机版——整页宽单列（快捷项横排、两个月上下堆叠），不溢出 */
+        .dr-pop { left: 8px !important; right: 8px; top: 64px !important; width: auto; max-height: calc(100vh - 128px); overflow-y: auto; }
+        .dr-body { flex-direction: column; }
+        .dr-quick { width: 100%; flex-direction: row; flex-wrap: wrap; }
+        .dr-quick-btn { flex: none; }
+        .dr-cals { flex-direction: column; }
       }
       /* v48：设置导航（仿 ClinicSense Setup）——左侧分类导航 + 右侧单板块内容，不再一页堆全部板块 */
       #settings-layout { display: flex; gap: 16px; align-items: flex-start; }
@@ -622,8 +710,8 @@
       <!-- v79：统一页面——点预约后只进这一个页面（ClinicSense 式：左侧五区导航 预约/病人资料/病历/预约记录/发票收据 + 右侧表单状态与冲突提示），不再两级跳转；放在预约表上方，预约表仍在下面可见；v100：新增“预约记录”区（该病人全部预约 + 统计次数） -->
       <div id="unified-page" class="hidden">
         <div class="card">
-          <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">
-            <button type="button" class="pay-btn" id="pp-back">← 返回预约表</button>
+          <div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-bottom:8px;">
+            <button type="button" class="pay-btn" id="pp-back">✕ 关闭</button>
           </div>
           <div class="unified-layout">
             <nav class="unified-nav" aria-label="统一页面分区">
@@ -938,14 +1026,19 @@
             <button type="button" class="range-btn" id="report-day-next" aria-label="后一天">›</button>
           </span>
           <button type="button" class="range-btn on" data-range="last30">最近30天</button>
-          <input type="date" id="report-start" aria-label="开始日期" />
-          <span>至</span>
-          <input type="date" id="report-end" aria-label="结束日期" />
+          <!-- v103：日期范围改成 ClinicSense 式 Date range 字段 + 弹出双月日历；起止值仍写 #report-start / #report-end（隐藏），报表逻辑不动 -->
+          <span class="dr-wrap">
+            <button type="button" class="dr-field" id="report-daterange" aria-haspopup="dialog" aria-label="日期范围"><span id="report-daterange-text">选择日期范围</span> <span aria-hidden="true">▾</span></button>
+          </span>
+          <input type="date" id="report-start" aria-label="开始日期" class="hidden" />
+          <input type="date" id="report-end" aria-label="结束日期" class="hidden" />
           <select id="report-granularity" aria-label="实收收入表的时间维度">
             <option value="month">实收按月</option>
             <option value="year">实收按年</option>
-            <option value="custom">实收自选时间段</option>
           </select>
+          <!-- v103：实收按月/按年时右侧出现月份/年份下拉（与资料库/群发同源，2021 年起）；“实收自选时间段”已删（与顶部日期范围重复） -->
+          <select id="report-month" aria-label="选择月份" class="hidden"></select>
+          <select id="report-year" aria-label="选择年份" class="hidden"></select>
           <select id="report-groupby" aria-label="实收收入表的分组方式">
             <option value="clinicDoctor">实收按诊所/医生</option>
             <option value="service">实收按服务项目</option>
@@ -961,6 +1054,8 @@
           </select>
           <button type="button" class="refresh-btn" id="report-run">生成报表</button>
         </div>
+        <!-- v103：日期范围弹出日历（内容由 JS 渲染；position: fixed，不受卡片 overflow 影响） -->
+        <div class="dr-pop hidden" id="report-daterange-pop" role="dialog" aria-label="选择日期范围"></div>
         <p class="report-note" id="report-status">选好范围，点“生成报表”。</p>
         <div id="report-results"></div>
       </div>
@@ -1194,6 +1289,7 @@
     <div class="modal-backdrop" id="note-modal">
       <div class="modal note-modal" role="dialog" aria-modal="true" aria-labelledby="note-title">
         <h2 id="note-title">写病历</h2>
+        <button type="button" class="day-btn modal-close-x" id="note-close">✕ 关闭</button>
         <p id="note-sub"></p>
         <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
           <button type="button" class="day-btn" id="note-lang-toggle" style="padding:6px 14px;">中文</button>
@@ -1222,7 +1318,6 @@
             </div>
           </div>
           <button type="button" class="day-btn" id="note-print" style="padding:12px 18px;">Print</button>
-          <button type="button" class="day-btn" id="note-close" style="padding:12px 18px;">关闭</button>
         </div>
       </div>
     </div>
@@ -1234,6 +1329,7 @@
     <div class="modal-backdrop" id="combined-modal">
       <div class="modal note-modal" role="dialog" aria-modal="true" aria-labelledby="combined-title">
         <h2 id="combined-title">合并文档</h2>
+        <button type="button" class="day-btn modal-close-x" id="combined-close">✕ 关闭</button>
         <p id="combined-sub"></p>
         <div id="combined-body" style="font-size:14.5px;"></div>
         <p class="err" id="combined-err"></p>
@@ -1249,7 +1345,6 @@
             </div>
           </div>
           <button type="button" class="day-btn" id="combined-email" style="padding:12px 18px;">发邮件给病人</button>
-          <button type="button" class="day-btn" id="combined-close" style="padding:12px 18px;">关闭</button>
         </div>
       </div>
     </div>
@@ -1261,9 +1356,9 @@
     <div class="modal-backdrop" id="form-view-modal">
       <div class="modal note-modal" role="dialog" aria-modal="true" aria-labelledby="form-view-title">
         <h2 id="form-view-title">病人表单</h2>
+        <button type="button" class="day-btn modal-close-x" id="form-view-close">✕ 关闭</button>
         <p id="form-view-meta"></p>
         <div id="form-view-body" style="font-size:14.5px;"></div>
-        <div style="margin-top:14px;"><button type="button" class="day-btn" id="form-view-close" style="padding:12px 18px;">关闭</button></div>
       </div>
     </div>
 
@@ -1271,6 +1366,7 @@
     <div class="modal-backdrop" id="receipt-modal">
       <div class="modal receipt-modal" role="dialog" aria-modal="true" aria-labelledby="receipt-title">
         <h2 id="receipt-title">收据</h2>
+        <button type="button" class="day-btn modal-close-x" id="receipt-close">✕ 关闭</button>
         <div id="receipt-body">正在生成收据…</div>
         <div id="receipt-note-row" style="margin:12px 0;">
           <label for="receipt-note" style="font-size:13.5px;">备注（打折原因）</label>
@@ -1281,7 +1377,6 @@
           <button type="button" class="day-btn" id="receipt-print" style="padding:12px 18px;">打印</button>
           <button type="button" class="day-btn" id="receipt-open-new" style="padding:12px 18px;">新窗口打开</button>
           <button type="button" class="day-btn" id="receipt-email" style="padding:12px 18px;">发邮件给病人</button>
-          <button type="button" class="day-btn" id="receipt-close" style="padding:12px 18px;">关闭</button>
         </div>
         <div id="receipt-status"></div>
       </div>
@@ -1321,6 +1416,7 @@
     <div class="modal-backdrop" id="password-modal">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="password-title">
         <h2 id="password-title">改密码</h2>
+        <button type="button" class="day-btn modal-close-x" id="password-cancel">✕ 关闭</button>
         <p>改完密码后需要重新登录。</p>
         <form id="password-form">
           <div class="field">
@@ -1338,7 +1434,6 @@
           <div class="err" id="password-err">改密码失败。</div>
           <div style="display:flex;gap:8px;">
             <button type="submit" class="submit-btn" style="flex:1;">保存新密码</button>
-            <button type="button" class="submit-btn" id="password-cancel" style="flex:1;background:#888;">取消</button>
           </div>
         </form>
       </div>
@@ -1348,6 +1443,7 @@
     <div class="modal-backdrop" id="admin-book-modal">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="admin-book-title">
         <h2 id="admin-book-title">新建预约</h2>
+        <button type="button" class="day-btn modal-close-x" id="ab-cancel">✕ 关闭</button>
         <p>帮病人约一个时间段。工作人员代约只校验这个时间段有没有空，不拦新老病人分流、禁约与预付（电话约本来就走这条路）。勾选「无视预约规则」可在任意时间约任意服务（不校验档位、营业时间、封时段、房间容量与同一开始时间）。</p>
         <form id="admin-book-form" novalidate>
           <div class="two-col">
@@ -1436,7 +1532,6 @@
           <p class="ok-note" id="ab-ok">已预约 ✓</p>
           <div style="display:flex;gap:8px;">
             <button type="submit" class="submit-btn" id="ab-submit" style="flex:1;">创建预约</button>
-            <button type="button" class="submit-btn" id="ab-cancel" style="flex:1;background:#888;">取消</button>
           </div>
         </form>
       </div>
@@ -1448,6 +1543,7 @@
     <div class="modal-backdrop" id="week-block-modal">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="week-block-title">
         <h2 id="week-block-title">封时间</h2>
+        <button type="button" class="day-btn modal-close-x" id="wb-cancel">✕ 关闭</button>
         <p>这段时段封掉后，病人端不再可约。开始与结束时间可以自由改。</p>
         <form id="week-block-form" novalidate>
           <div class="two-col">
@@ -1482,7 +1578,6 @@
           <p class="ok-note" id="wb-ok">已封好，病人端这段时段不再可约。</p>
           <div style="display:flex;gap:8px;">
             <button type="submit" class="submit-btn" id="wb-save" style="flex:1;">封掉这段时段</button>
-            <button type="button" class="submit-btn" id="wb-cancel" style="flex:1;background:#888;">取消</button>
           </div>
         </form>
       </div>
@@ -1492,13 +1587,11 @@
     <div class="modal-backdrop" id="blank-choice-modal">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="blank-choice-title">
         <h2 id="blank-choice-title">这段时间做什么？</h2>
+        <button type="button" class="day-btn modal-close-x" id="bc-cancel">✕ 关闭</button>
         <p id="blank-choice-sub"></p>
         <div style="display:flex;gap:8px;">
           <button type="button" class="submit-btn" id="bc-book" style="flex:1;">预约</button>
           <button type="button" class="submit-btn" id="bc-block" style="flex:1;">封时间</button>
-        </div>
-        <div style="display:flex;gap:8px;margin-top:8px;">
-          <button type="button" class="submit-btn" id="bc-cancel" style="flex:1;background:#888;">取消</button>
         </div>
       </div>
     </div>
@@ -1973,6 +2066,7 @@
           });
           populatePdbMonthYear(); /* v64：客户资料库时间段按月份 / 按年份 */
           populateBulkMonthYear(); /* v102：群发时间段按月份 / 按年份 */
+          populateReportMonthYear(); /* v103：实收按月/按年下拉（默认当月/当年） */
           setReportRange("last30");
           /* v26：config 回来、下拉填好后重渲染营业时间（loadHours 可能先回来，那时下拉还是空的） */
           renderHours();
@@ -2606,7 +2700,7 @@
           s.className = "tag";
           s.textContent = typeLabel(b.type);
           head.appendChild(s);
-          /* v93：去掉“收起”按钮，只留“← 返回预约表”（两者都调 closeUnifiedPage()，功能相同） */
+          /* v93：去掉“收起”按钮，只留“✕ 关闭”（pp-back；v103：统一样式放右上方） */
           wrap.appendChild(head);
           var detEl = buildBookingDetail(b);
           wrap.appendChild(detEl);
@@ -8445,6 +8539,156 @@
           planMemberName: "Plan member name", planMemberDob: "Plan member date of birth", relationshipToMember: "Relationship to plan member",
           cancellationUnderstood: "Cancellation policy understood"
         };
+        /* v103：问诊表表格化渲染——表头一般信息 2 列；表身按区块分色小表：
+           ① 主诉与来诊原因（绿，首位）② 疼痛（红）③ 健康史（蓝）④ 健康状况（紫）⑤ 其他补充（棕）。
+           主诉、疼痛、用药、过敏、手术、勾选状况加粗/底纹突出；用药与过敏非空时暖底最醒目；空值弱化。
+           两种来源（网站填表 / CS 同步）共用同一套键名，缺的键不显示、不报错；未归类的键一律收进“其他补充”，不丢数据。 */
+        var INTAKE_PREV_ACUPUNCTURE_KEYS = ["previousAcupuncture", "acupunctureBefore", "acupunctureExperience"];
+        function intakeTextOf(v) {
+          if (v === "" || v === null || v === undefined) return "";
+          if (Array.isArray(v)) {
+            var parts = [];
+            v.forEach(function (x) { if (String(x || "").trim() !== "") parts.push(String(x)); });
+            return parts.join(", ");
+          }
+          return String(v);
+        }
+        function intakeFirst(c, keys) {
+          for (var i = 0; i < keys.length; i++) {
+            var t = intakeTextOf(c[keys[i]]);
+            if (t.trim()) return t;
+          }
+          return "";
+        }
+        function intakeRow(label, value, cls, showEmpty) {
+          var t = intakeTextOf(value);
+          if (!t.trim() && !showEmpty) return "";
+          return "<tr" + (cls ? ' class="' + cls + '"' : "") + "><th>" + escHtml(label) + "</th><td" +
+            (t.trim() ? "" : ' class="intake-empty"') + ">" + escHtml(t.trim() ? t : "—") + "</td></tr>";
+        }
+        function intakeChipsRow(label, arr, cls) {
+          var vals = (Array.isArray(arr) ? arr : []).filter(function (x) { return String(x || "").trim() !== ""; });
+          if (!vals.length) return "";
+          var chips = vals.map(function (x) { return '<span class="intake-chip">' + escHtml(String(x)) + "</span>"; }).join("");
+          return "<tr" + (cls ? ' class="' + cls + '"' : "") + "><th>" + escHtml(label) + "</th><td>" + chips + "</td></tr>";
+        }
+        function intakeSection(title, colorCls, tableCls, rows) {
+          if (!rows) return "";
+          return '<table class="intake-tbl ' + tableCls + '"><thead><tr><th colspan="2" class="intake-sec-h ' + colorCls + '">' +
+            escHtml(title) + "</th></tr></thead><tbody>" + rows + "</tbody></table>";
+        }
+        function intakeReferralText(c) {
+          var base = intakeTextOf(c.referralSource);
+          var extra = [];
+          if (intakeTextOf(c.referralOther).trim()) extra.push(intakeTextOf(c.referralOther));
+          if (intakeTextOf(c.referredBy).trim()) extra.push("Referred by: " + intakeTextOf(c.referredBy));
+          return base + (extra.length ? " (" + extra.join("; ") + ")" : "");
+        }
+        function intakeHeadCell(label, value) {
+          var t = intakeTextOf(value);
+          return "<th>" + escHtml(label) + "</th><td" + (t.trim() ? "" : ' class="intake-empty"') + ">" + escHtml(t.trim() ? t : "—") + "</td>";
+        }
+        function intakeHeaderHtml(c) {
+          var pairs = [
+            ["Full name", c.fullName], ["Address", c.address],
+            ["City", c.city], ["Postal code", c.postalCode],
+            ["Cell phone", c.cellPhone], ["Email", c.email],
+            ["Emergency contact name", c.emergencyName], ["Emergency contact phone", c.emergencyPhone],
+            ["Family physician", c.physicianName], ["Physician phone", c.physicianPhone]
+          ];
+          var h = '<table class="intake-tbl intake-head-tbl"><thead><tr><th colspan="4" class="intake-sec-h">General Information · 一般信息</th></tr></thead><tbody>';
+          for (var i = 0; i < pairs.length; i += 2) {
+            h += "<tr>" + intakeHeadCell(pairs[i][0], pairs[i][1]) + intakeHeadCell(pairs[i + 1][0], pairs[i + 1][1]) + "</tr>";
+          }
+          var ref = intakeReferralText(c);
+          h += '<tr><th>How did you hear about us</th><td colspan="3"' + (ref.trim() ? "" : ' class="intake-empty"') + ">" +
+            escHtml(ref.trim() ? ref : "—") + "</td></tr>";
+          return h + "</tbody></table>";
+        }
+        function intakeGenderText(c) {
+          var g = intakeTextOf(c.gender);
+          var o = intakeTextOf(c.genderOther);
+          return g + (o.trim() ? " (" + o + ")" : "");
+        }
+        function intakeTableHtml(c, topComplaint) {
+          var h = intakeHeaderHtml(c);
+          /* ① 主诉与来诊原因（绿，首位；主诉已在顶部横幅显示的不再重复） */
+          var s1 = "";
+          var cc = intakeTextOf(c.chiefComplaint);
+          if (cc.trim() && cc.trim() !== String(topComplaint || "").trim()) s1 += intakeRow("Chief complaint", cc, "intake-hl");
+          s1 += intakeChipsRow("Reason for visit", c.reasonForVisit, "intake-hl");
+          s1 += intakeRow("Treated for this reason before", c.treatedBefore, "");
+          s1 += intakeRow("Treatment goals", c.goals, "");
+          h += intakeSection("Chief Complaint & Reason for Visit · 主诉与来诊原因", "intake-sec-green", "intake-t-green", s1);
+          /* ② 疼痛（红；分数在前，疼痛细节跟在后面） */
+          var s2 = "";
+          s2 += intakeRow("Pain location", c.painLocation, "intake-hl");
+          var pParts = [];
+          if (intakeTextOf(c.painNow).trim()) pParts.push("now " + intakeTextOf(c.painNow));
+          if (intakeTextOf(c.painWorst).trim()) pParts.push("worst " + intakeTextOf(c.painWorst));
+          if (intakeTextOf(c.painLeast).trim()) pParts.push("best " + intakeTextOf(c.painLeast));
+          if (pParts.length) s2 += intakeRow("Pain (now / worst / best, 0–10)", pParts.join(" · "), "intake-hl");
+          s2 += intakeChipsRow("Pain sensations", c.painSensations, "intake-hl");
+          s2 += intakeRow("Time pattern", c.painPattern, "");
+          s2 += intakeRow("Pain began", c.painOnset, "");
+          s2 += intakeRow("Specific cause", c.painCause, "");
+          s2 += intakeChipsRow("Other providers seen", c.otherProviders, "");
+          s2 += intakeRow("What brings pain on", c.aggravatingFactors, "");
+          s2 += intakeRow("What makes it better", c.relievingFactors, "");
+          h += intakeSection("Pain · 疼痛", "intake-sec-red", "intake-t-red", s2);
+          /* ③ 健康史（蓝；用药与过敏非空暖底最醒目、空则弱化显示“—”） */
+          var s3 = "";
+          s3 += intakeRow("General health", c.generalHealth, "");
+          s3 += intakeRow("Previous acupuncture experience", intakeFirst(c, INTAKE_PREV_ACUPUNCTURE_KEYS), "");
+          s3 += intakeRow("Current medications", c.medications, intakeTextOf(c.medications).trim() ? "intake-alert" : "", true);
+          s3 += intakeRow("Allergies", c.allergies, intakeTextOf(c.allergies).trim() ? "intake-alert" : "", true);
+          s3 += intakeRow("Surgeries / serious accidents", c.surgeries, intakeTextOf(c.surgeries).trim() ? "intake-hl" : "");
+          s3 += intakeRow("How were you referred", intakeReferralText(c), "");
+          h += intakeSection("Health History · 健康史", "intake-sec-blue", "intake-t-blue", s3);
+          /* ④ 健康状况（紫） */
+          var s4 = "";
+          s4 += intakeChipsRow("Health conditions", c.conditions, "intake-hl");
+          s4 += intakeRow("Other conditions", c.conditionsOther, "");
+          h += intakeSection("Health Conditions · 健康状况", "intake-sec-purple", "intake-t-purple", s4);
+          /* ⑤ 其他补充（棕；其余未归类字段一律收进来，不丢数据） */
+          var consumed = ["fullName", "address", "city", "postalCode", "cellPhone", "email", "emergencyName", "emergencyPhone",
+            "physicianName", "physicianPhone", "referralSource", "referralOther", "referredBy",
+            "chiefComplaint", "reasonForVisit", "treatedBefore", "goals",
+            "painLocation", "painNow", "painWorst", "painLeast", "painSensations", "painPattern", "painOnset", "painCause",
+            "otherProviders", "aggravatingFactors", "relievingFactors",
+            "generalHealth", "previousAcupuncture", "acupunctureBefore", "acupunctureExperience",
+            "medications", "allergies", "surgeries", "conditions", "conditionsOther"];
+          var s5 = "";
+          s5 += intakeRow("Date of birth", c.dob, "");
+          s5 += intakeRow("Gender", intakeGenderText(c), "");
+          s5 += intakeRow("Marital status", c.maritalStatus, "");
+          s5 += intakeRow("Occupation", c.occupation, "");
+          s5 += intakeRow("Home phone", c.homePhone, "");
+          s5 += intakeRow("Emergency contact relationship", c.emergencyRelation, "");
+          s5 += intakeRow("Pregnant", c.pregnant, "");
+          s5 += intakeRow("Menopause status", c.menopause, "");
+          s5 += intakeRow("Menstruation", c.menstruation, "");
+          s5 += intakeRow("Number of children", c.children, "");
+          s5 += intakeRow("Births", c.births, "");
+          s5 += intakeRow("Family health history", c.familyHistory, "");
+          /* CS 同步把疼痛细节原文同时写进了 anythingElse 与 pain* 结构化键；结构化行已展示时，anythingElse 的那段文字不再重复显示 */
+          var hasPainDetail = ["painLocation", "painNow", "painWorst", "painLeast", "painSensations", "painPattern",
+            "painOnset", "painCause", "otherProviders", "aggravatingFactors", "relievingFactors"].some(function (k) { return intakeTextOf(c[k]).trim(); });
+          var ae = intakeTextOf(c.anythingElse);
+          if (ae.trim() && !(hasPainDetail && ae.indexOf("Reason For Visit — pain details") === 0)) {
+            s5 += intakeRow("Anything else we should know", ae, "");
+          }
+          Object.keys(c).forEach(function (k) {
+            if (consumed.indexOf(k) >= 0) return;
+            if (["dob", "gender", "genderOther", "maritalStatus", "occupation", "homePhone", "emergencyRelation",
+              "pregnant", "menopause", "menstruation", "children", "births", "familyHistory", "anythingElse"].indexOf(k) >= 0) return;
+            var t = intakeTextOf(c[k]);
+            if (!t.trim()) return;
+            s5 += intakeRow(FIELD_LABELS[k] || (k === "_raw" ? "Raw content" : k), t, "");
+          });
+          h += intakeSection("Other · 其他补充", "intake-sec-amber", "intake-t-amber", s5);
+          return h;
+        }
         function viewForm(formId, shortLabel) {
           $("form-view-title").textContent = shortLabel || "病人表单";
           $("form-view-meta").textContent = "正在加载…";
@@ -8464,28 +8708,30 @@
               " · 签名 " + (f.signature || "") + "（" + (f.signedAt || "") + "）";
             var c = f.content || {};
             var keys = Object.keys(c);
-            var h = '<dl class="form-view-dl">';
-            /* v100-fix2：问诊表顶部主诉块对所有病人都出现（不分过去/今天/未来）：
-               先取最近一次非空预约主诉（K 列，按日期倒序，不依赖 appts[0] 顺序）；
-               若所有预约主诉都为空，则取问诊表自身的 Chief complaint 字段（c.chiefComplaint），
-               避免“预约主诉未填”与“问诊表内有主诉”打架；两者都空才不显示该块。 */
+            var h = "";
             if (f.formType === "intake") {
+              /* v103：问诊表表格化显示；主诉横幅沿用 v100-fix2 口径（最近一次预约 K 列优先，否则问诊表 chiefComplaint） */
               var rc = mostRecentComplaint();
-              if (rc.complaint) {
-                h += "<dt>Chief complaint（最近一次预约 · " + escHtml(rc.date) + "）</dt><dd>" + escHtml(rc.complaint) + "</dd>";
-              } else if (String(c.chiefComplaint || "").trim()) {
-                h += "<dt>Chief complaint（问诊表）</dt><dd>" + escHtml(String(c.chiefComplaint).trim()) + "</dd>";
+              var topComplaint = "", topComplaintSrc = "";
+              if (rc.complaint) { topComplaint = rc.complaint; topComplaintSrc = "最近一次预约 · " + rc.date; }
+              else if (String(c.chiefComplaint || "").trim()) { topComplaint = String(c.chiefComplaint).trim(); topComplaintSrc = "问诊表"; }
+              if (topComplaint) {
+                h += '<div class="intake-complaint"><b>Chief complaint（' + escHtml(topComplaintSrc) + '）</b><br>' + escHtml(topComplaint) + "</div>";
               }
+              h += intakeTableHtml(c, topComplaint);
+            } else {
+              h = '<dl class="form-view-dl">';
+              keys.forEach(function (k) {
+                var v = c[k];
+                if (v === "" || v === null || v === undefined) return;
+                if (Array.isArray(v) && v.length === 0) return;
+                var text = Array.isArray(v) ? v.join(", ") : String(v);
+                h += "<dt>" + escHtml(FIELD_LABELS[k] || k) + "</dt><dd>" + escHtml(text) + "</dd>";
+              });
+              h += "</dl>";
             }
-            keys.forEach(function (k) {
-              var v = c[k];
-              if (v === "" || v === null || v === undefined) return;
-              if (Array.isArray(v) && v.length === 0) return;
-              var text = Array.isArray(v) ? v.join(", ") : String(v);
-              h += "<dt>" + escHtml(FIELD_LABELS[k] || k) + "</dt><dd>" + escHtml(text) + "</dd>";
-            });
-            h += "</dl>";
-            if (!keys.length) h = "<p style=\"color:var(--ink-soft);\">（无内容）</p>";
+            /* v103：空问诊表也显示表头（11 项全“—”），不盖成“（无内容）”；非问诊表无内容时才显示该提示 */
+            if (!keys.length && f.formType !== "intake") h = "<p style=\"color:var(--ink-soft);\">（无内容）</p>";
             $("form-view-body").innerHTML = h;
           }).catch(function () {
             showError("网络异常，表单没能加载出来，请重试。");
@@ -8653,6 +8899,7 @@
           document.querySelectorAll(".range-btn").forEach(function (b) {
             b.classList.toggle("on", b.dataset.range === kind);
           });
+          drSyncFromInputs(); /* v103：Date range 字段跟着起止值走 */
         }
         /* v68：箭头只绑带 data-range 的范围按钮；单日翻页按钮另绑（见下）。 */
         document.querySelectorAll(".range-btn[data-range]").forEach(function (b) {
@@ -8664,6 +8911,7 @@
           $("report-start").value = day;
           $("report-end").value = day;
           document.querySelectorAll(".range-btn[data-range]").forEach(function (b) { b.classList.remove("on"); });
+          drSyncFromInputs(); /* v103：Date range 字段跟着起止值走 */
           var st = $("report-appt-status");
           if (st) st.value = "all";
           loadReport();
@@ -8677,7 +8925,243 @@
         ["report-start", "report-end"].forEach(function (id) {
           $(id).addEventListener("change", function () {
             document.querySelectorAll(".range-btn").forEach(function (b) { b.classList.remove("on"); });
+            drSyncFromInputs(); /* v103：字段显示跟着隐藏输入走 */
           });
+        });
+
+        /* v103：统计分析日期范围（ClinicSense 式）——Date range 字段 + 弹出双月日历。
+           起止值仍写 #report-start / #report-end（隐藏），报表生成逻辑（loadReport / reportParams）不动；
+           主行 ‹ 今天 › / 最近30天 / ‹ › 翻日按钮行为不变，只是顺带同步字段显示。 */
+        var DR_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+        var DR_MONTHS_S = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        var drState = { baseY: 0, baseM: 0, start: "", end: "", quick: "", picking: "start" };
+        function drDateLabel(iso) {
+          if (!iso) return "";
+          return DR_MONTHS[+iso.slice(5, 7) - 1] + " " + (+iso.slice(8, 10)) + ", " + iso.slice(0, 4);
+        }
+        function drDateShort(iso) {
+          if (!iso) return "";
+          return DR_MONTHS_S[+iso.slice(5, 7) - 1] + " " + (+iso.slice(8, 10)) + ", " + iso.slice(0, 4);
+        }
+        function drFormatRange(start, end) {
+          if (!start) return "选择日期范围";
+          if (!end || end === start) return drDateLabel(start);
+          return drDateLabel(start) + " - " + drDateLabel(end);
+        }
+        function drSelectedText() {
+          if (!drState.start) return "—";
+          if (!drState.end || drState.end === drState.start) return drDateShort(drState.start);
+          return drDateShort(drState.start) + " - " + drDateShort(drState.end);
+        }
+        function drQuickFor(start, end) {
+          var today = todayToronto();
+          if (start === today && end === today) return "today";
+          if (start === shiftDate(today, -1) && end === shiftDate(today, -1)) return "yesterday";
+          if (start === shiftDate(today, -6) && end === today) return "last7";
+          if (start === shiftDate(today, -29) && end === today) return "last30";
+          if (start && end && start.slice(5) === "01-01" && end.slice(5) === "12-31" && start.slice(0, 4) === end.slice(0, 4)) return "year";
+          return "custom";
+        }
+        /* 起止值写回隐藏输入 + 字段显示 + 主行按钮高亮；不自动重算报表（点“生成报表”才算，与原来两个 date 输入框的行为一致）。 */
+        function drApply(start, end) {
+          drState.start = start || "";
+          drState.end = end || drState.start;
+          drState.quick = drQuickFor(drState.start, drState.end);
+          drState.picking = (drState.start && drState.end && drState.start !== drState.end) ? "start" : "end";
+          $("report-start").value = drState.start;
+          $("report-end").value = drState.end;
+          $("report-daterange-text").textContent = drFormatRange(drState.start, drState.end);
+          document.querySelectorAll(".range-btn[data-range]").forEach(function (b) {
+            b.classList.toggle("on", (b.dataset.range === "today" && drState.quick === "today") ||
+              (b.dataset.range === "last30" && drState.quick === "last30"));
+          });
+          var pop = $("report-daterange-pop");
+          if (pop && !pop.classList.contains("hidden")) drRender();
+        }
+        function drSyncFromInputs() {
+          var s = $("report-start").value, e = $("report-end").value;
+          drState.start = s || "";
+          drState.end = e || s || "";
+          drState.quick = drQuickFor(drState.start, drState.end);
+          drState.picking = "start"; /* 下次打开弹窗点日期即重开新选 */
+          $("report-daterange-text").textContent = drFormatRange(drState.start, drState.end);
+        }
+        function drMonthAdd(y, m, delta) {
+          var d = new Date(y, m - 1 + delta, 1);
+          return { y: d.getFullYear(), m: d.getMonth() + 1 };
+        }
+        function drRenderCal(y, m) {
+          var first = new Date(y, m - 1, 1).getDay();
+          var days = new Date(y, m, 0).getDate();
+          var h = '<table class="dr-cal-tbl"><thead><tr><th>Su</th><th>Mo</th><th>Tu</th><th>We</th><th>Th</th><th>Fr</th><th>Sa</th></tr></thead><tbody>';
+          var day = 1;
+          for (var w = 0; w < 6; w++) {
+            h += "<tr>";
+            for (var wd = 0; wd < 7; wd++) {
+              if ((w === 0 && wd < first) || day > days) { h += "<td></td>"; continue; }
+              var iso = y + "-" + String(m).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+              var cls = "dr-day";
+              if (iso === drState.start || (drState.end && iso === drState.end)) cls += " dr-sel";
+              else if (drState.start && drState.end && iso > drState.start && iso < drState.end) cls += " dr-in";
+              if (iso === todayToronto()) cls += " dr-today";
+              h += '<td><button type="button" class="' + cls + '" data-date="' + iso + '">' + day + "</button></td>";
+              day++;
+            }
+            h += "</tr>";
+            if (day > days) break;
+          }
+          return h + "</tbody></table>";
+        }
+        function drCalHtml(y, m, nav) {
+          var title = DR_MONTHS[m - 1] + " " + y;
+          var navL = nav === -1 ? '<button type="button" class="dr-nav" data-nav="-1" aria-label="上一个月">‹</button>' : '<span class="dr-nav dr-nav-hidden">‹</span>';
+          var navR = nav === 1 ? '<button type="button" class="dr-nav" data-nav="1" aria-label="下一个月">›</button>' : '<span class="dr-nav dr-nav-hidden">›</span>';
+          return '<div class="dr-cal"><div class="dr-cal-head">' + navL + '<span class="dr-cal-title">' + escHtml(title) + "</span>" + navR + "</div>" + drRenderCal(y, m) + "</div>";
+        }
+        function drRender() {
+          var pop = $("report-daterange-pop");
+          var m1 = { y: drState.baseY, m: drState.baseM };
+          var m2 = drMonthAdd(m1.y, m1.m, 1);
+          var q = drState.quick;
+          function qb(key, label) {
+            return '<button type="button" class="dr-quick-btn' + (q === key ? " on" : "") + '" data-quick="' + key + '">' + label + "</button>";
+          }
+          pop.innerHTML = '<div class="dr-body"><div class="dr-quick">' +
+            qb("custom", "Custom") + qb("today", "Today") + qb("yesterday", "Yesterday") +
+            qb("last7", "Last 7 days") + qb("last30", "Last 30 days") +
+            '<button type="button" class="dr-quick-btn' + (q === "year" ? " on" : "") + '" data-quick="year">YEAR ▸</button>' +
+            '<span class="dr-years hidden" id="dr-years"></span>' +
+            '</div><div class="dr-cals">' + drCalHtml(m1.y, m1.m, -1) + drCalHtml(m2.y, m2.m, 1) + "</div></div>" +
+            '<div class="dr-foot">Date Selected: <span id="dr-selected">' + escHtml(drSelectedText()) + "</span></div>";
+        }
+        function drOpen() {
+          var s = $("report-start").value, e = $("report-end").value;
+          drState.start = s || "";
+          drState.end = e || s || "";
+          drState.quick = drQuickFor(drState.start, drState.end);
+          drState.picking = "start"; /* 打开即重开新选：点一个日期是开始、再点一个是结束 */
+          var base = drState.start || todayToronto();
+          drState.baseY = +base.slice(0, 4);
+          drState.baseM = +base.slice(5, 7);
+          drRender();
+          var pop = $("report-daterange-pop");
+          pop.classList.remove("hidden");
+          /* 桌面端按字段位置放弹窗；手机端由 CSS 接管（整页宽单列） */
+          if (window.innerWidth > 600) {
+            var r = $("report-daterange").getBoundingClientRect();
+            var w = Math.min(640, window.innerWidth - 16);
+            var left = Math.min(r.left, window.innerWidth - w - 8);
+            pop.style.left = Math.max(8, left) + "px";
+            pop.style.top = (r.bottom + 8) + "px";
+            pop.style.width = w + "px";
+          } else {
+            pop.style.left = ""; pop.style.top = ""; pop.style.width = "";
+          }
+        }
+        function drClose() { $("report-daterange-pop").classList.add("hidden"); }
+        function drPickDay(iso) {
+          if (drState.picking === "end" && iso >= drState.start) {
+            drApply(drState.start, iso);
+            drClose(); /* 首尾都点了：填回字段并收起 */
+            return;
+          }
+          /* 其余情况都是重定开始（已有完整范围时再点、或点比开始更早的日期）：留在弹窗里等点结束 */
+          drState.picking = "end";
+          drApply(iso, iso);
+        }
+        $("report-daterange-pop").addEventListener("click", function (ev) {
+          ev.stopPropagation(); /* 弹窗内点选会重渲染（innerHTML 替换），目标随即脱离 DOM；须在此截住冒泡，否则 document 层的“点外收起”会误关弹窗 */
+          var t = ev.target;
+          var dayBtn = t.closest ? t.closest("[data-date]") : null;
+          if (dayBtn) { drPickDay(dayBtn.dataset.date); return; }
+          var navBtn = t.closest ? t.closest("[data-nav]") : null;
+          if (navBtn) {
+            var nm = drMonthAdd(drState.baseY, drState.baseM, +navBtn.dataset.nav);
+            drState.baseY = nm.y; drState.baseM = nm.m;
+            drRender();
+            return;
+          }
+          var yearBtn = t.closest ? t.closest("[data-year]") : null;
+          if (yearBtn) {
+            var y = yearBtn.dataset.year;
+            drApply(y + "-01-01", y + "-12-31");
+            drClose();
+            return;
+          }
+          var qBtn = t.closest ? t.closest("[data-quick]") : null;
+          if (qBtn) {
+            var q = qBtn.dataset.quick;
+            var today = todayToronto();
+            if (q === "custom") { drState.quick = "custom"; drRender(); return; }
+            if (q === "year") {
+              var ys = $("dr-years");
+              if (ys.classList.contains("hidden")) {
+                var cy = +today.slice(0, 4), h = "";
+                for (var yy = cy; yy >= 2021; yy--) h += '<button type="button" class="dr-year-btn" data-year="' + yy + '">' + yy + "</button>";
+                ys.innerHTML = h;
+                ys.classList.remove("hidden");
+              } else ys.classList.add("hidden");
+              return;
+            }
+            if (q === "today") drApply(today, today);
+            else if (q === "yesterday") drApply(shiftDate(today, -1), shiftDate(today, -1));
+            else if (q === "last7") drApply(shiftDate(today, -6), today);
+            else if (q === "last30") drApply(shiftDate(today, -29), today);
+            drClose();
+            return;
+          }
+        });
+        $("report-daterange").addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          var pop = $("report-daterange-pop");
+          if (pop.classList.contains("hidden")) drOpen();
+          else drClose();
+        });
+        document.addEventListener("click", function (ev) {
+          var pop = $("report-daterange-pop");
+          if (pop.classList.contains("hidden")) return;
+          if (ev.target.closest && (ev.target.closest("#report-daterange-pop") || ev.target.closest("#report-daterange"))) return;
+          drClose();
+        });
+        document.addEventListener("keydown", function (ev) {
+          if (ev.key === "Escape") drClose();
+        });
+
+        /* v103：实收按月/按年时右侧出现月份/年份下拉（populateMonthYearSelects 与资料库/群发同源：2021 年起）；
+           “实收自选时间段”已删（与顶部日期范围重复）；选好月/年后实收表只出该月/年的数。 */
+        function actualRevenueRange() {
+          var g = $("report-granularity") ? $("report-granularity").value : "month";
+          if (g === "month") {
+            var m = $("report-month") ? $("report-month").value : "";
+            if (!m) return null;
+            var last = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
+            return { start: m + "-01", end: m + "-" + String(last).padStart(2, "0"), granularity: "month" };
+          }
+          if (g === "year") {
+            var y = $("report-year") ? $("report-year").value : "";
+            if (!y) return null;
+            return { start: y + "-01-01", end: y + "-12-31", granularity: "year" };
+          }
+          return null;
+        }
+        function syncGranularitySelects() {
+          var g = $("report-granularity") ? $("report-granularity").value : "month";
+          $("report-month").classList.toggle("hidden", g !== "month");
+          $("report-year").classList.toggle("hidden", g !== "year");
+        }
+        function populateReportMonthYear() {
+          populateMonthYearSelects($("report-month"), $("report-year"));
+          var today = todayToronto();
+          $("report-month").value = today.slice(0, 7);
+          $("report-year").value = today.slice(0, 4);
+          syncGranularitySelects();
+        }
+        $("report-granularity").addEventListener("change", function () {
+          syncGranularitySelects();
+          reloadActualRevenueOnly();
+        });
+        ["report-month", "report-year"].forEach(function (id) {
+          $(id).addEventListener("change", function () { reloadActualRevenueOnly(); });
         });
 
         function csvCell(v) {
@@ -8712,9 +9196,10 @@
             if (p.clinic) q.clinic = p.clinic;
             if (p.doctor) q.doctor = p.doctor;
             if (p.service) q.service = p.service;
-            /* v27：实收收入表按时间维度分组（按月 / 按年 / 自选时间段按月拆行）。 */
+            /* v27：实收收入表按时间维度分组（按月 / 按年；v103：“自选时间段”已删）。 */
             /* v31：实收收入表按分组方式拉数（按诊所/医生 / 按服务项目）。 */
-            if (t === "actualRevenue") { q.granularity = p.granularity || "month"; q.groupBy = p.groupBy || "clinicDoctor"; }
+            /* v103：实收按月/按年时只拉所选月/年的数（actualRevenueRange；其他表仍用顶部日期范围）。 */
+            if (t === "actualRevenue") { var ar = actualRevenueRange(); q.start = ar ? ar.start : p.start; q.end = ar ? ar.end : p.end; q.granularity = ar ? ar.granularity : (p.granularity || "month"); q.groupBy = p.groupBy || "clinicDoctor"; }
             if (t === "appointments") { q.status = p.status; q.clientType = p.clientType; }
             return apiGet("report", q).catch(function () { return { ok: false, type: t, error: "network" }; });
           })).then(function (results) {
@@ -8739,7 +9224,8 @@
         function reloadActualRevenueOnly() {
           if (!state.reportData || !state.reportData.actualRevenue) return;
           var p = reportParams();
-          var q = { type: "actualRevenue", start: p.start, end: p.end, sessionToken: p.sessionToken, granularity: p.granularity || "month", groupBy: p.groupBy || "clinicDoctor" };
+          var ar = actualRevenueRange(); /* v103：实收按月/按年时只拉所选月/年的数 */
+          var q = { type: "actualRevenue", start: ar ? ar.start : p.start, end: ar ? ar.end : p.end, sessionToken: p.sessionToken, granularity: ar ? ar.granularity : (p.granularity || "month"), groupBy: p.groupBy || "clinicDoctor" };
           if (p.clinic) q.clinic = p.clinic;
           if (p.doctor) q.doctor = p.doctor;
           if (p.service) q.service = p.service;
