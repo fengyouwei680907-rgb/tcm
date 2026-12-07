@@ -1739,7 +1739,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v111";
+        var APP_VERSION = "v112";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -4661,6 +4661,9 @@
           if (!email) return;
           var silentOnError = !!(opts && opts.silentOnError); /* v74：后台重拉（SWR）失败时不打扰，保留已渲染的缓存 */
           apiGet("patientDetail", { email: email, sessionToken: getSession() }).then(function (res) {
+            /* v112：竞态守卫——连着点开两单时，先点的响应晚到不许盖掉后点的面板（线上 patientDetail 回来要 10–30 秒）；
+               当前病人已换人（或已关页面）就直接丢弃，什么都不写、不渲染、不 patch。 */
+            if (patientPanel.email !== email) return;
             if (!res || res.ok !== true) {
               if (silentOnError && patientPanel.data) return;
               $("pp-sub").textContent = "";
@@ -4677,6 +4680,7 @@
             patchBookingsFromPanel(res.appointments || []);
             renderCurrentView();
           }).catch(function () {
+            if (patientPanel.email !== email) return; /* v112：竞态守卫——当前病人已换人时不写错误信息 */
             if (silentOnError && patientPanel.data) return;
             $("pp-sub").textContent = "";
             var err = document.createElement("p");
