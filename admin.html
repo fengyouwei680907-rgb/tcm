@@ -573,6 +573,21 @@
       .week-appt .new-tag { font-size: 10px; font-weight: 800; background: rgba(0,0,0,.22); border-radius: 3px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
       .week-appt.cal-cancelled { cursor: default; }
       .week-blocked { position: absolute; left: 0; right: 0; background: #111; color: #fff; font-size: 11px; font-weight: 700; padding: 4px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; z-index: 1; }
+      /* v107：预约表强制浅色（仿 ClinicSense 白底 + 斜灰线）——v106 只把背景改成 var(--surface)，深色模式下 --surface 是深色，背景仍黑、斜线与黑块都看不清；此处写死浅色值，不跟随深色模式；封时段仍为黑色块 */
+      .cal-grid, .week-scroll { background: #fff; }
+      .cal-grid .cal-rowline { border-top-color: #e3ddd0; }
+      .cal-grid .cal-time, .week-gutter .week-time { color: #5a6a63; }
+      .cal-grid .cal-colsep { border-left-color: #ddd6c8; }
+      .week-daycol { border-left-color: #ddd6c8; }
+      .week-dayhead { background: #efeae0; color: #22302b; }
+      .week-dayhead .wd { color: #5a6a63; }
+      .week-dayhead.today { color: #1f6f5c; }
+      .week-dayhead.sel { background: #e2efe9; color: #1f6f5c; }
+      .week-cell { border-top-color: #e3ddd0; }
+      .week-cell:hover { background: #f2efe8; }
+      .cal-closed { background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(0,0,0,.14) 6px 12px); }
+      .week-cell.cal-closed { background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(0,0,0,.14) 6px 12px); }
+      .week-cell.cal-closed:hover { background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(0,0,0,.20) 6px 12px); }
       /* v30：病历编辑器横屏双栏（宽屏 ≥900px 时 .note-wide 由 JS 按窗口宽挂上） */
       .note-modal.note-wide { max-width: 960px; }
       .note-cols { display: block; }
@@ -1614,7 +1629,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v106";
+        var APP_VERSION = "v108";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -1665,12 +1680,25 @@
           return fetch(BACKEND_URL + "?action=" + action + (q ? "&" + q : ""))
             .then(function (r) { return r.json(); });
         }
-        function apiPost(body) {
+        /* v108：busy_retry 自动重试——后端写操作共用一把锁，锁被占时 tryLock(10000) 失败即报
+           busy_retry；锁一般几秒就释放，前端自动重试（最多 3 次，间隔 2/4/6 秒），点一次
+           就能成，不用反复手动点。只对后端明确回 busy_retry 的才重试（此时后端还没动过
+           数据，重发安全）；其他错误与网络异常不重试，原样返回/抛出。 */
+        var BUSY_RETRY_DELAYS_MS = [2000, 4000, 6000];
+        function apiPost(body, attempt) {
+          attempt = attempt || 0;
           return fetch(BACKEND_URL, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
             body: JSON.stringify(body)
-          }).then(function (r) { return r.json(); });
+          }).then(function (r) { return r.json(); }).then(function (res) {
+            if (res && res.error === "busy_retry" && attempt < BUSY_RETRY_DELAYS_MS.length) {
+              return new Promise(function (resolve) {
+                setTimeout(function () { resolve(apiPost(body, attempt + 1)); }, BUSY_RETRY_DELAYS_MS[attempt]);
+              });
+            }
+            return res;
+          });
         }
 
         /* v22：会话失效（未登录/令牌不对/过期/账号停用）→ 清掉本地会话、回到登录框。无权操作报 forbidden 时只提示，不登出。 */
