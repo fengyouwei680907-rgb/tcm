@@ -566,8 +566,9 @@
       .week-gutter { flex: none; width: 54px; position: relative; }
       .week-gutter .week-time { position: absolute; right: 6px; transform: translateY(-50%); font-size: 11px; color: var(--ink-soft); white-space: nowrap; }
       .week-daycol { flex: 1 1 0; min-width: 118px; border-left: 1px solid var(--line); display: flex; flex-direction: column; }
-      .week-dayhead { padding: 8px 6px; text-align: center; font-size: 13px; font-weight: 700; border-bottom: 1px solid var(--line); background: var(--surface-2); line-height: 1.35; position: sticky; top: 0; z-index: 3; /* 上下滑时日期头留在顶上 */ }
+      .week-dayhead { padding: 8px 6px; text-align: center; font-size: 13px; font-weight: 700; border-bottom: 1px solid var(--line); background: var(--surface-2); line-height: 1.35; position: sticky; top: 0; z-index: 3; /* 上下滑时日期头留在顶上 */ min-height: 80px; display: flex; flex-direction: column; justify-content: center; /* v113：表头统一四行高（星期+日期+最多两行时间），各列时间轴刻度才对得齐 */ }
       .week-dayhead .wd { display: block; font-size: 11px; font-weight: 400; color: var(--ink-soft); }
+      .week-dayhead .wh { display: block; font-size: 11px; font-weight: 400; color: var(--ink-soft); /* v113：CS 式起止时间行 */ }
       .week-dayhead.today { color: var(--accent); }
       .week-dayhead.sel { background: var(--accent-soft); color: var(--accent); }
       .week-daybody { position: relative; flex: none; }
@@ -590,6 +591,7 @@
       .week-daycol { border-left-color: #ddd6c8; }
       .week-dayhead { background: #efeae0; color: #22302b; }
       .week-dayhead .wd { color: #5a6a63; }
+      .week-dayhead .wh { color: #5a6a63; }
       .week-dayhead.today { color: #1f6f5c; }
       .week-dayhead.sel { background: #e2efe9; color: #1f6f5c; }
       .week-cell { border-top-color: #e3ddd0; }
@@ -1528,7 +1530,7 @@
               <div class="ab-suggest" id="ab-name-suggest"></div>
             </div>
             <div class="field ab-suggest-field">
-              <label for="ab-phone">电话 Phone *</label>
+              <label for="ab-phone">电话 Phone（选填，没有电话可留空）</label>
               <input type="tel" id="ab-phone" placeholder="例：519-555-0100" autocomplete="off" />
               <div class="ab-suggest" id="ab-phone-suggest"></div>
             </div>
@@ -1739,7 +1741,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v112";
+        var APP_VERSION = "v113";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -3564,7 +3566,7 @@
           var head = document.createElement("div");
           head.className = "cal-head";
           var hoursTxt = segs.length ? segs.map(function (sg) { return toHHMM(sg[0]) + " – " + toHHMM(sg[1]); }).join("、") : (state.hoursLoaded ? "今天不营业" : "（营业时间未填）");
-          head.textContent = date + " " + wd + " · " + hoursTxt + " · " + rooms + " 间治疗室";
+          head.textContent = date + " " + wd + " · " + hoursTxt + " · " + rooms + " 间治疗室" + (canDo("hours") ? " ⌄" : ""); /* v113：可点开按日设置，加向下箭头标识 */
           /* v109：点日期表头设这天的按日营业时间（限能改营业时间的人） */
           if (canDo("hours")) {
             head.style.cursor = "pointer";
@@ -3790,6 +3792,28 @@
           $("week-mode-week").classList.toggle("active", m === "week");
           renderWeek();
         }
+        /* v113：分钟 → “9:30”（不补零，与 CS 周视图表头写法一致） */
+        function fmtH_(min) {
+          return Math.floor(min / 60) + ":" + String(min % 60).padStart(2, "0");
+        }
+        /* v113：一段/多段时间 → “9:30–17:00”或“9:00–12:00、16:00–19:00” */
+        function fmtSegs_(segs) {
+          return segs.map(function (sg) { return fmtH_(sg[0]) + "–" + fmtH_(sg[1]); }).join("、");
+        }
+        /* v113：周视图表头的时间行（CS 式）：只一家开门只写时间；两家都开门每家一行“诊所 时间”
+           （按最早开始时间排）；都不开门写“休息”。诊所筛选只看所选那家。 */
+        function weekHoursLines_(iso, clinicF, doctorF) {
+          var open = [];
+          ["Goderich", "London"].forEach(function (c) {
+            if (clinicF && c !== clinicF) return;
+            var segs = hoursSegmentsForDate(c, doctorF, iso);
+            if (segs.length) open.push({ clinic: c, segs: segs });
+          });
+          if (!open.length) return ["休息"];
+          if (open.length === 1) return [fmtSegs_(open[0].segs)];
+          open.sort(function (a, b) { return a.segs[0][0] - b.segs[0][0]; });
+          return open.map(function (o) { return o.clinic + " " + fmtSegs_(o.segs); });
+        }
         /* 那天开门的是哪家诊所（按营业时间表；两家都不开时默认 Goderich；v109：按日优先） */
         function weekClinicForDay(iso) {
           if (hoursSegmentsForDate("London", "", iso).length) return "London";
@@ -3828,7 +3852,8 @@
           gHead.style.visibility = "hidden";
           var gWd = document.createElement("span"); gWd.className = "wd"; gWd.textContent = "占位";
           var gDn = document.createElement("span"); gDn.textContent = "占位";
-          gHead.appendChild(gWd); gHead.appendChild(gDn);
+          var gWh = document.createElement("span"); gWh.className = "wh"; gWh.textContent = "占位"; /* v113：表头多了时间行，占位格跟着多一行 */
+          gHead.appendChild(gWd); gHead.appendChild(gDn); gHead.appendChild(gWh);
           gutter.appendChild(gHead);
           var rail = document.createElement("div");
           rail.style.position = "relative";
@@ -3855,6 +3880,14 @@
             var dn = document.createElement("span");
             dn.textContent = weekDayLabel(iso);
             head.appendChild(wd); head.appendChild(dn);
+            /* v113：CS 式时间行（日期下面显示起止时间；两家都开门时每家一行；休息写“休息”）；
+               最后一行末尾加“⌄”表示可点开按日设置（与 CS 的下拉箭头一致） */
+            var hoursLines = weekHoursLines_(iso, clinicF, doctorF);
+            hoursLines.forEach(function (txt, idx) {
+              var wh = document.createElement("span"); wh.className = "wh";
+              wh.textContent = txt + ((idx === hoursLines.length - 1 && canDo("hours")) ? " ⌄" : "");
+              head.appendChild(wh);
+            });
             /* v109：点日期表头设这天的按日营业时间（限能改营业时间的人） */
             if (canDo("hours")) {
               head.style.cursor = "pointer";
@@ -4422,7 +4455,8 @@
           var phone = $("ab-phone").value.trim();
           var email = $("ab-email").value.trim();
           if (!name) return fail("请填写病人姓名。");
-          if (phone.replace(/\D/g, "").length < 7) return fail("电话至少 7 位数字。");
+          /* v113：后台代约电话可留空（没电话的病人也能约）；填了才校验格式。 */
+          if (phone && phone.replace(/\D/g, "").length < 7) return fail("电话至少 7 位数字。");
           if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("邮箱格式不对。");
           var btn = $("ab-submit");
           btn.disabled = true;
