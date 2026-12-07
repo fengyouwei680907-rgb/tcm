@@ -325,6 +325,8 @@
       .modal p { margin: 0 0 14px; font-size: 14px; color: var(--ink-soft); }
 
       footer { text-align: center; color: var(--ink-soft); font-size: 13px; margin-top: 30px; }
+      /* v103：页脚版本号（低调小字；只改 APP_VERSION 一处常量，页脚跟着变） */
+      .app-version { font-size: 11px; opacity: .7; }
       .hidden { display: none !important; }
 
       /* v9：统计分析 */
@@ -539,6 +541,10 @@
       .intake-tbl tbody tr.intake-alert th { color: var(--warn-ink); }
       .intake-tbl td.intake-empty { color: var(--ink-soft); font-weight: 400; }
       .intake-chip { display: inline-block; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; margin: 1px 4px 1px 0; font-size: 13.5px; }
+      /* v104：问诊表中英文切换按钮（当前语言加粗；小按钮、右对齐，手机不溢出） */
+      .intake-lang-on { font-weight: 700; }
+      /* v104：在线翻译失败时的小字提示（跟在英文原文后面） */
+      .intake-trans-fail { font-size: 12px; color: var(--ink-soft); }
       .intake-complaint { background: var(--accent-soft); border: 1px solid var(--accent); border-left-width: 4px; border-radius: 8px; padding: 10px 12px; margin: 0 0 14px; font-size: 14.5px; }
       .intake-complaint b { color: var(--accent); }
       /* v30：周视图（横屏：一周 7 天作列、时间作行，每 30 分钟一档 8:00–20:00，v45 起；v38 是 24 小时） */
@@ -1281,7 +1287,7 @@
 
       <footer>
         Harmony TCM Wellness · London: 279 Wharncliffe Rd N #220 · Goderich: 62A West St<br />
-        仅限诊所内部使用。
+        仅限诊所内部使用。 <span class="app-version" id="app-version"></span>
       </footer>
     </div>
 
@@ -1358,6 +1364,10 @@
         <h2 id="form-view-title">病人表单</h2>
         <button type="button" class="day-btn modal-close-x" id="form-view-close">✕ 关闭</button>
         <p id="form-view-meta"></p>
+        <!-- v104：问诊表中英文切换（只问诊表显示；点一下切换，语言记 localStorage） -->
+        <div id="form-view-lang-wrap" style="display:none;text-align:right;margin:2px 0 8px;">
+          <button type="button" class="day-btn" id="form-view-lang" style="padding:5px 12px;font-size:13px;">EN | 中文</button>
+        </div>
         <div id="form-view-body" style="font-size:14.5px;"></div>
       </div>
     </div>
@@ -1602,6 +1612,9 @@
 
         /* 部署时把下面换成 Web app 的真实 URL */
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
+
+        /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
+        var APP_VERSION = "v104";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -1939,6 +1952,8 @@
 
         /* ---------- init ---------- */
         function init() {
+          /* v103：页脚显示版本号（与 APP_VERSION 常量同源）。 */
+          $("app-version").textContent = "admin.html " + APP_VERSION;
           if (!BACKEND_URL || BACKEND_URL.indexOf("___") >= 0) {
             showError("后台系统正在准备中，请稍后再试。");
             return;
@@ -8543,6 +8558,180 @@
            ① 主诉与来诊原因（绿，首位）② 疼痛（红）③ 健康史（蓝）④ 健康状况（紫）⑤ 其他补充（棕）。
            主诉、疼痛、用药、过敏、手术、勾选状况加粗/底纹突出；用药与过敏非空时暖底最醒目；空值弱化。
            两种来源（网站填表 / CS 同步）共用同一套键名，缺的键不显示、不报错；未归类的键一律收进“其他补充”，不丢数据。 */
+        /* v104：问诊表中英文切换——标签与固定选项中英对照；病人自由文字原样不动。
+           语言记 localStorage "intakeLang"（默认 en）；只改问诊表显示，不动功能与数据。
+           翻译只按整串精确匹配：固定值没有中文译名时保留英文原样，不编造。 */
+        var INTAKE_LANG_KEY = "intakeLang";
+        function intakeLang() {
+          try { return localStorage.getItem(INTAKE_LANG_KEY) === "zh" ? "zh" : "en"; } catch (e) { return "en"; }
+        }
+        function setIntakeLang(l) {
+          try { localStorage.setItem(INTAKE_LANG_KEY, l === "zh" ? "zh" : "en"); } catch (e) {}
+        }
+        var INTAKE_ZH_LABEL = {
+          "Full name": "姓名", "Address": "地址", "City": "城市", "Postal code": "邮编",
+          "Cell phone": "手机", "Email": "邮箱", "Emergency contact name": "紧急联系人",
+          "Emergency contact phone": "紧急联系人电话", "Family physician": "家庭医生",
+          "Physician phone": "家庭医生电话", "How did you hear about us": "如何知道我们诊所",
+          "Chief complaint": "主诉", "Reason for visit": "来诊原因",
+          "Treated for this reason before": "以前是否因这个原因治疗过", "Treatment goals": "治疗目标",
+          "Pain location": "疼痛部位", "Pain (now / worst / best, 0–10)": "疼痛（现在 / 最重 / 最轻，0–10）",
+          "Pain sensations": "疼痛感觉", "Time pattern": "时间模式", "Pain began": "疼痛开始时间",
+          "Specific cause": "具体诱因", "Other providers seen": "看过的其他医护",
+          "What brings pain on": "什么会加重疼痛", "What makes it better": "什么能缓解疼痛",
+          "General health": "总体健康", "Previous acupuncture experience": "以前是否做过针灸",
+          "Current medications": "现在用药", "Allergies": "过敏",
+          "Surgeries / serious accidents": "手术 / 重大事故", "How were you referred": "介绍来源",
+          "Health conditions": "健康状况", "Other conditions": "其他健康状况",
+          "Date of birth": "出生日期", "Gender": "性别", "Marital status": "婚姻状况",
+          "Occupation": "职业", "Home phone": "家庭电话",
+          "Emergency contact relationship": "与紧急联系人的关系", "Pregnant": "是否怀孕",
+          "Menopause status": "更年期状况", "Menstruation": "月经", "Number of children": "子女数",
+          "Births": "生育", "Family health history": "家族健康史",
+          "Anything else we should know": "其他需要说明的情况", "Raw content": "原始内容",
+          "Referred by:": "介绍人：", "now": "现在", "worst": "最重", "best": "最轻"
+        };
+        var INTAKE_ZH_VALUE = {
+          "Yes": "是", "No": "否", "Nothing": "无", "None": "无", "Other": "其他",
+          "Excellent": "很好", "Good": "良好", "Fair": "一般", "Poor": "较差",
+          "Female": "女", "Male": "男",
+          "Married": "已婚", "Single": "单身", "Divorced": "离异", "Widowed": "丧偶", "Common-law": "同居",
+          "Natural": "顺产", "Vaginal": "顺产", "C-Section": "剖宫产", "Caesarean": "剖宫产",
+          "Spouse": "配偶", "Parent": "父母", "Sibling": "兄弟姐妹", "Friend": "朋友",
+          "Pre-menopausal": "绝经前", "Menopausal": "绝经期", "Post-menopausal": "绝经后",
+          "Absent": "无", "Regular": "规律", "Irregular": "不规律", "Painful": "疼痛",
+          "Intermittent": "间歇性", "Constant": "持续性", "Sudden": "突然", "Gradual": "逐渐",
+          "Morning": "早晨", "Evening": "晚上", "Unsure": "不确定",
+          "Hourly": "每小时", "Daily": "每天",
+          "Other / Not sure": "其他 / 不确定",
+          "Relieve pain": "缓解疼痛", "Relieve tension": "缓解紧张", "Improve mobility": "改善活动能力",
+          "Improve quality of life (sleep, mood, etc.)": "改善生活质量（睡眠、情绪等）",
+          "Improve quality of life": "改善生活质量", "Relaxation": "放松",
+          "Relieve stress": "缓解压力", "Relieve anxiety": "缓解焦虑",
+          "BURNING": "灼痛", "NUMB": "麻木", "SHARP": "刺痛", "TINGLING": "针刺感",
+          "SHOOTING": "放射痛", "THROBBING": "跳痛", "PRESSURE": "压迫感", "ACHING": "酸痛", "DULL": "钝痛",
+          "Massage therapist": "按摩师", "Chiropractor": "脊椎医生", "Physician": "医生",
+          "Physical therapist": "物理治疗师", "Acupuncturist": "针灸师", "Naturopathic Doctor": "自然疗法医生",
+          "General movement": "一般活动", "Walking": "走路", "Standing": "站立", "Bending": "弯腰",
+          "Stress": "压力", "Sitting": "久坐", "Rest": "休息",
+          "Friend / family member": "朋友 / 家人", "Friend/family member": "朋友 / 家人",
+          "Internet / social media": "网络 / 社交媒体", "Other healthcare practitioner": "其他医护人员",
+          "Internet": "网络",
+          "Headaches / migraine": "头痛 / 偏头痛", "Headaches/migraines": "头痛 / 偏头痛",
+          "Headaches": "头痛", "Migraines": "偏头痛", "Neck pain or stiffness": "颈痛或僵硬",
+          "TMJ (jaw) problems": "颞下颌关节（下巴）问题", "Jaw pain (TMJ)": "下巴痛（颞下颌关节）",
+          "Dizziness": "头晕", "Vertigo/dizziness": "眩晕 / 头晕", "Hearing problems": "听力问题",
+          "Ringing in ears": "耳鸣", "Ringing in ears tinnitus": "耳鸣",
+          "Vision problems": "视力问题", "Vision loss": "视力下降", "Head / Neck — Other": "头 / 颈 — 其他",
+          "Asthma": "哮喘", "Lung problems": "肺部问题", "Shortness of breath": "气短",
+          "Frequent cough": "经常咳嗽", "Sleep apnea": "睡眠呼吸暂停", "Sinusitis": "鼻窦炎",
+          "Epilepsy / seizures": "癫痫 / 抽搐", "Epilepsy / seizure": "癫痫 / 抽搐",
+          "Numbness or tingling": "麻木或刺痛", "Numbness/tingling": "麻木 / 刺痛",
+          "Sensory loss/change": "感觉减退 / 改变", "Sciatica": "坐骨神经痛",
+          "Depression": "抑郁", "Anxiety": "焦虑", "Sleep problems": "睡眠问题",
+          "Fatigue": "疲劳", "Confusion": "意识混乱", "Chronic fatigue syndrome": "慢性疲劳综合征",
+          "Arthritis": "关节炎", "Osteoarthritis": "骨关节炎", "Rheumatoid Arthritis": "类风湿关节炎",
+          "Family history of arthritis": "关节炎家族史", "Back pain": "背痛",
+          "Muscle / joint pain": "肌肉 / 关节痛", "Muscle weakness": "肌肉无力",
+          "Muscle stiffness": "肌肉僵硬", "Broken bones / fractures": "骨折",
+          "Osteoporosis": "骨质疏松", "Joint replacement": "关节置换",
+          "Pins/plates/wires/artificial joint": "钢钉 / 钢板 / 钢丝 / 人工关节",
+          "Pins / plates / wires / artificial joint": "钢钉 / 钢板 / 钢丝 / 人工关节",
+          "Pins/plates/screws": "钢钉 / 钢板 / 螺钉", "Tendonitis": "肌腱炎",
+          "Diabetes": "糖尿病", "Thyroid Problems": "甲状腺问题", "Thyroid problems": "甲状腺问题",
+          "Cancer": "癌症", "HIV / AIDS": "艾滋病", "AIDS/HIV": "艾滋病",
+          "High cholesterol": "高胆固醇", "Gout": "痛风",
+          "Indigestion / nausea / vomiting": "消化不良 / 恶心 / 呕吐", "Indigestion": "消化不良",
+          "Digestive problems": "消化问题", "Digestive conditions": "消化系统问题",
+          "IBS": "肠易激综合征", "Constipation": "便秘", "Diarrhea": "腹泻",
+          "Liver problems": "肝脏问题", "Kidney problems": "肾脏问题",
+          "Acid Reflux": "胃酸反流", "Ulcers": "溃疡",
+          "Heart problems": "心脏问题", "Heart Disease": "心脏病",
+          "High blood pressure": "高血压", "Low blood pressure": "低血压", "Stroke": "中风",
+          "Varicose veins": "静脉曲张", "Phlebitis/varicose veins": "静脉炎 / 静脉曲张",
+          "Phlebitis / varicose veins": "静脉炎 / 静脉曲张", "Cold hands / feet": "手脚发凉",
+          "Poor circulation": "血液循环差", "Circulatory Problems": "循环问题",
+          "Family history of cardiovascular problems": "心血管病家族史", "Anemia": "贫血",
+          "Skin rash / sensitivity": "皮疹 / 皮肤敏感", "Frequent infections": "经常感染",
+          "Hepatitis": "肝炎", "Tuberculosis": "肺结核", "Psoriasis": "牛皮癣", "Eczema": "湿疹",
+          "Menstrual problems": "月经问题", "Menopause symptoms": "更年期症状",
+          "Fertility concerns": "生育问题", "Prostate problems": "前列腺问题",
+          "Currently pregnant": "目前怀孕", "Gynecological problems": "妇科问题", "Given birth": "已生育",
+          "Smoker": "吸烟", "Unexplained weight loss": "不明原因体重下降",
+          "Incontinence": "失禁", "Emphysema": "肺气肿",
+          "Chronic Bronchitis": "慢性支气管炎", "Pneumonia": "肺炎"
+        };
+        /* 标签翻译（字段名、行标签；无译名返回原文） */
+        function intakeL(en) {
+          return intakeLang() === "zh" && INTAKE_ZH_LABEL[en] ? INTAKE_ZH_LABEL[en] : en;
+        }
+        /* 固定值翻译（整串精确匹配；自由文字、复合句不命中，原样返回） */
+        function intakeV(v) {
+          var t = intakeTextOf(v);
+          if (intakeLang() === "zh" && t.trim() && INTAKE_ZH_VALUE[t.trim()]) return INTAKE_ZH_VALUE[t.trim()];
+          return t;
+        }
+        /* 区块标题：英文模式保持“英文 · 中文”，中文模式只显示中文部分 */
+        function intakeSectionTitle(t) {
+          if (intakeLang() === "zh" && t.indexOf(" · ") >= 0) return t.split(" · ").pop();
+          return t;
+        }
+        /* v104：问诊表自由文字在线翻译——固定文字走内置词典（确定性），自由文字在中文模式下
+           按字段逐条在线翻。接口用 Google 非官方端点 translate.googleapis.com（无需 key、无日限额，
+           长文本走 POST 不受 URL 长度限制；若该端点不可用，可换 MyMemory api.mymemory.translated.net）。
+           注意：用户已明确接受在线翻译会把问诊内容发给翻译服务。
+           同一会话内翻过的字段缓存（intakeTransCache）不再重复请求；翻译失败回落英文原文并附小字提示。 */
+        var intakeTransCache = {};
+        function intakeOnlineTranslate(text, cb) {
+          fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+            body: "q=" + encodeURIComponent(text)
+          }).then(function (r) { return r.json(); }).then(function (data) {
+            var out = "";
+            try {
+              (data[0] || []).forEach(function (seg) { if (seg && seg[0]) out += seg[0]; });
+            } catch (e) { out = ""; }
+            if (out.trim()) cb(true, out); else cb(false, "");
+          }).catch(function () { cb(false, ""); });
+        }
+        /* v104：渲染后统一处理带 data-intake-tr 的格子——有缓存直接填，无缓存先显示“翻译中…”再异步翻 */
+        function intakeApplyOnlineTranslations() {
+          if (intakeLang() !== "zh") return;
+          var els = document.querySelectorAll("#form-view-body [data-intake-tr]");
+          Array.prototype.forEach.call(els, function (el) {
+            var src = el.getAttribute("data-intake-tr");
+            if (!src) return;
+            if (intakeTransCache[src]) {
+              el.textContent = intakeTransCache[src];
+              el.removeAttribute("data-intake-tr");
+              return;
+            }
+            intakeOnlineTranslate(src, function (ok, text) {
+              if (!document.contains(el)) return;
+              if (el.getAttribute("data-intake-tr") !== src) return;
+              if (ok) {
+                intakeTransCache[src] = text;
+                el.textContent = text;
+              } else {
+                el.textContent = src;
+                var note = document.createElement("span");
+                note.className = "intake-trans-fail";
+                note.textContent = "（翻译失败，显示原文）";
+                el.appendChild(note);
+              }
+              el.removeAttribute("data-intake-tr");
+            });
+          });
+        }
+        /* v104：自由文字格的 HTML——中文模式且含英文字母时先显示“翻译中…”，由 intakeApplyOnlineTranslations 接手 */
+        function intakeOnlineHtml(text) {
+          var t = String(text || "");
+          if (intakeLang() === "zh" && /[A-Za-z]/.test(t)) {
+            return '<span data-intake-tr="' + escAttr(t) + '">翻译中…</span>';
+          }
+          return escHtml(t);
+        }
         var INTAKE_PREV_ACUPUNCTURE_KEYS = ["previousAcupuncture", "acupunctureBefore", "acupunctureExperience"];
         function intakeTextOf(v) {
           if (v === "" || v === null || v === undefined) return "";
@@ -8560,33 +8749,48 @@
           }
           return "";
         }
-        function intakeRow(label, value, cls, showEmpty) {
-          var t = intakeTextOf(value);
-          if (!t.trim() && !showEmpty) return "";
-          return "<tr" + (cls ? ' class="' + cls + '"' : "") + "><th>" + escHtml(label) + "</th><td" +
-            (t.trim() ? "" : ' class="intake-empty"') + ">" + escHtml(t.trim() ? t : "—") + "</td></tr>";
+        function intakeRow(label, value, cls, showEmpty, skipOnline) {
+          var raw = intakeTextOf(value);
+          if (!raw.trim() && !showEmpty) return "";
+          var cell;
+          if (!raw.trim()) {
+            cell = '<td class="intake-empty">—</td>';
+          } else if (intakeLang() === "zh" && INTAKE_ZH_VALUE[raw.trim()]) {
+            cell = "<td>" + escHtml(INTAKE_ZH_VALUE[raw.trim()]) + "</td>"; /* v104 第 1 层：固定值走内置词典 */
+          } else if (intakeLang() === "zh" && !skipOnline && /[A-Za-z]/.test(raw)) {
+            cell = '<td data-intake-tr="' + escAttr(raw) + '">翻译中…</td>'; /* v104 第 3 层：自由文字在线翻（数字/日期/电话无字母，不翻） */
+          } else {
+            cell = "<td>" + escHtml(raw) + "</td>";
+          }
+          return "<tr" + (cls ? ' class="' + cls + '"' : "") + "><th>" + escHtml(intakeL(label)) + "</th>" + cell + "</tr>";
         }
         function intakeChipsRow(label, arr, cls) {
           var vals = (Array.isArray(arr) ? arr : []).filter(function (x) { return String(x || "").trim() !== ""; });
           if (!vals.length) return "";
-          var chips = vals.map(function (x) { return '<span class="intake-chip">' + escHtml(String(x)) + "</span>"; }).join("");
-          return "<tr" + (cls ? ' class="' + cls + '"' : "") + "><th>" + escHtml(label) + "</th><td>" + chips + "</td></tr>";
+          var chips = vals.map(function (x) {
+            var s = String(x);
+            if (intakeLang() === "zh" && !INTAKE_ZH_VALUE[s.trim()] && /[A-Za-z]/.test(s)) {
+              return '<span class="intake-chip" data-intake-tr="' + escAttr(s) + '">翻译中…</span>'; /* v104：词典没有的选项在线翻 */
+            }
+            return '<span class="intake-chip">' + escHtml(intakeV(s)) + "</span>";
+          }).join("");
+          return "<tr" + (cls ? ' class="' + cls + '"' : "") + "><th>" + escHtml(intakeL(label)) + "</th><td>" + chips + "</td></tr>";
         }
         function intakeSection(title, colorCls, tableCls, rows) {
           if (!rows) return "";
           return '<table class="intake-tbl ' + tableCls + '"><thead><tr><th colspan="2" class="intake-sec-h ' + colorCls + '">' +
-            escHtml(title) + "</th></tr></thead><tbody>" + rows + "</tbody></table>";
+            escHtml(intakeSectionTitle(title)) + "</th></tr></thead><tbody>" + rows + "</tbody></table>"; /* v104：中文模式区块标题只显示中文部分 */
         }
         function intakeReferralText(c) {
-          var base = intakeTextOf(c.referralSource);
+          var base = intakeV(c.referralSource); /* v104：介绍来源固定值翻中文，注明人自由文字不动 */
           var extra = [];
           if (intakeTextOf(c.referralOther).trim()) extra.push(intakeTextOf(c.referralOther));
-          if (intakeTextOf(c.referredBy).trim()) extra.push("Referred by: " + intakeTextOf(c.referredBy));
+          if (intakeTextOf(c.referredBy).trim()) extra.push(intakeL("Referred by:") + " " + intakeTextOf(c.referredBy));
           return base + (extra.length ? " (" + extra.join("; ") + ")" : "");
         }
         function intakeHeadCell(label, value) {
           var t = intakeTextOf(value);
-          return "<th>" + escHtml(label) + "</th><td" + (t.trim() ? "" : ' class="intake-empty"') + ">" + escHtml(t.trim() ? t : "—") + "</td>";
+          return "<th>" + escHtml(intakeL(label)) + "</th><td" + (t.trim() ? "" : ' class="intake-empty"') + ">" + escHtml(t.trim() ? t : "—") + "</td>"; /* v104：表头字段名翻中文，值（姓名/地址/电话）原样不动 */
         }
         function intakeHeaderHtml(c) {
           var pairs = [
@@ -8596,17 +8800,17 @@
             ["Emergency contact name", c.emergencyName], ["Emergency contact phone", c.emergencyPhone],
             ["Family physician", c.physicianName], ["Physician phone", c.physicianPhone]
           ];
-          var h = '<table class="intake-tbl intake-head-tbl"><thead><tr><th colspan="4" class="intake-sec-h">General Information · 一般信息</th></tr></thead><tbody>';
+          var h = '<table class="intake-tbl intake-head-tbl"><thead><tr><th colspan="4" class="intake-sec-h">' + escHtml(intakeSectionTitle("General Information · 一般信息")) + '</th></tr></thead><tbody>'; /* v104：中文模式表头标题只显示中文 */
           for (var i = 0; i < pairs.length; i += 2) {
             h += "<tr>" + intakeHeadCell(pairs[i][0], pairs[i][1]) + intakeHeadCell(pairs[i + 1][0], pairs[i + 1][1]) + "</tr>";
           }
           var ref = intakeReferralText(c);
-          h += '<tr><th>How did you hear about us</th><td colspan="3"' + (ref.trim() ? "" : ' class="intake-empty"') + ">" +
+          h += '<tr><th>' + escHtml(intakeL("How did you hear about us")) + '</th><td colspan="3"' + (ref.trim() ? "" : ' class="intake-empty"') + ">" +
             escHtml(ref.trim() ? ref : "—") + "</td></tr>";
           return h + "</tbody></table>";
         }
         function intakeGenderText(c) {
-          var g = intakeTextOf(c.gender);
+          var g = intakeV(c.gender); /* v104：性别固定值翻中文 */
           var o = intakeTextOf(c.genderOther);
           return g + (o.trim() ? " (" + o + ")" : "");
         }
@@ -8624,9 +8828,9 @@
           var s2 = "";
           s2 += intakeRow("Pain location", c.painLocation, "intake-hl");
           var pParts = [];
-          if (intakeTextOf(c.painNow).trim()) pParts.push("now " + intakeTextOf(c.painNow));
-          if (intakeTextOf(c.painWorst).trim()) pParts.push("worst " + intakeTextOf(c.painWorst));
-          if (intakeTextOf(c.painLeast).trim()) pParts.push("best " + intakeTextOf(c.painLeast));
+          if (intakeTextOf(c.painNow).trim()) pParts.push(intakeL("now") + " " + intakeTextOf(c.painNow)); /* v104：分数前“现在/最重/最轻”跟语言走 */
+          if (intakeTextOf(c.painWorst).trim()) pParts.push(intakeL("worst") + " " + intakeTextOf(c.painWorst));
+          if (intakeTextOf(c.painLeast).trim()) pParts.push(intakeL("best") + " " + intakeTextOf(c.painLeast));
           if (pParts.length) s2 += intakeRow("Pain (now / worst / best, 0–10)", pParts.join(" · "), "intake-hl");
           s2 += intakeChipsRow("Pain sensations", c.painSensations, "intake-hl");
           s2 += intakeRow("Time pattern", c.painPattern, "");
@@ -8643,7 +8847,7 @@
           s3 += intakeRow("Current medications", c.medications, intakeTextOf(c.medications).trim() ? "intake-alert" : "", true);
           s3 += intakeRow("Allergies", c.allergies, intakeTextOf(c.allergies).trim() ? "intake-alert" : "", true);
           s3 += intakeRow("Surgeries / serious accidents", c.surgeries, intakeTextOf(c.surgeries).trim() ? "intake-hl" : "");
-          s3 += intakeRow("How were you referred", intakeReferralText(c), "");
+          s3 += intakeRow("How were you referred", intakeReferralText(c), "", false, true); /* v104：介绍来源行不在线翻（注明人是人名） */
           h += intakeSection("Health History · 健康史", "intake-sec-blue", "intake-t-blue", s3);
           /* ④ 健康状况（紫） */
           var s4 = "";
@@ -8689,10 +8893,49 @@
           h += intakeSection("Other · 其他补充", "intake-sec-amber", "intake-t-amber", s5);
           return h;
         }
+        /* v104：问诊表当前打开的表单（语言切换时直接重渲染，不用重新拉接口） */
+        var currentViewForm = null;
+        function renderIntakeLangBtn() {
+          $("form-view-lang").innerHTML = intakeLang() === "zh"
+            ? 'EN | <span class="intake-lang-on">中文</span>'
+            : '<span class="intake-lang-on">EN</span> | 中文';
+        }
+        /* v104：表单正文渲染（从 viewForm 抽出，供语言切换时重渲染复用；非问诊表仍用旧 dl，不翻译） */
+        function renderFormViewBody(f) {
+          var c = f.content || {};
+          var keys = Object.keys(c);
+          var h = "";
+          if (f.formType === "intake") {
+            /* v103：问诊表表格化显示；主诉横幅沿用 v100-fix2 口径（最近一次预约 K 列优先，否则问诊表 chiefComplaint） */
+            var rc = mostRecentComplaint();
+            var topComplaint = "", topComplaintSrc = "";
+            if (rc.complaint) { topComplaint = rc.complaint; topComplaintSrc = "最近一次预约 · " + rc.date; }
+            else if (String(c.chiefComplaint || "").trim()) { topComplaint = String(c.chiefComplaint).trim(); topComplaintSrc = "问诊表"; }
+            if (topComplaint) {
+              h += '<div class="intake-complaint"><b>' + escHtml(intakeL("Chief complaint")) + '（' + escHtml(topComplaintSrc) + '）</b><br>' + intakeOnlineHtml(topComplaint) + "</div>"; /* v104：主诉自由文字中文模式在线翻 */
+            }
+            h += intakeTableHtml(c, topComplaint);
+          } else {
+            h = '<dl class="form-view-dl">';
+            keys.forEach(function (k) {
+              var v = c[k];
+              if (v === "" || v === null || v === undefined) return;
+              if (Array.isArray(v) && v.length === 0) return;
+              var text = Array.isArray(v) ? v.join(", ") : String(v);
+              h += "<dt>" + escHtml(FIELD_LABELS[k] || k) + "</dt><dd>" + escHtml(text) + "</dd>";
+            });
+            h += "</dl>";
+          }
+          /* v103：空问诊表也显示表头（11 项全“—”），不盖成“（无内容）”；非问诊表无内容时才显示该提示 */
+          if (!keys.length && f.formType !== "intake") h = "<p style=\"color:var(--ink-soft);\">（无内容）</p>";
+          $("form-view-body").innerHTML = h;
+          intakeApplyOnlineTranslations(); /* v104：中文模式下自由文字字段逐条在线翻（不阻塞界面） */
+        }
         function viewForm(formId, shortLabel) {
           $("form-view-title").textContent = shortLabel || "病人表单";
           $("form-view-meta").textContent = "正在加载…";
           $("form-view-body").innerHTML = "";
+          $("form-view-lang-wrap").style.display = "none";
           $("form-view-modal").classList.add("show");
           apiGet("getForm", { formId: formId, sessionToken: getSession() }).then(function (res) {
             if (!res || res.ok !== true) {
@@ -8706,39 +8949,23 @@
             $("form-view-title").textContent = (FORM_SHORT_LABEL[f.formType] || f.formType) + (typeName ? " · " + typeName : "");
             $("form-view-meta").textContent = (f.name || "") + " · " + (f.email || "") + " · 提交 " + (f.submittedAt || "") +
               " · 签名 " + (f.signature || "") + "（" + (f.signedAt || "") + "）";
-            var c = f.content || {};
-            var keys = Object.keys(c);
-            var h = "";
-            if (f.formType === "intake") {
-              /* v103：问诊表表格化显示；主诉横幅沿用 v100-fix2 口径（最近一次预约 K 列优先，否则问诊表 chiefComplaint） */
-              var rc = mostRecentComplaint();
-              var topComplaint = "", topComplaintSrc = "";
-              if (rc.complaint) { topComplaint = rc.complaint; topComplaintSrc = "最近一次预约 · " + rc.date; }
-              else if (String(c.chiefComplaint || "").trim()) { topComplaint = String(c.chiefComplaint).trim(); topComplaintSrc = "问诊表"; }
-              if (topComplaint) {
-                h += '<div class="intake-complaint"><b>Chief complaint（' + escHtml(topComplaintSrc) + '）</b><br>' + escHtml(topComplaint) + "</div>";
-              }
-              h += intakeTableHtml(c, topComplaint);
-            } else {
-              h = '<dl class="form-view-dl">';
-              keys.forEach(function (k) {
-                var v = c[k];
-                if (v === "" || v === null || v === undefined) return;
-                if (Array.isArray(v) && v.length === 0) return;
-                var text = Array.isArray(v) ? v.join(", ") : String(v);
-                h += "<dt>" + escHtml(FIELD_LABELS[k] || k) + "</dt><dd>" + escHtml(text) + "</dd>";
-              });
-              h += "</dl>";
-            }
-            /* v103：空问诊表也显示表头（11 项全“—”），不盖成“（无内容）”；非问诊表无内容时才显示该提示 */
-            if (!keys.length && f.formType !== "intake") h = "<p style=\"color:var(--ink-soft);\">（无内容）</p>";
-            $("form-view-body").innerHTML = h;
+            currentViewForm = f;
+            /* v104：只有问诊表显示语言切换按钮 */
+            $("form-view-lang-wrap").style.display = f.formType === "intake" ? "" : "none";
+            renderIntakeLangBtn();
+            renderFormViewBody(f);
           }).catch(function () {
             showError("网络异常，表单没能加载出来，请重试。");
             $("form-view-modal").classList.remove("show");
           });
         }
-        $("form-view-close").addEventListener("click", function () { $("form-view-modal").classList.remove("show"); });
+        $("form-view-close").addEventListener("click", function () { currentViewForm = null; $("form-view-modal").classList.remove("show"); });
+        /* v104：问诊表中英文切换——换语言、记 localStorage、直接重渲染当前表单 */
+        $("form-view-lang").addEventListener("click", function () {
+          setIntakeLang(intakeLang() === "zh" ? "en" : "zh");
+          renderIntakeLangBtn();
+          if (currentViewForm) renderFormViewBody(currentViewForm);
+        });
 
         /* v18：收据（打印 / 发邮件）；v66：备注栏（打折原因） */
         var receiptBookingId = null;
