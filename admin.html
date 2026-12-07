@@ -1037,7 +1037,7 @@
 
       <div class="card" id="bulkmail-card">
         <h2>群发邮件 · Bulk mail</h2>
-        <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">只发给病人资料里“订通讯 = 是”且有有效邮箱的人（同一邮箱只发一封）；已退订的人不会收到。每封信底下自动带退订链接。</p>
+        <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">只发给病人资料里“订通讯 = 是”且有有效邮箱的人（同一邮箱只发一封）；已退订的人不会收到。每封信底下自动带退订链接。可按时间段、诊所、医生、到诊 / 爽约 / 取消次数筛选收件人（与客户资料库同一套）；不填筛选就是全部病人。</p>
         <form id="bulk-form" novalidate>
           <div class="field">
             <label for="bulk-subject">主题 Subject *</label>
@@ -1047,6 +1047,51 @@
             <label for="bulk-body">正文 Body *</label>
             <textarea id="bulk-body" rows="6" placeholder="写给病人的话……"></textarea>
           </div>
+          <div class="field">
+            <label>筛选收件人（时间段 · 预约日期）</label>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <input type="date" id="bulk-date-from" aria-label="开始日期" style="max-width:170px;" />
+              <span>至</span>
+              <input type="date" id="bulk-date-to" aria-label="结束日期" style="max-width:170px;" />
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;">
+              <select id="bulk-month" aria-label="按月份选择" style="max-width:170px;"><option value="">按月份</option></select>
+              <select id="bulk-year" aria-label="按年份选择" style="max-width:170px;"><option value="">按年份</option></select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="bulk-clinic">诊所</label>
+            <select id="bulk-clinic"><option value="">全部诊所</option></select>
+          </div>
+          <div class="field">
+            <label for="bulk-doctor">医生</label>
+            <select id="bulk-doctor"><option value="">全部医生</option></select>
+          </div>
+          <div class="field">
+            <label>到诊次数</label>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <input type="number" id="bulk-min-visits" min="0" inputmode="numeric" placeholder="最少" aria-label="最少到诊次数" style="max-width:100px;" />
+              <span>至</span>
+              <input type="number" id="bulk-max-visits" min="0" inputmode="numeric" placeholder="最多" aria-label="最多到诊次数" style="max-width:100px;" />
+            </div>
+          </div>
+          <div class="field">
+            <label>爽约次数</label>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <input type="number" id="bulk-min-noshow" min="0" inputmode="numeric" placeholder="最少" aria-label="最少爽约次数" style="max-width:100px;" />
+              <span>至</span>
+              <input type="number" id="bulk-max-noshow" min="0" inputmode="numeric" placeholder="最多" aria-label="最多爽约次数" style="max-width:100px;" />
+            </div>
+          </div>
+          <div class="field">
+            <label>取消次数</label>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <input type="number" id="bulk-min-cancel" min="0" inputmode="numeric" placeholder="最少" aria-label="最少取消次数" style="max-width:100px;" />
+              <span>至</span>
+              <input type="number" id="bulk-max-cancel" min="0" inputmode="numeric" placeholder="最多" aria-label="最多取消次数" style="max-width:100px;" />
+            </div>
+          </div>
+          <button type="button" class="submit-btn" id="bulk-clear-btn">清除筛选</button>
           <div class="field">
             <label style="display:flex;align-items:center;gap:8px;font-weight:400;">
               <input type="checkbox" id="bulk-dryrun" checked style="width:auto;" />
@@ -1917,7 +1962,17 @@
             var o = document.createElement("option"); o.value = d.name; o.textContent = d.name;
             $("pdb-doctor").appendChild(o);
           });
+          /* v102：群发筛选栏的诊所 / 医生下拉（与资料库同源） */
+          state.clinics.forEach(function (c) {
+            var o = document.createElement("option"); o.value = c; o.textContent = CLINIC_LABEL[c] || c;
+            $("bulk-clinic").appendChild(o);
+          });
+          state.doctors.forEach(function (d) {
+            var o = document.createElement("option"); o.value = d.name; o.textContent = d.name;
+            $("bulk-doctor").appendChild(o);
+          });
           populatePdbMonthYear(); /* v64：客户资料库时间段按月份 / 按年份 */
+          populateBulkMonthYear(); /* v102：群发时间段按月份 / 按年份 */
           setReportRange("last30");
           /* v26：config 回来、下拉填好后重渲染营业时间（loadHours 可能先回来，那时下拉还是空的） */
           renderHours();
@@ -6870,8 +6925,8 @@
           minVisits: "", maxVisits: "", minNoShow: "", maxNoShow: "", minCancel: "", maxCancel: "" };
         function patientDbIsFront() { return state.role === "前台"; }
         /* v64：客户资料库时间段快捷选择——按月份 / 按年份（2021-01 起到 forwardLimit 所在月/年）；只填一次 */
-        function populatePdbMonthYear() {
-          var ms = $("pdb-month"), ys = $("pdb-year");
+        /* v102：抽成通用版（资料库与群发共用），调用方传各自的两个下拉 */
+        function populateMonthYearSelects(ms, ys) {
           if (!ms || !ys || ms.options.length > 1) return;
           var limit = forwardLimit();
           var limitYm = { y: +limit.slice(0, 4), m: +limit.slice(5, 7) };
@@ -6887,6 +6942,8 @@
             ys.appendChild(o2);
           }
         }
+        function populatePdbMonthYear() { populateMonthYearSelects($("pdb-month"), $("pdb-year")); }
+        function populateBulkMonthYear() { populateMonthYearSelects($("bulk-month"), $("bulk-year")); }
         function patientDbReadFilters() {
           patientDb.q = $("pdb-q").value.trim();
           patientDb.dateFrom = $("pdb-date-from").value;
@@ -9058,6 +9115,63 @@
           });
         });
 
+        /* ---------- v102：群发筛选（与客户资料库同一套；提交时随 bulkMail 一起发给后端） ---------- */
+        function bulkReadFilters() {
+          return {
+            dateFrom: $("bulk-date-from").value, dateTo: $("bulk-date-to").value,
+            clinic: $("bulk-clinic").value, doctor: $("bulk-doctor").value,
+            minVisits: $("bulk-min-visits").value.trim(), maxVisits: $("bulk-max-visits").value.trim(),
+            minNoShow: $("bulk-min-noshow").value.trim(), maxNoShow: $("bulk-max-noshow").value.trim(),
+            minCancel: $("bulk-min-cancel").value.trim(), maxCancel: $("bulk-max-cancel").value.trim()
+          };
+        }
+        function bulkClearFilters() {
+          ["bulk-date-from", "bulk-date-to", "bulk-month", "bulk-year", "bulk-clinic", "bulk-doctor",
+            "bulk-min-visits", "bulk-max-visits", "bulk-min-noshow", "bulk-max-noshow",
+            "bulk-min-cancel", "bulk-max-cancel"].forEach(function (id) { $(id).value = ""; });
+        }
+        /* 筛选摘要（演练/发送结果里回显，让管理员确认发给了哪群人；没筛选返回空） */
+        function bulkFilterSummary(f) {
+          var parts = [];
+          if (f.dateFrom || f.dateTo) parts.push("时间段 " + (f.dateFrom || "…") + " 至 " + (f.dateTo || "…"));
+          if (f.clinic) parts.push("诊所 " + (CLINIC_LABEL[f.clinic] || f.clinic));
+          if (f.doctor) parts.push("医生 " + f.doctor);
+          function range(label, lo, hi) {
+            if (lo !== "" || hi !== "") parts.push(label + (lo !== "" ? "≥" + lo : "") + (hi !== "" ? "≤" + hi : ""));
+          }
+          range("到诊", f.minVisits, f.maxVisits);
+          range("爽约", f.minNoShow, f.maxNoShow);
+          range("取消", f.minCancel, f.maxCancel);
+          return parts.join("、");
+        }
+        /* v102：群发时间段快捷选择——与资料库同逻辑（选月份填当月起止、选年份填当年起止，互斥；手动改日期清空快捷选择） */
+        $("bulk-month").addEventListener("change", function () {
+          var v = $("bulk-month").value;
+          if (!v) return;
+          var y = +v.slice(0, 4), m = +v.slice(5, 7);
+          $("bulk-date-from").value = v + "-01";
+          $("bulk-date-to").value = v + "-" + String(new Date(y, m, 0).getDate()).padStart(2, "0");
+          $("bulk-year").value = "";
+        });
+        $("bulk-year").addEventListener("change", function () {
+          var v = $("bulk-year").value;
+          if (!v) return;
+          $("bulk-date-from").value = v + "-01-01";
+          $("bulk-date-to").value = v + "-12-31";
+          $("bulk-month").value = "";
+        });
+        $("bulk-date-from").addEventListener("change", function () {
+          $("bulk-month").value = ""; $("bulk-year").value = "";
+        });
+        $("bulk-date-to").addEventListener("change", function () {
+          $("bulk-month").value = ""; $("bulk-year").value = "";
+        });
+        $("bulk-clear-btn").addEventListener("click", function () {
+          bulkClearFilters();
+          $("bulk-ok").classList.remove("show");
+          $("bulk-err").classList.remove("show");
+        });
+
         /* ---------- bulk mail ---------- */
         $("bulk-form").addEventListener("submit", function (ev) {
           ev.preventDefault();
@@ -9069,6 +9183,7 @@
           var subject = $("bulk-subject").value.trim();
           var body = $("bulk-body").value.trim();
           var dryRun = $("bulk-dryrun").checked;
+          var filters = bulkReadFilters(); /* v102：群发筛选（与资料库同一套） */
           if (!subject || !body) {
             errEl.textContent = "请把主题和正文都填好。";
             errEl.classList.add("show");
@@ -9088,7 +9203,12 @@
           btn.textContent = "正在发送…";
           apiPost({
             action: "bulkMail", subject: subject, body: body,
-            dryRun: dryRun, sessionToken: getSession()
+            dryRun: dryRun, sessionToken: getSession(),
+            dateFrom: filters.dateFrom, dateTo: filters.dateTo,
+            clinic: filters.clinic, doctor: filters.doctor,
+            minVisits: filters.minVisits, maxVisits: filters.maxVisits,
+            minNoShow: filters.minNoShow, maxNoShow: filters.maxNoShow,
+            minCancel: filters.minCancel, maxCancel: filters.maxCancel
           }).then(function (res) {
             btn.disabled = false;
             btn.textContent = "发送群发邮件";
@@ -9101,6 +9221,8 @@
               "名单共 " + res.total + " 人，实际收件 " + res.unique + " 封，跳过 " + res.skipped + " 人。",
               "已发 " + res.sent + " 封，失败 " + res.failed + " 封。"
             ];
+            var summary = bulkFilterSummary(filters); /* v102：回显筛选，让管理员确认发给了哪群人 */
+            if (summary) lines.splice(1, 0, "筛选：" + summary + "。");
             if (res.errors && res.errors.length) {
               lines.push("失败明细（前 5 条）：" + res.errors.slice(0, 5).join("；"));
             }
