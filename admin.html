@@ -1614,7 +1614,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v104";
+        var APP_VERSION = "v104-fix1";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -8676,24 +8676,138 @@
           if (intakeLang() === "zh" && t.indexOf(" · ") >= 0) return t.split(" · ").pop();
           return t;
         }
-        /* v104：问诊表自由文字在线翻译——固定文字走内置词典（确定性），自由文字在中文模式下
-           按字段逐条在线翻。接口用 Google 非官方端点 translate.googleapis.com（无需 key、无日限额，
-           长文本走 POST 不受 URL 长度限制；若该端点不可用，可换 MyMemory api.mymemory.translated.net）。
-           注意：用户已明确接受在线翻译会把问诊内容发给翻译服务。
-           同一会话内翻过的字段缓存（intakeTransCache）不再重复请求；翻译失败回落英文原文并附小字提示。 */
+        /* v104-fix1：问诊表自由文字在线翻译——固定文字走内置词典（确定性），自由文字在中文模式下
+           按字段逐条在线翻。主接口 MyMemory（api.mymemory.translated.net，浏览器端设计，免 key，
+           返回 Access-Control-Allow-Origin: * 支持跨域 GET；v104 用的 Google 非官方端点
+           translate.googleapis.com 在真实浏览器里不产出译文——无跨域头且常被限流，故降为备用）。
+           主备链：MyMemory 失败 → 试 Google → 再失败才回落英文原文并附小字提示。
+           MyMemory 匿名限额约 5000 字符/天/IP、单条 q 约 500 字节：超长文本按句切段（每段 ≤450 字节）
+           逐段翻再拼接；de 参数用诊所邮箱可提到约 50000 字符/天；配额超限时接口返回 429 与
+           MYMEMORY WARNING 警告文本，须识别为失败、绝不能当成译文显示。注意：用户已明确接受在线
+           翻译会把问诊内容发给翻译服务。每字段总超时约 8 秒（主备共享）；同一会话内翻过的字段缓存
+           （intakeTransCache）不再重复请求。 */
         var intakeTransCache = {};
-        function intakeOnlineTranslate(text, cb) {
+        var INTAKE_TRANS_TIMEOUT_MS = 8000;
+        var INTAKE_MYMEMORY_EMAIL = "acupunctureyouwei@gmail.com";
+        function intakeUtf8Len(s) {
+          var n = 0;
+          for (var i = 0; i < s.length; i++) {
+            var c = s.charCodeAt(i);
+            if (c < 0x80) n += 1;
+            else if (c < 0x800) n += 2;
+            else if (c >= 0xD800 && c <= 0xDBFF) { n += 4; i++; }
+            else n += 3;
+          }
+          return n;
+        }
+        /* v104-fix1：长文本按句切段（每段 ≤450 字节），单句超长时按字节硬切（不断开代理对） */
+        function intakeSplitTranslateChunks(text) {
+          var bits = String(text).split(/([.!?;。；！？\n]\s*)/);
+          var sentences = [];
+          for (var i = 0; i < bits.length; i += 2) {
+            var seg = bits[i] + (bits[i + 1] || "");
+            if (seg) sentences.push(seg);
+          }
+          if (!sentences.length) sentences = [String(text)];
+          var chunks = [], cur = "";
+          sentences.forEach(function (s) {
+            if (intakeUtf8Len(cur + s) <= 450) { cur += s; return; }
+            if (cur) chunks.push(cur);
+            while (intakeUtf8Len(s) > 450) {
+              var cut = 0, bytes = 0;
+              while (cut < s.length) {
+                var code = s.charCodeAt(cut);
+                var b = code < 0x80 ? 1 : code < 0x800 ? 2 : (code >= 0xD800 && code <= 0xDBFF) ? 4 : 3;
+                if (bytes + b > 450) break;
+                bytes += b; cut += (b === 4 ? 2 : 1);
+              }
+              chunks.push(s.slice(0, cut));
+              s = s.slice(cut);
+            }
+            cur = s;
+          });
+          if (cur) chunks.push(cur);
+          return chunks.length ? chunks : [String(text)];
+        }
+        function intakeMyMemoryBad(t) {
+          return !t || typeof t !== "string" || !t.trim() ||
+            t.indexOf("MYMEMORY WARNING") >= 0 || t.indexOf("QUERY LENGTH LIMIT") >= 0 ||
+            t.indexOf("NO QUERY SPECIFIED") >= 0 || t.indexOf("INVALID TARGET LANGUAGE") >= 0 ||
+            t.indexOf("LIMIT EXCEEDED") >= 0;
+        }
+        /* v104-fix1：主接口 MyMemory（GET，免 key；ms 为本次调用的超时上限） */
+        function intakeTranslateMyMemory(text, ms, cb) {
+          var chunks = intakeSplitTranslateChunks(text);
+          var done = false;
+          var timer = setTimeout(function () { if (!done) { done = true; cb(false, ""); } }, ms);
+          var results = new Array(chunks.length);
+          var pending = chunks.length;
+          var failed = false;
+          chunks.forEach(function (chunk, idx) {
+            var url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(chunk) +
+              "&langpair=" + encodeURIComponent("en|zh-CN") +
+              "&de=" + encodeURIComponent(INTAKE_MYMEMORY_EMAIL);
+            fetch(url).then(function (r) { return r.json(); }).then(function (data) {
+              if (done || failed) return;
+              var st = data && data.responseStatus;
+              var t = data && data.responseData && data.responseData.translatedText;
+              if (st !== 200 || intakeMyMemoryBad(t)) {
+                failed = true;
+                clearTimeout(timer);
+                if (!done) { done = true; cb(false, ""); }
+                return;
+              }
+              results[idx] = t;
+              pending--;
+              if (pending === 0) {
+                clearTimeout(timer);
+                if (!done) { done = true; cb(true, results.join("")); }
+              }
+            }).catch(function () {
+              if (done || failed) return;
+              failed = true;
+              clearTimeout(timer);
+              if (!done) { done = true; cb(false, ""); }
+            });
+          });
+        }
+        /* v104-fix1：备用接口 Google 非官方端点（POST；真实浏览器里常因无跨域头/限流失败，仅作备用） */
+        function intakeTranslateGoogle(text, ms, cb) {
+          var done = false;
+          var timer = setTimeout(function () { if (!done) { done = true; cb(false, ""); } }, ms);
           fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t", {
             method: "POST",
             headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
             body: "q=" + encodeURIComponent(text)
           }).then(function (r) { return r.json(); }).then(function (data) {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
             var out = "";
             try {
               (data[0] || []).forEach(function (seg) { if (seg && seg[0]) out += seg[0]; });
             } catch (e) { out = ""; }
             if (out.trim()) cb(true, out); else cb(false, "");
-          }).catch(function () { cb(false, ""); });
+          }).catch(function () {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            cb(false, "");
+          });
+        }
+        /* v104-fix1：主备链（timeoutMs 可选，默认 8 秒；主备共享同一预算） */
+        function intakeOnlineTranslate(text, cb, timeoutMs) {
+          var budget = (typeof timeoutMs === "number" && timeoutMs > 0) ? timeoutMs : INTAKE_TRANS_TIMEOUT_MS;
+          var deadline = Date.now() + budget;
+          var done = false;
+          function finish(ok, out) { if (!done) { done = true; cb(ok, out); } }
+          function remaining() { return Math.max(0, deadline - Date.now()); }
+          intakeTranslateMyMemory(text, budget, function (ok, out) {
+            if (done) return;
+            if (ok) { finish(true, out); return; }
+            if (remaining() <= 1000) { finish(false, ""); return; }
+            intakeTranslateGoogle(text, remaining(), function (ok2, out2) { finish(ok2, out2); });
+          });
         }
         /* v104：渲染后统一处理带 data-intake-tr 的格子——有缓存直接填，无缓存先显示“翻译中…”再异步翻 */
         function intakeApplyOnlineTranslations() {
