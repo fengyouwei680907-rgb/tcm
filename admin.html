@@ -414,6 +414,7 @@
         body { background: #fff; }
         body > * { display: none !important; }
         body.printing-note > #note-print-area { display: block !important; position: static; width: auto; padding: 12mm; }
+        body.printing-combined > #combined-print-area { display: block !important; position: static; width: auto; padding: 12mm; }
         body.printing-receipt > #receipt-modal { display: block !important; position: static; background: none; padding: 0; }
         body.printing-receipt > #receipt-modal .modal { box-shadow: none; max-width: none; padding: 12mm; }
         body.printing-receipt #receipt-title { display: none !important; }
@@ -423,6 +424,10 @@
         #note-print-area h3 { break-after: avoid; }
         #note-print-area p { overflow-wrap: break-word; }
         #note-print-area .np-col { break-inside: auto; }
+        /* v100：合并文档打印分页（与病历同口径） */
+        #combined-print-area h3 { break-after: avoid; }
+        #combined-print-area p { overflow-wrap: break-word; }
+        #combined-print-area .np-col { break-inside: auto; }
       }
 
       /* v7：病历与问卷 */
@@ -578,6 +583,15 @@
       #note-print-area h3 { font-size: 15px; margin: 18px 0 6px; border-bottom: 1px solid #999; padding-bottom: 4px; }
       #note-print-area p { font-size: 14px; line-height: 1.6; white-space: pre-wrap; margin: 0 0 10px; }
       #note-print-area .meta { font-size: 13px; color: #555; line-height: 1.6; margin-bottom: 12px; }
+      /* v100：合并文档打印区（平时隐藏，打印时只印这里；与病历打印区同口径） */
+      #combined-print-area { display: none; font-family: Arial, Helvetica, sans-serif; color: #222; }
+      #combined-print-area h1 { font-size: 20px; margin: 0 0 4px; }
+      #combined-print-area h2 { font-size: 16px; margin: 0 0 12px; color: #555; }
+      #combined-print-area h3 { font-size: 15px; margin: 18px 0 6px; border-bottom: 1px solid #999; padding-bottom: 4px; }
+      #combined-print-area p { font-size: 14px; line-height: 1.6; white-space: pre-wrap; margin: 0 0 10px; }
+      #combined-print-area .meta { font-size: 13px; color: #555; line-height: 1.6; margin-bottom: 12px; }
+      #combined-print-area .np-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
+      #combined-print-area .np-col { min-width: 0; }
       /* v91：v23 的 @media print 块已删（与 v18 块冲突，见上方统一打印入口）。 */
     </style>
   </head>
@@ -605,7 +619,7 @@
         <button type="button" id="page-toggle-settings">设置</button>
       </div>
 
-      <!-- v79：统一页面——点预约后只进这一个页面（ClinicSense 式：左侧四区导航 预约/病人资料/病历/发票收据 + 右侧表单状态与冲突提示），不再两级跳转；放在预约表上方，预约表仍在下面可见 -->
+      <!-- v79：统一页面——点预约后只进这一个页面（ClinicSense 式：左侧五区导航 预约/病人资料/病历/预约记录/发票收据 + 右侧表单状态与冲突提示），不再两级跳转；放在预约表上方，预约表仍在下面可见；v100：新增“预约记录”区（该病人全部预约 + 统计次数） -->
       <div id="unified-page" class="hidden">
         <div class="card">
           <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">
@@ -616,6 +630,7 @@
               <button type="button" class="unified-nav-item active" data-section="appt">预约</button>
               <button type="button" class="unified-nav-item" data-section="patient">病人资料</button>
               <button type="button" class="unified-nav-item" data-section="note">病历</button>
+              <button type="button" class="unified-nav-item" data-section="history">预约记录</button>
               <button type="button" class="unified-nav-item" data-section="billing">发票收据</button>
             </nav>
             <div class="unified-main">
@@ -626,6 +641,7 @@
                 <div id="pp-body"></div>
               </div>
               <div class="unified-section hidden" data-section="note" id="unified-note"></div>
+              <div class="unified-section hidden" data-section="history" id="unified-history"></div>
               <div class="unified-section hidden" data-section="billing" id="unified-billing"></div>
             </div>
             <aside class="unified-side" id="unified-side"></aside>
@@ -1144,8 +1160,13 @@
         <div id="note-form"></div>
         <p class="err" id="note-err"></p>
         <p class="ok-note" id="note-ok">已保存 ✓</p>
+        <p id="note-finalized-banner" class="hidden" style="background:#eef6ee;border:1px solid #9ec49e;color:#2e5b2e;border-radius:6px;padding:8px 12px;font-size:13.5px;"></p>
         <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
           <button type="button" class="submit-btn" id="note-save" style="flex:1;">保存病历</button>
+          <!-- v100：定稿（锁定编辑）/ 改回编辑（医生+管理者）/ 合并文档（病历+表单+选中预约治疗记录）；按定稿状态与角色显示 -->
+          <button type="button" class="day-btn hidden" id="note-finalize" style="padding:12px 18px;">定稿</button>
+          <button type="button" class="day-btn hidden" id="note-revert" style="padding:12px 18px;">改回编辑</button>
+          <button type="button" class="day-btn" id="note-combined" style="padding:12px 18px;">合并文档</button>
           <!-- v93：下载合成一个“下载 ▾”下拉（HTML / PDF / Word 三选一），按钮行 6 → 4 -->
           <div class="note-dl-wrap">
             <button type="button" class="day-btn" id="note-download-menu" style="padding:12px 18px;">下载 ▾</button>
@@ -1163,6 +1184,33 @@
 
     <!-- v23：病历打印区（平时隐藏，打印时只印这里） -->
     <div id="note-print-area"></div>
+
+    <!-- v100：合并文档预览（病历 + 问诊表 + 治疗同意 + 隐私同意 + 选中预约的治疗记录；英文；可打印/下载/发邮件） -->
+    <div class="modal-backdrop" id="combined-modal">
+      <div class="modal note-modal" role="dialog" aria-modal="true" aria-labelledby="combined-title">
+        <h2 id="combined-title">合并文档</h2>
+        <p id="combined-sub"></p>
+        <div id="combined-body" style="font-size:14.5px;"></div>
+        <p class="err" id="combined-err"></p>
+        <p class="ok-note" id="combined-ok">已发送 ✓</p>
+        <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
+          <button type="button" class="day-btn" id="combined-print" style="padding:12px 18px;">Print</button>
+          <div class="note-dl-wrap">
+            <button type="button" class="day-btn" id="combined-download-menu" style="padding:12px 18px;">下载 ▾</button>
+            <div class="note-dl-menu hidden" id="combined-download-menu-list">
+              <button type="button" class="day-btn" id="combined-download">HTML</button>
+              <button type="button" class="day-btn" id="combined-pdf">PDF</button>
+              <button type="button" class="day-btn" id="combined-word">Word</button>
+            </div>
+          </div>
+          <button type="button" class="day-btn" id="combined-email" style="padding:12px 18px;">发邮件给病人</button>
+          <button type="button" class="day-btn" id="combined-close" style="padding:12px 18px;">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- v100：合并文档打印区（平时隐藏，打印时只印这里） -->
+    <div id="combined-print-area"></div>
 
     <!-- v7：病人表单查看 -->
     <div class="modal-backdrop" id="form-view-modal">
@@ -2543,6 +2591,14 @@
               openNoteEditor(b);
             });
             el.appendChild(nb);
+            /* v100：合并文档（病历 + 问诊表 + 治疗同意 + 隐私同意 + 选中预约的治疗记录；可打印/下载/发邮件） */
+            var cb = document.createElement("button");
+            cb.type = "button";
+            cb.className = "pay-btn";
+            cb.textContent = "合并文档";
+            cb.style.marginLeft = "8px";
+            cb.addEventListener("click", function () { openCombinedRecord(b); });
+            el.appendChild(cb);
           }
         }
         function renderUnifiedBilling() {
@@ -2585,6 +2641,133 @@
               invBtn.addEventListener("click", function () { openInvoice(b.bookingId); });
               el.appendChild(invBtn);
             }
+          }
+        }
+        /* ---------- v100：预约记录（病人维度；过去与未来分组，功能一致） ---------- */
+        var historySelected = {}; /* v100：预约记录勾选（bookingId → true/false；默认全选） */
+        var historySelectedEmail = "";
+        function historyEnsureSelected(list) {
+          if (historySelectedEmail !== patientPanel.email) {
+            historySelected = {};
+            historySelectedEmail = patientPanel.email;
+          }
+          (list || []).forEach(function (b) {
+            var id = b.bookingId || b.id || "";
+            if (id && historySelected[id] === undefined) historySelected[id] = true;
+          });
+        }
+        function historySelectedIds() {
+          return Object.keys(historySelected).filter(function (id) { return historySelected[id]; });
+        }
+        /* v100：预约记录——以前的预约（已到诊/已完成，日期倒序）与未来预约（日期正序）分组；
+           统计次数按已到诊/已发生的算（过去到诊 + 历史累计），未来预约只计单数；
+           每条前面可勾选（多选进合并文件）、点开看全部内容（复用 buildBookingDetail，过去与未来功能一致）。 */
+        function renderUnifiedHistory() {
+          var el = $("unified-history");
+          if (!el) return;
+          el.innerHTML = "";
+          var h = document.createElement("h3");
+          h.textContent = "预约记录";
+          el.appendChild(h);
+          var data = patientPanel.data;
+          var list = (data && data.appointments) || [];
+          var totals = (data && data.totals) || {};
+          var today = todayToronto();
+          var past = [], future = [];
+          list.forEach(function (b) {
+            if ((b.status || "") === "已取消" || (b.status || "").toLowerCase() === "cancelled") return;
+            if ((b.status || "") === "未到诊") return;
+            if ((b.date || "") < today) past.push(b);
+            else future.push(b);
+          });
+          past.sort(function (a, b) { return (a.date < b.date) ? 1 : (a.date > b.date) ? -1 : ((a.start || "") < (b.start || "") ? 1 : -1); });
+          future.sort(function (a, b) { return (a.date > b.date) ? 1 : (a.date < b.date) ? -1 : ((a.start || "") > (b.start || "") ? 1 : -1); });
+          historyEnsureSelected(past.concat(future));
+          var historyTotal = (totals.historyVisits !== undefined && totals.historyVisits !== null) ? totals.historyVisits : null;
+          var sum = document.createElement("div");
+          sum.className = "pp-totals";
+          sum.textContent = "过去到诊 " + past.length + " 次" +
+            (historyTotal !== null ? " · 历史累计 " + historyTotal + " 次" : "") +
+            " · 未来预约 " + future.length + " 单";
+          el.appendChild(sum);
+          var selRow = document.createElement("div");
+          selRow.className = "pay-row";
+          var selAll = document.createElement("button");
+          selAll.type = "button"; selAll.className = "pay-btn"; selAll.textContent = "全选";
+          var selNone = document.createElement("button");
+          selNone.type = "button"; selNone.className = "pay-btn"; selNone.textContent = "全不选";
+          var selCount = document.createElement("span");
+          selCount.className = "pay-done";
+          function refreshSelCount() {
+            var n = historySelectedIds().length;
+            selCount.textContent = "已选 " + n + " 单（合并进病历文件时只含选中的预约及其治疗记录）";
+          }
+          selAll.addEventListener("click", function () {
+            past.concat(future).forEach(function (b) { historySelected[b.bookingId || b.id || ""] = true; });
+            renderUnifiedHistory();
+          });
+          selNone.addEventListener("click", function () {
+            past.concat(future).forEach(function (b) { historySelected[b.bookingId || b.id || ""] = false; });
+            renderUnifiedHistory();
+          });
+          selRow.appendChild(selAll);
+          selRow.appendChild(selNone);
+          selRow.appendChild(selCount);
+          el.appendChild(selRow);
+          refreshSelCount();
+          function renderGroup(title, arr) {
+            if (!arr.length) return;
+            var gh = document.createElement("h4");
+            gh.textContent = title;
+            el.appendChild(gh);
+            arr.forEach(function (b) {
+              var id = b.bookingId || b.id || "";
+              var row = document.createElement("div");
+              row.className = "appt";
+              row.dataset.bookingId = id;
+              var head = document.createElement("div");
+              head.style.cssText = "display:flex;align-items:center;gap:8px;";
+              var cb = document.createElement("input");
+              cb.type = "checkbox";
+              cb.checked = !!historySelected[id];
+              cb.setAttribute("aria-label", "选中合并 " + (b.date || ""));
+              cb.addEventListener("change", function () {
+                historySelected[id] = cb.checked;
+                refreshSelCount();
+              });
+              head.appendChild(cb);
+              var billed = ppRound2((Number(b.finalPrice) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
+              var sumBtn = document.createElement("button");
+              sumBtn.type = "button";
+              sumBtn.className = "appt-head";
+              sumBtn.style.cssText = "flex:1;text-align:left;";
+              sumBtn.textContent = "▸ " + (b.date || "") + " " + weekdayCn(b.date || "") + " · " + (b.start || "") + (b.end ? "–" + b.end : "") +
+                " · " + (CLINIC_LABEL[b.clinic] || b.clinic || "") + " · " + typeLabel(b.type) +
+                " · 应付 " + fmtMoney(billed) + (b.payStatus === "已付" ? " · 已付" + (b.payMethod ? "（" + b.payMethod + "）" : "") : " · 未付");
+              head.appendChild(sumBtn);
+              row.appendChild(head);
+              var detWrap = document.createElement("div");
+              detWrap.className = "hidden";
+              row.appendChild(detWrap);
+              var expanded = false;
+              sumBtn.addEventListener("click", function () {
+                expanded = !expanded;
+                detWrap.classList.toggle("hidden", !expanded);
+                sumBtn.textContent = (expanded ? "▾ " : "▸ ") + sumBtn.textContent.slice(2);
+                if (expanded && !detWrap.hasChildNodes()) {
+                  detWrap.appendChild(buildBookingDetail(b));
+                }
+              });
+              el.appendChild(row);
+            });
+          }
+          renderGroup("以前的预约", past);
+          renderGroup("未来预约", future);
+          if (!past.length && !future.length) {
+            var empty = document.createElement("p");
+            empty.className = "empty";
+            empty.textContent = "没有预约记录。";
+            el.appendChild(empty);
           }
         }
         function renderUnifiedSide() {
@@ -2681,6 +2864,7 @@
           renderUnifiedDetail();
           renderUnifiedNote();
           renderUnifiedBilling();
+          renderUnifiedHistory(); /* v100：预约记录（五区之一） */
           renderUnifiedSide();
         }
         /* v79：四区导航切换（只切显示，不动数据） */
@@ -3766,7 +3950,15 @@
             var out = [];
             arr.forEach(function (old) {
               var id = old.bookingId || old.id || "";
-              if (byId[id]) { if (inRange(byId[id])) out.push(byId[id]); }
+              if (byId[id]) {
+                if (inRange(byId[id])) {
+                  var nb = byId[id];
+                  /* v100：patientDetail 的预约若缺 forms/hasNote（旧后端或旧缓存），保留列表里已有的，不让统一页表单状态丢数据 */
+                  if (nb.forms === undefined && old.forms !== undefined) nb.forms = old.forms;
+                  if (nb.hasNote === undefined && old.hasNote !== undefined) nb.hasNote = old.hasNote;
+                  out.push(nb);
+                }
+              }
               else out.push(old);
             });
             (list || []).forEach(function (b) {
@@ -5282,6 +5474,171 @@
             }
             detail.appendChild(feeRow);
           }
+          /* ---------- v100：治疗记录 / 改付款方式 / 坏账（过去与未来预约功能一致） ---------- */
+          /* 治疗记录：管理者+医生可写（不取消的单；过去与未来都能写，存病历表 AA 列；与病历编辑器里的是同一份）。
+             打开详情时异步拉 getNote 取现值填入，无病历时为空。 */
+          if (!cancelled && canDo("note")) {
+            var tnWrap = document.createElement("div");
+            tnWrap.className = "treatment-notes-block";
+            var tnLabel = document.createElement("div");
+            tnLabel.className = "note-label";
+            tnLabel.textContent = "治疗记录";
+            tnWrap.appendChild(tnLabel);
+            var tnTa = document.createElement("textarea");
+            tnTa.placeholder = "本次治疗做了什么、用的穴位/手法、病人反应…";
+            tnTa.value = "";
+            tnTa.setAttribute("aria-label", "治疗记录 " + (b.name || ""));
+            tnTa.disabled = noshow;
+            tnWrap.appendChild(tnTa);
+            var tnRow = document.createElement("div");
+            tnRow.className = "pay-row";
+            var tnSave = document.createElement("button");
+            tnSave.type = "button";
+            tnSave.className = "pay-btn";
+            tnSave.textContent = "保存治疗记录";
+            tnSave.disabled = noshow;
+            var tnSaved = document.createElement("span");
+            tnSaved.className = "note-saved";
+            var tnEdited = false;
+            tnTa.addEventListener("input", function () { tnEdited = true; });
+            tnSave.addEventListener("click", function () {
+              var bookingId = b.bookingId || b.id;
+              if (!bookingId) return;
+              tnSave.disabled = true;
+              apiPost({ action: "saveTreatmentNotes", bookingId: bookingId, treatmentNotes: tnTa.value, sessionToken: getSession() })
+                .then(function (res) {
+                  tnSave.disabled = noshow;
+                  if (res && res.ok === true) {
+                    tnSaved.textContent = "已保存 ✓";
+                    tnSaved.classList.remove("err");
+                    tnSaved.style.display = "inline";
+                    setTimeout(function () { tnSaved.style.display = "none"; }, 1500);
+                    b.hasNote = true;
+                  } else {
+                    handleAdminError(res, "治疗记录保存失败");
+                    tnSaved.textContent = "保存失败，请重试";
+                    tnSaved.classList.add("err");
+                    tnSaved.style.display = "inline";
+                  }
+                })
+                .catch(function () {
+                  tnSave.disabled = noshow;
+                  tnSaved.textContent = "保存失败，请重试";
+                  tnSaved.classList.add("err");
+                  tnSaved.style.display = "inline";
+                });
+            });
+            tnRow.appendChild(tnSave);
+            tnRow.appendChild(tnSaved);
+            tnWrap.appendChild(tnRow);
+            detail.appendChild(tnWrap);
+            var tnBid = b.bookingId || b.id;
+            if (tnBid) {
+              apiGet("getNote", { bookingId: tnBid, sessionToken: getSession() }).then(function (res) {
+                if (res && res.ok === true && res.note && res.note.treatmentNotes && !tnEdited) {
+                  tnTa.value = res.note.treatmentNotes;
+                }
+              }).catch(function () { /* 取不到现值时留空，不挡写记录 */ });
+            }
+          }
+          /* 改付款方式：已付单（非预付、非坏账）可改方式，只改方式不改金额；写 AC 明细与 V 列，与实收口径一致。管理者+前台。 */
+          if (!cancelled && !noshow && b.payStatus === "已付" && b.payMethod !== "预付" && b.payMethod !== "坏账" && canDo("pay")) {
+            var pmRow = document.createElement("div");
+            pmRow.className = "pay-row";
+            var pmBtn = document.createElement("button");
+            pmBtn.type = "button";
+            pmBtn.className = "pay-btn";
+            pmBtn.textContent = "改付款方式";
+            var pmForm = document.createElement("div");
+            pmForm.className = "pay-form hidden";
+            pmBtn.addEventListener("click", function () {
+              pmForm.classList.toggle("hidden");
+              if (pmForm.classList.contains("hidden")) return;
+              pmForm.innerHTML = "";
+              var cur = (b.payments && b.payments.length) ? b.payments : [{ method: b.payMethod || "Cash", amount: Number(b.finalPrice) || 0 }];
+              var sels = [];
+              cur.forEach(function (p, idx) {
+                var row = document.createElement("label");
+                row.className = "pay-opt";
+                var sel = document.createElement("select");
+                PAY_METHODS.forEach(function (m) {
+                  var opt = document.createElement("option");
+                  opt.value = m; opt.textContent = m;
+                  if (m === p.method) opt.selected = true;
+                  sel.appendChild(opt);
+                });
+                row.appendChild(sel);
+                row.appendChild(document.createTextNode(" $" + (Number(p.amount) || 0).toFixed(2)));
+                sels.push({ sel: sel, amount: Number(p.amount) || 0 });
+                pmForm.appendChild(row);
+              });
+              var savePm = document.createElement("button");
+              savePm.type = "button";
+              savePm.className = "pay-btn";
+              savePm.textContent = "保存方式";
+              savePm.addEventListener("click", function () {
+                var payments = sels.map(function (s) { return { method: s.sel.value, amount: s.amount }; });
+                savePm.disabled = true;
+                apiPost({ action: "changePayMethod", bookingId: b.bookingId, payments: payments, sessionToken: getSession() })
+                  .then(function (res) {
+                    if (res && res.ok === true) { refreshAdminData(); }
+                    else { savePm.disabled = false; handleAdminError(res, "改付款方式失败"); }
+                  })
+                  .catch(function () {
+                    savePm.disabled = false;
+                    showError("网络异常，改付款方式没有成功，请再试一次。");
+                  });
+              });
+              pmForm.appendChild(savePm);
+            });
+            pmRow.appendChild(pmBtn);
+            pmRow.appendChild(pmForm);
+            detail.appendChild(pmRow);
+          }
+          /* 坏账：仅管理者。未付的已到诊单（过去、非取消/未到诊）可记坏账：U=已付、V=坏账、AC 金额 0，
+             显示已付、实收为 0、收入不计、欠款清零；与豁免（取消费/爽约费免除）不是一回事。
+             未来预约没有应收款，不显示；误标时用“撤销已付”撤销。 */
+          if (!cancelled && !noshow && b.payStatus !== "已付" && b.date && b.date < todayToronto() && canDo("waive")) {
+            var bdRow = document.createElement("div");
+            bdRow.className = "pay-row";
+            var bdBtn = document.createElement("button");
+            bdBtn.type = "button";
+            bdBtn.className = "pay-btn danger";
+            bdBtn.textContent = "记坏账（收不回，置 0）";
+            bdBtn.addEventListener("click", function () {
+              if (!bdBtn.dataset.armed) {
+                bdBtn.dataset.armed = "1";
+                bdBtn.textContent = "再点一次确认记坏账";
+                setTimeout(function () {
+                  if (bdBtn.dataset.armed) { delete bdBtn.dataset.armed; bdBtn.textContent = "记坏账（收不回，置 0）"; }
+                }, 5000);
+                return;
+              }
+              delete bdBtn.dataset.armed;
+              bdBtn.disabled = true;
+              apiPost({ action: "markBadDebt", bookingId: b.bookingId, sessionToken: getSession() })
+                .then(function (res) {
+                  if (res && res.ok === true) { refreshAdminData(); }
+                  else { bdBtn.disabled = false; bdBtn.textContent = "记坏账（收不回，置 0）"; handleAdminError(res, "记坏账失败"); }
+                })
+                .catch(function () {
+                  bdBtn.disabled = false; bdBtn.textContent = "记坏账（收不回，置 0）";
+                  showError("网络异常，记坏账没有成功，请再试一次。");
+                });
+            });
+            bdRow.appendChild(bdBtn);
+            detail.appendChild(bdRow);
+          }
+          /* 坏账标记：V=坏账的单在详情里标明（U=已付、AC 金额 0，实收 0、不计收入）。 */
+          if (b.payMethod === "坏账") {
+            var bdTag = document.createElement("div");
+            bdTag.className = "pay-row";
+            var bdSpan = document.createElement("span");
+            bdSpan.className = "pay-done";
+            bdSpan.textContent = "坏账 · 已付（金额 $0.00，不计收入）";
+            bdTag.appendChild(bdSpan);
+            detail.appendChild(bdTag);
+          }
           return detail;
         }
 
@@ -6596,7 +6953,7 @@
         });
 
         /* ---------- v7：在线病历 ---------- */
-        var noteState = { booking: null, type: "initial", draft: null, includeMenstrual: false, consent: "", viewLang: "en", translatedHeadings: null, translatedDraft: null, translatedConsent: "", patient: null };
+        var noteState = { booking: null, type: "initial", draft: null, includeMenstrual: false, consent: "", viewLang: "en", translatedHeadings: null, translatedDraft: null, translatedConsent: "", patient: null, finalized: false, finalizedAt: "", finalizedBy: "", hasNote: false }; /* v100：定稿状态（finalized/finalizedAt/finalizedBy，后端诊疗记录表 AB–AD 列）与是否有病历（hasNote，定稿按钮只在有病历时显示） */
 
         /* v23：病历英文原文的字段标签（存档与编辑一律英文；切中文时整批送后端翻译）。 */
         var NOTE_LABELS_EN = {
@@ -6615,6 +6972,7 @@
           gauge: "Gauge", response: "Response", adverse: "Adverse reactions",
           treatmentPlan: "Treatment plan", selfCare: "Self-care advice",
           signature: "Practitioner signature",
+          treatmentNotes: "Treatment Notes", /* v100：治疗记录（预约详情与病历编辑器共用，存诊疗记录表 AA 列） */
           change: "Change since last visit", changeDetail: "Details", findings: "New findings",
           progress: "Overall progress", functionStatus: "Functional status",
           concerns: "Remaining concerns", planChanges: "Treatment plan & changes",
@@ -6711,7 +7069,8 @@
             pattern: [], principle: "", position: "", methods: [], pointGroup: "", points: [], pointsExtra: "",
             side: "", retention: "", needleCount: "", gauge: "", response: "", adverse: [],
             plan: "", progress: "", functionStatus: "", concerns: "", selfCare: [],
-            signature: booking ? (booking.doctor || "") : ""
+            signature: booking ? (booking.doctor || "") : "",
+            treatmentNotes: "" /* v100：治疗记录（病历表 AA 列；预约详情与编辑器共用） */
           };
         }
 
@@ -6764,6 +7123,7 @@
           }
           d.selfCare = splitList(note.selfCare || "");
           d.signature = note.signature || d.signature;
+          d.treatmentNotes = note.treatmentNotes || ""; /* v100：治疗记录（病历表 AA 列） */
           return d;
         }
 
@@ -6898,6 +7258,7 @@
             right += '<div class="note-sec">' + escHtml(noteLabel("plan")) + '</div>';
             right += areaHtml("nf-plan", noteLabel("planChanges"), d.plan, "Adjustments for next visit…", 3);
           }
+          right += areaHtml("nf-treatment-notes", noteLabel("treatmentNotes"), d.treatmentNotes, "What was done this visit — techniques, points, patient response…", 3); /* v100：治疗记录（病历表 AA 列；与预约详情里写的同一份） */
           right += checkGroupHtml("selfCare", noteLabel("selfCare"), o.selfCare, d.selfCare);
           right += textHtml("nf-signature", noteLabel("signature"), d.signature, "Type your name");
           h += '<div class="note-cols"><div class="note-col">' + left + '</div><div class="note-col">' + right + '</div></div>';
@@ -6951,6 +7312,7 @@
           d.concerns = valIf("nf-concerns", d.concerns);
           d.selfCare = readChecked("selfCare");
           d.signature = val("nf-signature");
+          d.treatmentNotes = valIf("nf-treatment-notes", d.treatmentNotes); /* v100：治疗记录（病历表 AA 列） */
           return d;
         }
 
@@ -6989,7 +7351,8 @@
             tongue: tongue, pulse: pulse, pattern: pattern,
             methods: methods, points: points, side: d.side, retention: d.retention,
             needleCount: d.needleCount, gauge: d.gauge, response: d.response,
-            adverse: d.adverse, plan: plan, selfCare: d.selfCare, signature: d.signature
+            adverse: d.adverse, plan: plan, selfCare: d.selfCare, signature: d.signature,
+            treatmentNotes: d.treatmentNotes /* v100：治疗记录（病历表 AA 列） */
           };
         }
 
@@ -7008,6 +7371,7 @@
           noteState.translatedHeadings = null;
           noteState.translatedDraft = null;
           noteState.translatedConsent = "";
+          noteState.finalized = false; noteState.finalizedAt = ""; noteState.finalizedBy = ""; /* v100：定稿状态重置，稍后从 getNote 重读 */
           $("note-lang-toggle").textContent = "中文";
           $("note-sub").textContent = (b.name || "") + " · " + (CLINIC_LABEL[b.clinic] || b.clinic || "") +
             " · " + (b.date || "") + " " + (b.start || "") + " · " + (b.type || "");
@@ -7027,6 +7391,11 @@
             var note = res.note || null;
             if (note && note.type) noteState.type = note.type;
             noteState.draft = noteToDraft(note, b);
+            noteState.hasNote = !!note; /* v100：有病历时定稿按钮才显示 */
+            /* v100：定稿状态（后端诊疗记录表 AB–AD 列；刷新后从 getNote 重读，不丢失） */
+            noteState.finalized = !!(note && String(note.finalized || "").trim() === "是");
+            noteState.finalizedAt = (note && note.finalizedAt) || "";
+            noteState.finalizedBy = (note && note.finalizedBy) || "";
             noteState.patient = res.patient || null;
             /* v23：无病历时用自动生成的草稿预填（主诉/现病史/既往史/月经生育史）；
                知情同意书（已签）留给下载/打印，附在病历末尾。草稿接口失败时不挡编辑器。 */
@@ -7045,9 +7414,11 @@
               }
               $("note-title").textContent = note ? "编辑病历" : "写病历";
               renderNoteForm();
+              applyNoteLock(); /* v100：按定稿状态加锁/显示横幅 */
             }).catch(function () {
               $("note-title").textContent = note ? "编辑病历" : "写病历";
               renderNoteForm();
+              applyNoteLock(); /* v100：按定稿状态加锁/显示横幅 */
             });
           }).catch(function () {
             showError("网络异常，病历没能加载出来，请重试。");
@@ -7079,11 +7450,82 @@
             }
             $("note-ok").classList.add("show");
             $("note-title").textContent = "编辑病历";
+            noteState.hasNote = true; /* v100：首次保存后有了病历，定稿按钮出现 */
+            applyNoteLock();
             refreshAdminData();
           }).catch(function () {
             btn.disabled = false;
             $("note-err").textContent = "网络异常，保存没有成功，请再试一次。";
             $("note-err").classList.add("show");
+          });
+        });
+        /* ---------- v100：病历定稿 / 改回编辑 ---------- */
+        /* 定稿锁定：只锁编辑（全部输入框 disabled、保存与定稿按钮隐藏），不锁查看/下载/打印/发邮件；
+           定稿状态存后端诊疗记录表 AB–AD 列（finalized/finalizedAt/finalizedBy），刷新后从 getNote 重读。 */
+        function applyNoteLock() {
+          var fin = !!noteState.finalized;
+          var canNote = canDo("note");
+          var banner = $("note-finalized-banner");
+          if (banner) {
+            if (fin) {
+              banner.textContent = "已定稿" + (noteState.finalizedBy ? " · " + noteState.finalizedBy : "") + (noteState.finalizedAt ? " · " + noteState.finalizedAt : "") + "（已锁定，不可修改）";
+              banner.classList.remove("hidden");
+            } else {
+              banner.classList.add("hidden");
+            }
+          }
+          /* 全部输入框按定稿状态禁用（中文模式下 renderNoteForm 已禁用；定稿时再锁一遍） */
+          $("note-form").querySelectorAll("input,select,textarea").forEach(function (el) { el.disabled = fin || noteState.viewLang === "zh"; });
+          $("note-save").disabled = fin || noteState.viewLang === "zh";
+          $("note-save").classList.toggle("hidden", fin);
+          /* 定稿按钮：有病历且未定稿且医生/管理者才显示；改回编辑：已定稿且医生/管理者才显示（前台两个都不见） */
+          $("note-finalize").classList.toggle("hidden", !(canNote && noteState.hasNote && !fin));
+          $("note-revert").classList.toggle("hidden", !(canNote && fin));
+          /* 合并文档：医生/管理者可见（定稿与否都能打开，查看/下载/打印/发邮件不受锁影响） */
+          $("note-combined").classList.toggle("hidden", !canNote);
+        }
+        /* 定稿：先保存当前草稿（未定稿才能保存），再调 finalizeNote；成功后刷新锁定状态。 */
+        $("note-finalize").addEventListener("click", function () {
+          var btn = $("note-finalize");
+          btn.disabled = true;
+          var d = collectDraft();
+          apiPost(draftToSaveBody(d)).then(function (res) {
+            if (!res || res.ok !== true) {
+              btn.disabled = false;
+              handleAdminError(res, "定稿前保存失败");
+              return;
+            }
+            return apiPost({ action: "finalizeNote", bookingId: noteState.booking.bookingId, sessionToken: getSession() });
+          }).then(function (res) {
+            btn.disabled = false;
+            if (!res) return; /* 前一步已失败 */
+            if (res.ok !== true) { handleAdminError(res, "定稿失败"); return; }
+            noteState.finalized = true;
+            noteState.finalizedAt = res.finalizedAt || "";
+            noteState.finalizedBy = res.finalizedBy || "";
+            applyNoteLock();
+            $("note-ok").classList.add("show");
+            refreshAdminData();
+          }).catch(function () {
+            btn.disabled = false;
+            showError("网络异常，定稿没有成功，请再试一次。");
+          });
+        });
+        /* 改回编辑：调 revertNote 解锁（医生/管理者；前台按钮不可见、后端也拒绝）；成功后恢复可编辑。 */
+        $("note-revert").addEventListener("click", function () {
+          var btn = $("note-revert");
+          btn.disabled = true;
+          apiPost({ action: "revertNote", bookingId: noteState.booking.bookingId, sessionToken: getSession() }).then(function (res) {
+            btn.disabled = false;
+            if (!res || res.ok !== true) { handleAdminError(res, "改回编辑失败"); return; }
+            noteState.finalized = false;
+            noteState.finalizedAt = "";
+            noteState.finalizedBy = "";
+            applyNoteLock();
+            refreshAdminData();
+          }).catch(function () {
+            btn.disabled = false;
+            showError("网络异常，改回编辑没有成功，请再试一次。");
           });
         });
         /* v36：关病历编辑器；从统一页面打开的，关掉后回到统一页面（仍在日历视图） */
@@ -7220,6 +7662,7 @@
           }
           if (d.selfCare.length) plan.push(noteLabel("selfCare") + ": " + d.selfCare.join("; "));
           right += noteSectionHtml(noteLabel("planSection"), plan.join("\n"));
+          if (d.treatmentNotes) right += noteSectionHtml(noteLabel("treatmentNotes"), d.treatmentNotes); /* v100：治疗记录（病历表 AA 列） */
           var consentText = useLang === "zh" ? (noteState.translatedConsent || noteState.consent) : noteState.consent;
           right += noteSectionHtml(noteLabel("consentSection"), consentText || "");
           h += '<div class="np-cols"><div class="np-col">' + left + '</div><div class="np-col">' + right + '</div></div>';
@@ -7530,6 +7973,244 @@
           $(id).addEventListener("click", function () { $("note-download-menu-list").classList.add("hidden"); });
         });
 
+        /* ---------- v100：合并文档（病历 + 问诊表 + 治疗同意 + 隐私同意 + 选中预约的治疗记录） ---------- */
+        var combinedState = { booking: null, html: "", selectedIds: [] };
+        /* 把一份表单（getForm 返回）的内容拼成 “标签: 值” 的多行文本（英文；与 viewForm 同口径，空值跳过）。 */
+        function formContentText(f) {
+          var c = {};
+          try { c = JSON.parse(f.content || "{}"); } catch (e) { c = {}; }
+          var lines = [];
+          Object.keys(c).forEach(function (k) {
+            var v = c[k];
+            if (v === "" || v === null || v === undefined) return;
+            if (Array.isArray(v) && v.length === 0) return;
+            var text = Array.isArray(v) ? v.join(", ") : String(v);
+            lines.push((FIELD_LABELS[k] || k) + ": " + text);
+          });
+          if (f.signature) lines.push("Signed by: " + f.signature);
+          if (f.signedAt) lines.push("Signed at: " + f.signedAt);
+          return lines.join("\n");
+        }
+        /* v100：拼合并文档 HTML——在病历 HTML（英文）基础上，左栏追加问诊表区、右栏追加治疗同意与
+           隐私同意区、再追加选中预约的治疗记录（每单一段；无记录的注明“无治疗记录”）。
+           结构与 buildNoteRecordHtml 一致（h1/h2/meta + .np-cols），可直接复用 PDF/Word/打印解析器。 */
+        function buildCombinedRecordHtml(noteHtml, intakeText, treatmentText, privacyText, selectedNotes) {
+          var doc = new DOMParser().parseFromString(noteHtml, "text/html");
+          var cols = doc.querySelectorAll(".np-cols > .np-col");
+          var left = cols[0], right = cols[1];
+          function addSection(col, title, text) {
+            if (!col || !text || !String(text).trim()) return;
+            var h3 = doc.createElement("h3");
+            h3.textContent = title;
+            col.appendChild(h3);
+            var p = doc.createElement("p");
+            p.textContent = String(text).trim();
+            col.appendChild(p);
+          }
+          addSection(left, "Intake Form", intakeText);
+          addSection(right, "Treatment Consent", treatmentText);
+          addSection(right, "Privacy Consent", privacyText);
+          (selectedNotes || []).forEach(function (sn) {
+            var title = "Treatment Notes — " + (sn.date || "") + " " + (sn.service || "");
+            addSection(right, title, sn.text || "(No treatment notes recorded)");
+          });
+          return doc.body.innerHTML;
+        }
+        /* 打开合并文档：拉病历（getNote + noteDraft 补草稿）与三份表单（getForm）与全部病历（listNotes 取选中预约的治疗记录），
+           拼好后在弹窗里预览；打印/下载/发邮件都用同一份 HTML。 */
+        function openCombinedRecord(b) {
+          if (!canDo("note")) { showError("合并文档只有医生与管理者能看。"); return; }
+          combinedState.booking = b;
+          combinedState.html = "";
+          combinedState.selectedIds = historySelectedIds();
+          $("combined-sub").textContent = (b.name || "") + " · " + (CLINIC_LABEL[b.clinic] || b.clinic || "") + " · " + (b.date || "") + " " + (b.start || "");
+          $("combined-body").innerHTML = '<p style="color:var(--ink-soft);">正在加载合并文档…</p>';
+          $("combined-err").classList.remove("show");
+          $("combined-ok").classList.remove("show");
+          $("combined-modal").classList.add("show");
+          var bookingId = b.bookingId || b.id || "";
+          /* 1) 病历：先 getNote（有病历用已存的），再 noteDraft（补同意书与自动生成字段） */
+          var noteP = apiGet("getNote", { bookingId: bookingId, sessionToken: getSession() }).then(function (res) {
+            if (!res || res.ok !== true) throw new Error("getNote");
+            var note = res.note || null;
+            if (note && note.type) noteState.type = note.type;
+            noteState.booking = b;
+            noteState.draft = noteToDraft(note, b);
+            noteState.patient = res.patient || null;
+            noteState.finalized = !!(note && String(note.finalized || "").trim() === "是");
+            noteState.finalizedAt = (note && note.finalizedAt) || "";
+            noteState.finalizedBy = (note && note.finalizedBy) || "";
+            noteState.hasNote = !!note;
+            return apiGet("noteDraft", { bookingId: bookingId, sessionToken: getSession() }).then(function (dr) {
+              if (dr && dr.ok === true && dr.draft) {
+                noteState.includeMenstrual = !!dr.includeMenstrual;
+                noteState.consent = dr.draft.consent || "";
+                if (!noteState.patient && dr.patient) noteState.patient = dr.patient;
+                if (!note) {
+                  var d = noteState.draft;
+                  if (dr.draft.complaint) d.complaint = dr.draft.complaint;
+                  d.hpi = dr.draft.hpi || "";
+                  d.pastHistory = dr.draft.pastHistory || "";
+                  d.menstrualHistory = dr.draft.menstrualHistory || "";
+                }
+              }
+            }).catch(function () { /* 草稿失败不挡合并文档 */ });
+          });
+          /* 2) 三份表单（有 formId 的才拉） */
+          var forms = (b.forms || {});
+          function formP(key) {
+            var st = forms[key];
+            if (!st || !st.done || !st.formId) return Promise.resolve(null);
+            return apiGet("getForm", { formId: st.formId, sessionToken: getSession() }).then(function (res) {
+              return (res && res.ok === true && res.form) ? res.form : null;
+            }).catch(function () { return null; });
+          }
+          var formsP = Promise.all([formP("intake"), formP("consent-treatment"), formP("consent-privacy")]);
+          /* 3) 全部病历（listNotes），取选中预约的治疗记录 */
+          var notesP = apiGet("listNotes", { name: b.name || "", email: b.email || "", sessionToken: getSession() }).then(function (res) {
+            return (res && res.ok === true && res.notes) ? res.notes : [];
+          }).catch(function () { return []; });
+          Promise.all([noteP, formsP, notesP]).then(function (results) {
+            var intakeF = results[1][0], treatF = results[1][1], privF = results[1][2];
+            var allNotes = results[2];
+            var notesById = {};
+            allNotes.forEach(function (n) { notesById[n.bookingId] = n; });
+            /* 问诊表区：先放最近一次预约的主诉（K 列），再放问诊表字段 */
+            var intakeText = "";
+            var recentComplaint = "";
+            var appts = (patientPanel.data && patientPanel.data.appointments) || [];
+            var sorted = appts.slice().sort(function (x, y) { return (x.date < y.date) ? 1 : -1; });
+            if (sorted.length && sorted[0].complaint) recentComplaint = sorted[0].complaint;
+            else if (b.complaint) recentComplaint = b.complaint;
+            if (recentComplaint) intakeText += "Chief complaint: " + recentComplaint + "\n";
+            if (intakeF) intakeText += formContentText(intakeF);
+            if (!intakeText.trim()) intakeText = "(No intake form submitted)";
+            var treatText = treatF ? formContentText(treatF) : "";
+            var privText = privF ? formContentText(privF) : "";
+            /* 选中预约的治疗记录（按日期倒序；只含选中的） */
+            var selected = [];
+            var apptById = {};
+            appts.forEach(function (a) { apptById[a.bookingId || a.id || ""] = a; });
+            combinedState.selectedIds.forEach(function (id) {
+              var a = apptById[id];
+              if (!a) return;
+              var n = notesById[id];
+              selected.push({
+                date: a.date || "", service: a.type || "",
+                text: (n && n.treatmentNotes) ? n.treatmentNotes : ""
+              });
+            });
+            selected.sort(function (x, y) { return (x.date < y.date) ? 1 : -1; });
+            var noteHtml = buildNoteRecordHtml("en");
+            var html = buildCombinedRecordHtml(noteHtml, intakeText, treatText, privText, selected);
+            combinedState.html = html;
+            $("combined-body").innerHTML = html;
+          }).catch(function () {
+            $("combined-err").textContent = "合并文档加载失败，请重试。";
+            $("combined-err").classList.add("show");
+          });
+        }
+        function combinedFileBase() {
+          var b = combinedState.booking || {};
+          var safeName = String(b.name || "patient").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+          return "Medical-Record-Combined-" + safeName + "-" + (b.date || "");
+        }
+        function downloadCombined() {
+          var inner = combinedState.html;
+          if (!inner) { showError("合并文档还没加载好，请稍等。"); return; }
+          var doc = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Medical Record — ' +
+            escHtml((combinedState.booking || {}).name || "") + '</title>' +
+            '<style>body{font-family:Arial,Helvetica,sans-serif;color:#222;margin:0;padding:24px;max-width:680px}' +
+            'h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:0 0 12px;color:#555}' +
+            'h3{font-size:15px;margin:18px 0 6px;border-bottom:1px solid #999;padding-bottom:4px}' +
+            'p{font-size:14px;line-height:1.6;white-space:pre-wrap;margin:0 0 10px}' +
+            '.meta{font-size:13px;color:#555;line-height:1.6;margin-bottom:12px}' +
+            '.np-cols{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}.np-col{min-width:0}' +
+            '@media print{body{padding:0}}</style></head><body>' + inner + '</body></html>';
+          var blob = new Blob([doc], { type: "text/html;charset=utf-8" });
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = combinedFileBase() + ".html";
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        }
+        function downloadCombinedPdf() {
+          var btn = $("combined-pdf");
+          var errEl = $("combined-err");
+          if (errEl) errEl.classList.remove("show");
+          if (!combinedState.html) { showError("合并文档还没加载好，请稍等。"); return; }
+          if (btn) btn.disabled = true;
+          loadJsPdf().then(function () {
+            var model = parseNoteRecordHtml(combinedState.html);
+            var doc = renderNotePdf(model);
+            doc.save(combinedFileBase() + ".pdf");
+            if (btn) btn.disabled = false;
+          }).catch(function (e) {
+            if (btn) btn.disabled = false;
+            if (errEl) {
+              errEl.textContent = "PDF 下载失败：" + (e && e.message ? e.message : "请检查网络后重试");
+              errEl.classList.add("show");
+            }
+          });
+        }
+        function downloadCombinedWord() {
+          if (!combinedState.html) { showError("合并文档还没加载好，请稍等。"); return; }
+          var wordDoc = buildNoteWordHtml(combinedState.html);
+          var blob = new Blob(["\ufeff" + wordDoc], { type: "application/msword;charset=utf-8" });
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = combinedFileBase() + ".doc";
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        }
+        function printCombined() {
+          if (!combinedState.html) { showError("合并文档还没加载好，请稍等。"); return; }
+          $("combined-print-area").innerHTML = combinedState.html;
+          printWithClass("printing-combined");
+        }
+        function emailCombined() {
+          var b = combinedState.booking || {};
+          var btn = $("combined-email");
+          if (!combinedState.html) { showError("合并文档还没加载好，请稍等。"); return; }
+          if (!b.email) { showError("该病人没有邮箱，无法发邮件。"); return; }
+          if (btn) btn.disabled = true;
+          $("combined-err").classList.remove("show");
+          $("combined-ok").classList.remove("show");
+          apiPost({ action: "emailCombinedRecord", bookingId: b.bookingId || b.id || "", html: combinedState.html, sessionToken: getSession() }).then(function (res) {
+            if (btn) btn.disabled = false;
+            if (!res || res.ok !== true) {
+              handleAdminError(res, "邮件发送失败");
+              $("combined-err").textContent = "邮件发送失败" + (res && res.error ? "：" + res.error : "，请重试");
+              $("combined-err").classList.add("show");
+              return;
+            }
+            $("combined-ok").classList.add("show");
+          }).catch(function () {
+            if (btn) btn.disabled = false;
+            $("combined-err").textContent = "网络异常，邮件没有发送成功，请再试一次。";
+            $("combined-err").classList.add("show");
+          });
+        }
+        /* 合并文档弹窗按钮接线 */
+        $("combined-print").addEventListener("click", printCombined);
+        $("combined-download").addEventListener("click", downloadCombined);
+        $("combined-pdf").addEventListener("click", downloadCombinedPdf);
+        $("combined-word").addEventListener("click", downloadCombinedWord);
+        $("combined-email").addEventListener("click", emailCombined);
+        $("combined-close").addEventListener("click", function () { $("combined-modal").classList.remove("show"); });
+        $("combined-download-menu").addEventListener("click", function () {
+          $("combined-download-menu-list").classList.toggle("hidden");
+        });
+        ["combined-download", "combined-pdf", "combined-word"].forEach(function (id) {
+          $(id).addEventListener("click", function () { $("combined-download-menu-list").classList.add("hidden"); });
+        });
+        /* 病历弹窗里的“合并文档”按钮（打开当前预约的合并文档） */
+        $("note-combined").addEventListener("click", function () {
+          if (noteState.booking) openCombinedRecord(noteState.booking);
+        });
+
         /* ---------- v7：病人表单查看 ---------- */
         var FORM_SHORT_LABEL = {
           intake: "问诊表", "consent-treatment": "治疗同意书",
@@ -7577,6 +8258,15 @@
             var c = f.content || {};
             var keys = Object.keys(c);
             var h = '<dl class="form-view-dl">';
+            /* v100：问诊表顶部加主诉及相关信息（最近一次预约 K 列主诉；问诊表本身的 chiefComplaint 等字段仍在下面列表里） */
+            if (f.formType === "intake") {
+              var appts = (patientPanel.data && patientPanel.data.appointments) || [];
+              var recentComplaint = "";
+              if (appts.length && appts[0].complaint) recentComplaint = appts[0].complaint;
+              if (recentComplaint) {
+                h += "<dt>Chief complaint（最近一次预约 · " + escHtml(appts[0].date || "") + "）</dt><dd>" + escHtml(recentComplaint) + "</dd>";
+              }
+            }
             keys.forEach(function (k) {
               var v = c[k];
               if (v === "" || v === null || v === undefined) return;
