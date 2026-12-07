@@ -1748,7 +1748,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v115";
+        var APP_VERSION = "v116";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -2701,11 +2701,12 @@
           invalid_clinic: "诊所不对。",
           busy_retry: "系统正忙，请再试一次。"
         };
-        /* 该日期+诊所+医生的按日行：专属行优先，没有再找“全部”行（与后端 getDayHours_ 同口径） */
+        /* 该日期+诊所+医生的按日行：专属行优先，没有再找“全部”行（与后端 getDayHours_ 同口径）；
+           v116：clinic 为 "" 时表示全部诊所（取并集）——否则周视图斜线取并集时按日行永远匹配不到。 */
         function dayHoursRowsForKey_(dateStr, clinic, doctor) {
           if (!state.dayHoursLoaded) return [];
           var rows = (state.dayHours || []).filter(function (r) {
-            return r.date === dateStr && r.clinic === clinic;
+            return r.date === dateStr && (!clinic || r.clinic === clinic);
           });
           var specific = rows.filter(function (r) { return r.doctor === doctor; });
           if (specific.length) return specific;
@@ -3572,15 +3573,45 @@
           $("appt-empty").classList.toggle("hidden", rows.length > 0);
           var clinic = calClinic();
           var doctorF = $("admin-doctor").value;
-          var rooms = ROOMS_BY_CLINIC[clinic] || 2;
           var date = $("admin-date").value;
           var wd = weekdayCn(date);
-          /* v109：开放时段按日优先（当天改过开门时间，底纹与斜线跟着变）；网格固定 8:00–20:00（v45） */
-          var segs = hoursSegmentsForDate(clinic, doctorF, date);
-          /* 标题：日期 + 星期 + 营业时间 + 间数 */
+          /* v116：日视图两店合看——筛了诊所只看那家，没筛看两家：时段取并集（各家按日优先）、
+             表头两家都写、间数相加。以前只取 calClinic() 一家（周六常是 Goderich），London
+             下午开门的时间也被画成斜线。网格固定 8:00–20:00（v45）。 */
+          var clinicF = $("admin-clinic").value;
+          var viewClinics = clinicF ? [clinicF] : ["Goderich", "London"];
+          var openClinics = [];
+          viewClinics.forEach(function (c) {
+            var cs = hoursSegmentsForDate(c, doctorF, date);
+            if (cs.length) openClinics.push({ clinic: c, segs: cs });
+          });
+          openClinics.sort(function (a, b) { return a.segs[0][0] - b.segs[0][0]; });
+          var segs = [];
+          openClinics.forEach(function (o) { o.segs.forEach(function (sg) { segs.push(sg); }); });
+          segs.sort(function (x, y) { return x[0] - y[0]; });
+          var mergedSegs = [];
+          segs.forEach(function (sg) {
+            var last = mergedSegs[mergedSegs.length - 1];
+            if (last && sg[0] <= last[1]) last[1] = Math.max(last[1], sg[1]);
+            else mergedSegs.push([sg[0], sg[1]]);
+          });
+          segs = mergedSegs;
+          var rooms = openClinics.length
+            ? openClinics.reduce(function (n, o) { return n + (ROOMS_BY_CLINIC[o.clinic] || 0); }, 0)
+            : (ROOMS_BY_CLINIC[clinic] || 2);
+          /* 标题：日期 + 星期 + 营业时间 + 间数（一家开门只写时间，两家都写“诊所 时间”） */
           var head = document.createElement("div");
           head.className = "cal-head";
-          var hoursTxt = segs.length ? segs.map(function (sg) { return toHHMM(sg[0]) + " – " + toHHMM(sg[1]); }).join("、") : (state.hoursLoaded ? "今天不营业" : "（营业时间未填）");
+          var hoursTxt;
+          if (openClinics.length === 1) {
+            hoursTxt = openClinics[0].segs.map(function (sg) { return toHHMM(sg[0]) + " – " + toHHMM(sg[1]); }).join("、");
+          } else if (openClinics.length > 1) {
+            hoursTxt = openClinics.map(function (o) {
+              return o.clinic + " " + o.segs.map(function (sg) { return toHHMM(sg[0]) + " – " + toHHMM(sg[1]); }).join("、");
+            }).join(" · ");
+          } else {
+            hoursTxt = state.hoursLoaded ? "今天不营业" : "（营业时间未填）";
+          }
           head.textContent = date + " " + wd + " · " + hoursTxt + " · " + rooms + " 间治疗室" + (canDo("hours") ? " ⌄" : ""); /* v113：可点开按日设置，加向下箭头标识 */
           /* v109：点日期表头设这天的按日营业时间（限能改营业时间的人） */
           if (canDo("hours")) {
@@ -3628,7 +3659,7 @@
           });
           (state.blocks || []).forEach(function (bl) {
             if (bl.date && bl.date !== date) return;
-            if (bl.clinic !== clinic) return;
+            if (clinicF && bl.clinic !== clinicF) return; /* v116：日视图两店合看，没筛诊所时两家的封时段都画（与周视图同口径） */
             if (doctorF && bl.doctor !== "全部" && bl.doctor !== doctorF) return;
             var bs = toMin(bl.start), be = toMin(bl.end);
             if (bs === null || be === null || be <= bs) return;
