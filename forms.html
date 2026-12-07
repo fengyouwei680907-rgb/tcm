@@ -96,6 +96,15 @@
         font-size: 16px; font-weight: 700; cursor: pointer; min-height: 48px;
       }
       .submit-btn:disabled { opacity: .45; cursor: not-allowed; }
+      .intake-page.hidden-page { display: none; }
+      .page-nav { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
+      .page-btn {
+        flex: 1; padding: 12px 10px; border-radius: var(--radius);
+        border: 1.5px solid var(--accent); background: transparent; color: var(--accent);
+        font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; min-height: 48px;
+      }
+      .page-btn:disabled { opacity: .4; cursor: not-allowed; }
+      .page-progress { flex: 0 0 auto; font-size: 14px; color: var(--ink-soft); font-weight: 600; white-space: nowrap; }
       .ok-note { font-size: 13.5px; color: var(--accent); margin-top: 8px; display: none; }
       .ok-note.show { display: block; }
 
@@ -245,61 +254,113 @@
         function infoHtml(text) { return '<p class="info-text">' + escHtml(text) + "</p>"; }
 
         /* ---------- form definitions (content follows 01/04/05/06 docx structure) ---------- */
-        function intakeHtml(o) {
-          var h = "";
-          h += secHtml("1. Patient Information");
-          h += '<div class="two-col">' + textHtml("fullName", "Full name", state.booking ? state.booking.name : "", "") +
-            textHtml("dob", "Date of birth", "", "", "date") + "</div>";
-          h += textHtml("address", "Address", "", "") +
-            '<div class="two-col">' + textHtml("city", "City", "", "") + textHtml("postalCode", "Postal code", "", "") + "</div>";
-          h += '<div class="two-col">' + textHtml("cellPhone", "Phone (cell)", state.booking ? state.booking.phone : "", "") +
-            textHtml("homePhone", "Phone (home)", "", "") + "</div>";
-          h += '<div class="two-col">' + textHtml("email", "Email", state.booking ? state.booking.email : "", "") +
-            textHtml("occupation", "Occupation", "", "") + "</div>";
-          h += '<div class="two-col">' + radioHtml("gender", "Gender", o.gender, "") +
-            selectHtml("maritalStatus", "Marital status", o.maritalStatus, "", "— Select —") + "</div>";
-          h += textHtml("genderOther", "Gender (other, if applicable)", "", "");
-          h += secHtml("2. Emergency Contact");
-          h += '<div class="two-col">' + textHtml("emergencyName", "Name", "", "") +
-            textHtml("emergencyRelation", "Relationship", "", "") + "</div>";
-          h += textHtml("emergencyPhone", "Phone", "", "");
-          h += secHtml("3. Family Physician");
-          h += '<div class="two-col">' + textHtml("physicianName", "Name", "", "") +
-            textHtml("physicianPhone", "Phone", "", "") + "</div>";
-          h += secHtml("4. How Did You Hear About Us?");
-          h += selectHtml("referralSource", "Referral source (select one)", o.referralSources, "", "— Select —");
-          h += '<div class="two-col">' + textHtml("referralOther", "Other (please specify)", "", "") +
-            textHtml("referredBy", "Referred by (name, if anyone referred you)", "", "") + "</div>";
-          h += secHtml("5. Your Health in General");
-          h += radioHtml("generalHealth", "How would you rate your general health?", o.generalHealth, "");
-          h += secHtml("6. Chief Complaint & Reason for Visit");
-          h += textHtml("chiefComplaint", "Chief complaint (main problem today)", "", "");
-          h += checkHtml("reasonForVisit", "Reason for visit (select all that apply)", o.reasonForVisit, []);
-          h += radioHtml("treatedBefore", "Have you been treated for this reason before?", ["Yes", "No", "Unsure"], "");
-          h += textHtml("goals", "Treatment goals (what would you like to improve?)", "", "");
-          h += secHtml("7. Medications, Allergies, Surgeries");
-          h += areaHtml("medications", "Current medications (drug + what it is for)", "", "", 2);
-          h += textHtml("allergies", "Allergies (drugs, foods, other) — or write “None”", "", "");
-          h += areaHtml("surgeries", "Surgeries / serious accidents (what + year)", "", "", 2);
-          h += secHtml("8. Health Conditions");
-          h += infoHtml("Tick any condition you have now or have had in the past.");
-          Object.keys(o.healthConditions).forEach(function (group) {
-            h += checkHtml("conditions", group, o.healthConditions[group], []);
+        /* Intake pagination: 2 questions per page. One question = one
+         * field-builder call (text/radio/check/select/area); Health
+         * Conditions counts as one question per group (8 groups).
+         * All 44 questions stay in the DOM (hidden pages use
+         * display:none), so collectForm / prefillForm / submit work
+         * unchanged, and Previous returns to any earlier page with
+         * its values intact and editable; submit reads the edited
+         * values. Section headers travel with their questions. */
+        var INTAKE_PAGE_SIZE = 2;
+        var intakePage = 1;
+        function intakeItems(o) {
+          var items = [];
+          function q(section, html) { items.push({ section: section, html: html, info: "" }); }
+          q("1. Patient Information", textHtml("fullName", "Full name", state.booking ? state.booking.name : "", ""));
+          q("1. Patient Information", textHtml("dob", "Date of birth", "", "", "date"));
+          q("1. Patient Information", textHtml("address", "Address", "", ""));
+          q("1. Patient Information", textHtml("city", "City", "", ""));
+          q("1. Patient Information", textHtml("postalCode", "Postal code", "", ""));
+          q("1. Patient Information", textHtml("cellPhone", "Phone (cell)", state.booking ? state.booking.phone : "", ""));
+          q("1. Patient Information", textHtml("homePhone", "Phone (home)", "", ""));
+          q("1. Patient Information", textHtml("email", "Email", state.booking ? state.booking.email : "", ""));
+          q("1. Patient Information", textHtml("occupation", "Occupation", "", ""));
+          q("1. Patient Information", radioHtml("gender", "Gender", o.gender, ""));
+          q("1. Patient Information", selectHtml("maritalStatus", "Marital status", o.maritalStatus, "", "— Select —"));
+          q("1. Patient Information", textHtml("genderOther", "Gender (other, if applicable)", "", ""));
+          q("2. Emergency Contact", textHtml("emergencyName", "Name", "", ""));
+          q("2. Emergency Contact", textHtml("emergencyRelation", "Relationship", "", ""));
+          q("2. Emergency Contact", textHtml("emergencyPhone", "Phone", "", ""));
+          q("3. Family Physician", textHtml("physicianName", "Name", "", ""));
+          q("3. Family Physician", textHtml("physicianPhone", "Phone", "", ""));
+          q("4. How Did You Hear About Us?", selectHtml("referralSource", "Referral source (select one)", o.referralSources, "", "— Select —"));
+          q("4. How Did You Hear About Us?", textHtml("referralOther", "Other (please specify)", "", ""));
+          q("4. How Did You Hear About Us?", textHtml("referredBy", "Referred by (name, if anyone referred you)", "", ""));
+          q("5. Your Health in General", radioHtml("generalHealth", "How would you rate your general health?", o.generalHealth, ""));
+          q("6. Chief Complaint & Reason for Visit", textHtml("chiefComplaint", "Chief complaint (main problem today)", "", ""));
+          q("6. Chief Complaint & Reason for Visit", checkHtml("reasonForVisit", "Reason for visit (select all that apply)", o.reasonForVisit, []));
+          q("6. Chief Complaint & Reason for Visit", radioHtml("treatedBefore", "Have you been treated for this reason before?", ["Yes", "No", "Unsure"], ""));
+          q("6. Chief Complaint & Reason for Visit", textHtml("goals", "Treatment goals (what would you like to improve?)", "", ""));
+          q("7. Medications, Allergies, Surgeries", areaHtml("medications", "Current medications (drug + what it is for)", "", "", 2));
+          q("7. Medications, Allergies, Surgeries", textHtml("allergies", "Allergies (drugs, foods, other) — or write “None”", "", ""));
+          q("7. Medications, Allergies, Surgeries", areaHtml("surgeries", "Surgeries / serious accidents (what + year)", "", "", 2));
+          Object.keys(o.healthConditions).forEach(function (group, gi) {
+            items.push({
+              section: "8. Health Conditions",
+              html: checkHtml("conditions", group, o.healthConditions[group], []),
+              info: gi === 0 ? "Tick any condition you have now or have had in the past." : ""
+            });
           });
-          h += textHtml("conditionsOther", "Other conditions", "", "");
-          h += secHtml("9. Women Only");
-          h += '<div class="two-col">' + radioHtml("pregnant", "Are you, or could you be, pregnant?", ["Yes", "No"], "") +
-            selectHtml("menopause", "Menopause status", o.menopause, "", "— Select —") + "</div>";
-          h += selectHtml("menstruation", "Menstruation", o.menstruation, "", "— Select —");
-          h += '<div class="two-col">' + textHtml("children", "Number of children", "", "") +
-            radioHtml("births", "Births", ["Natural", "Caesarean section"], "") + "</div>";
-          h += secHtml("10. Family Health History");
-          h += areaHtml("familyHistory", "Serious illness in close family (e.g. cancer, heart disease, diabetes, mental illness)", "", "", 2);
-          h += secHtml("11. Anything Else We Should Know?");
-          h += areaHtml("anythingElse", "Anything else", "", "", 2);
-          h += secHtml("12. Confirmation");
-          h += infoHtml("I confirm that the information on this form is true and complete to the best of my knowledge. I understand this form becomes part of my patient health record.");
+          q("8. Health Conditions", textHtml("conditionsOther", "Other conditions", "", ""));
+          q("9. Women Only", radioHtml("pregnant", "Are you, or could you be, pregnant?", ["Yes", "No"], ""));
+          q("9. Women Only", selectHtml("menopause", "Menopause status", o.menopause, "", "— Select —"));
+          q("9. Women Only", selectHtml("menstruation", "Menstruation", o.menstruation, "", "— Select —"));
+          q("9. Women Only", textHtml("children", "Number of children", "", ""));
+          q("9. Women Only", radioHtml("births", "Births", ["Natural", "Caesarean section"], ""));
+          q("10. Family Health History", areaHtml("familyHistory", "Serious illness in close family (e.g. cancer, heart disease, diabetes, mental illness)", "", "", 2));
+          q("11. Anything Else We Should Know?", areaHtml("anythingElse", "Anything else", "", "", 2));
+          return items;
+        }
+        function intakePagedHtml(o, key) {
+          var items = intakeItems(o);
+          var total = Math.ceil(items.length / INTAKE_PAGE_SIZE);
+          var h = '<div class="intake-pages" data-total="' + total + '">';
+          for (var p = 0; p < total; p++) {
+            var page = items.slice(p * INTAKE_PAGE_SIZE, (p + 1) * INTAKE_PAGE_SIZE);
+            h += '<div class="intake-page' + (p === 0 ? "" : " hidden-page") + '" data-page="' + (p + 1) + '">';
+            var lastSec = "";
+            page.forEach(function (it) {
+              if (it.section !== lastSec) { h += secHtml(it.section); lastSec = it.section; }
+              if (it.info) h += infoHtml(it.info);
+              h += it.html;
+            });
+            if (p === total - 1) {
+              h += secHtml("12. Confirmation");
+              h += infoHtml("I confirm that the information on this form is true and complete to the best of my knowledge. I understand this form becomes part of my patient health record.");
+              h += signatureBlockHtml(key);
+            }
+            h += "</div>";
+          }
+          h += "</div>";
+          h += '<div class="page-nav">' +
+            '<button type="button" class="page-btn" id="intake-prev" disabled>← Previous</button>' +
+            '<span class="page-progress" id="intake-progress">Page 1 of ' + total + '</span>' +
+            '<button type="button" class="page-btn" id="intake-next">Next →</button>' +
+            "</div>";
           return h;
+        }
+        function intakeTotalPages() {
+          var wrap = document.querySelector("#card-intake .intake-pages");
+          return wrap ? parseInt(wrap.getAttribute("data-total"), 10) || 0 : 0;
+        }
+        function showIntakePage(n) {
+          var card = $("card-intake");
+          if (!card) return;
+          var total = intakeTotalPages();
+          if (!total) return;
+          if (n < 1) n = 1;
+          if (n > total) n = total;
+          intakePage = n;
+          card.querySelectorAll(".intake-page").forEach(function (pg) {
+            pg.classList.toggle("hidden-page", parseInt(pg.getAttribute("data-page"), 10) !== n);
+          });
+          var prev = $("intake-prev"), next = $("intake-next"), prog = $("intake-progress");
+          if (prev) prev.disabled = (n === 1);
+          if (next) next.classList.toggle("hidden", n === total);
+          if (prog) prog.textContent = "Page " + n + " of " + total;
+          var body = $("body-intake");
+          if (body && body.scrollIntoView) body.scrollIntoView();
         }
 
         function consentTreatmentHtml(o) {
@@ -412,7 +473,7 @@
         }
 
         var FORM_BUILDERS = {
-          intake: intakeHtml,
+          intake: intakePagedHtml,
           "consent-treatment": consentTreatmentHtml,
           "consent-privacy": consentPrivacyHtml,
           policies: policiesHtml,
@@ -500,7 +561,13 @@
           }
           if (!state.built[key]) {
             var o = state.formOptions;
-            body.innerHTML = FORM_BUILDERS[key](o) + signatureBlockHtml(key);
+            if (key === "intake") {
+              body.innerHTML = intakePagedHtml(o, key);
+              $("intake-prev").addEventListener("click", function () { showIntakePage(intakePage - 1); });
+              $("intake-next").addEventListener("click", function () { showIntakePage(intakePage + 1); });
+            } else {
+              body.innerHTML = FORM_BUILDERS[key](o) + signatureBlockHtml(key);
+            }
             state.built[key] = true;
             $("submit-" + key).addEventListener("click", function () { submitForm(key); });
             var saved = state.savedContent[key];
@@ -510,6 +577,7 @@
               if (sig && saved.signature) sig.value = saved.signature;
             }
           }
+          if (key === "intake") showIntakePage(1);
           body.classList.remove("hidden");
           btn.textContent = "Hide";
         }
