@@ -1614,7 +1614,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v104-fix1";
+        var APP_VERSION = "v104-fix2";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -8601,6 +8601,7 @@
           "Pre-menopausal": "绝经前", "Menopausal": "绝经期", "Post-menopausal": "绝经后",
           "Absent": "无", "Regular": "规律", "Irregular": "不规律", "Painful": "疼痛",
           "Intermittent": "间歇性", "Constant": "持续性", "Sudden": "突然", "Gradual": "逐渐",
+          "Comes and goes": "时有时无",
           "Morning": "早晨", "Evening": "晚上", "Unsure": "不确定",
           "Hourly": "每小时", "Daily": "每天",
           "Other / Not sure": "其他 / 不确定",
@@ -8661,6 +8662,33 @@
           "Incontinence": "失禁", "Emphysema": "肺气肿",
           "Chronic Bronchitis": "慢性支气管炎", "Pneumonia": "肺炎"
         };
+        /* v104-fix2：身体部位对照表——单个部位词无上下文时在线翻译易按动词翻错（如 Back→“回到”）。
+           疼痛部位先查这张表（大小写不敏感；逗号/分号分隔的多个部位每段都查到才用），查到直接显示中文、
+           不走在线翻译；查不到仍走在线翻译。 */
+        var INTAKE_ZH_BODY_PART = {
+          "back": "背部", "lower back": "下背部", "upper back": "上背部", "neck": "颈部",
+          "shoulder": "肩部", "shoulders": "肩部", "shoulder blade": "肩胛", "shoulder blades": "肩胛",
+          "arm": "手臂", "arms": "手臂", "elbow": "肘部", "elbows": "肘部",
+          "wrist": "手腕", "wrists": "手腕", "hand": "手", "hands": "手",
+          "hip": "髋部", "hips": "髋部", "knee": "膝盖", "knees": "膝盖",
+          "leg": "腿", "legs": "腿", "lower leg": "小腿", "thigh": "大腿", "thighs": "大腿",
+          "ankle": "脚踝", "ankles": "脚踝", "foot": "脚", "feet": "脚",
+          "finger": "手指", "fingers": "手指", "toe": "脚趾", "toes": "脚趾",
+          "head": "头部", "chest": "胸部", "abdomen": "腹部",
+          "buttock": "臀部", "buttocks": "臀部", "groin": "腹股沟", "jaw": "下颌", "face": "面部",
+          "tailbone": "尾骨", "coccyx": "尾骨"
+        };
+        /* v104-fix2：整串（或逗号/分号分隔的每一段）都是身体部位时返回中文，否则返回 ""（走在线翻译） */
+        function intakeBodyPartsZh(raw) {
+          var parts = String(raw || "").split(/[,;；、]/);
+          var out = [];
+          for (var i = 0; i < parts.length; i++) {
+            var key = parts[i].trim().toLowerCase();
+            if (!key || !INTAKE_ZH_BODY_PART[key]) return "";
+            out.push(INTAKE_ZH_BODY_PART[key]);
+          }
+          return out.length ? out.join("、") : "";
+        }
         /* 标签翻译（字段名、行标签；无译名返回原文） */
         function intakeL(en) {
           return intakeLang() === "zh" && INTAKE_ZH_LABEL[en] ? INTAKE_ZH_LABEL[en] : en;
@@ -8871,8 +8899,15 @@
             cell = '<td class="intake-empty">—</td>';
           } else if (intakeLang() === "zh" && INTAKE_ZH_VALUE[raw.trim()]) {
             cell = "<td>" + escHtml(INTAKE_ZH_VALUE[raw.trim()]) + "</td>"; /* v104 第 1 层：固定值走内置词典 */
-          } else if (intakeLang() === "zh" && !skipOnline && /[A-Za-z]/.test(raw)) {
-            cell = '<td data-intake-tr="' + escAttr(raw) + '">翻译中…</td>'; /* v104 第 3 层：自由文字在线翻（数字/日期/电话无字母，不翻） */
+          } else if (intakeLang() === "zh") {
+            var bp = intakeBodyPartsZh(raw); /* v104-fix2 第 2 层：身体部位查词典（如 Back→背部），不走在线翻译 */
+            if (bp) {
+              cell = "<td>" + escHtml(bp) + "</td>";
+            } else if (!skipOnline && /[A-Za-z]/.test(raw)) {
+              cell = '<td data-intake-tr="' + escAttr(raw) + '">翻译中…</td>'; /* v104 第 3 层：自由文字在线翻（数字/日期/电话无字母，不翻） */
+            } else {
+              cell = "<td>" + escHtml(raw) + "</td>";
+            }
           } else {
             cell = "<td>" + escHtml(raw) + "</td>";
           }
