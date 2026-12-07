@@ -5087,6 +5087,22 @@
           setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
         }
 
+        /* v100-fix2：最近一次非空预约主诉（按日期倒序取第一条非空 K 列；已取消/未到诊的跳过）。
+           供问诊表顶部主诉块与页眉“主诉”行共用，不依赖 patientPanel.data.appointments 的原始顺序。 */
+        function mostRecentComplaint() {
+          var appts = (patientPanel.data && patientPanel.data.appointments) || [];
+          var sorted = appts.slice().sort(function (x, y) { return (x.date < y.date) ? 1 : (x.date > y.date) ? -1 : 0; });
+          for (var i = 0; i < sorted.length; i++) {
+            var st = String(sorted[i].status || "");
+            if (st === "已取消" || st.toLowerCase() === "cancelled" || st === "未到诊") continue;
+            var cc = String(sorted[i].complaint || "").trim();
+            if (cc) return { complaint: cc, date: sorted[i].date || "" };
+          }
+          return { complaint: "", date: "" };
+        }
+        /* v100-fix2：问诊表 chiefComplaint 按病人邮箱缓存一次，避免每个预约详情都重复拉问诊表。 */
+        var intakeComplaintCache = {};
+
         /* v36：展开详情的共用 builder——列表行与日历/周视图就地展开共用同一份，不另写一套；
            操作成功后调 refreshAdminData（轻量刷新，不清空视图、不显示“正在加载…”） */
         function buildBookingDetail(b) {
@@ -5121,13 +5137,43 @@
           var meta = [];
           if (b.phone) meta.push("电话 " + b.phone);
           if (b.email) meta.push("邮箱 " + b.email);
-          meta.push("主诉：" + (b.complaint || "（未填）"));
+          /* v100-fix2：页眉主诉口径与问诊表统一——本单 K 列为空时取最近一次非空预约主诉；
+             若仍为空且有问诊表，下方异步拉问诊表 chiefComplaint 补上，不再显示“未填”与问诊表有内容打架。 */
+          var effComplaint = String(b.complaint || "").trim();
+          if (!effComplaint) effComplaint = mostRecentComplaint().complaint;
+          var complaintIdx = meta.length;
+          meta.push("主诉：" + (effComplaint || "（未填）"));
           meta.push((b.promoCode ? "优惠码 " + b.promoCode + " · " : "") + (Number(b.originalPrice) > Number(b.finalPrice) ? "原价 $" + b.originalPrice + " · " : "") + "应付 $" + b.finalPrice);
           /* v11：取消类型与取消费用（W/X/Y 列） */
           if (b.cancelType) {
             meta.push("取消：" + b.cancelType + (Number(b.cancelFee) > 0 ? " · 取消费 " + fmtMoney(b.cancelFee) + " " + (b.cancelFeeStatus || "") : ""));
           }
           detail.querySelector(".meta").textContent = meta.join("　");
+          /* v100-fix2：本单与最近预约都无主诉时，异步取问诊表 chiefComplaint 补页眉（按邮箱缓存一次；失败则保持“未填”）。 */
+          if (!effComplaint && b.forms && b.forms.intake && b.forms.intake.formId) {
+            (function (metaEl, metaArr, idx) {
+              var emailKey = String(b.email || "").toLowerCase();
+              function applyIntakeComplaint(cc) {
+                if (!cc) return;
+                metaArr[idx] = "主诉：" + cc;
+                metaEl.textContent = metaArr.join("　");
+              }
+              if (intakeComplaintCache[emailKey] !== undefined) {
+                applyIntakeComplaint(intakeComplaintCache[emailKey]);
+                return;
+              }
+              apiGet("getForm", { formId: b.forms.intake.formId, sessionToken: getSession() }).then(function (res) {
+                var cc = "";
+                if (res && res.ok === true && res.form && res.form.content) {
+                  var cobj = res.form.content;
+                  if (typeof cobj === "string") { try { cobj = JSON.parse(cobj); } catch (e) { cobj = {}; } }
+                  cc = String((cobj && cobj.chiefComplaint) || "").trim();
+                }
+                intakeComplaintCache[emailKey] = cc;
+                applyIntakeComplaint(cc);
+              }).catch(function () { intakeComplaintCache[emailKey] = ""; });
+            })(detail.querySelector(".meta"), meta, complaintIdx);
+          }
           /* v82：知情同意签署状态（AH 签名 / AI 签署时间；没签红色加粗，方便当面补签） */
           var sigLine = document.createElement("div");
           sigLine.className = "consent-status";
@@ -7463,15 +7509,20 @@
           var btn = $("note-save");
           btn.disabled = true;
           $("note-err").classList.remove("show");
-          $("note-ok").classList.remove("show");
+          /* v100-fix2：保存成功提示——点下立即显示“保存中…”，成功后变“已保存 ✓”，不再只有按钮变灰。 */
+          $("note-ok").textContent = "保存中…";
+          $("note-ok").classList.add("show");
           apiPost(draftToSaveBody(d)).then(function (res) {
             btn.disabled = false;
             if (!res || res.ok !== true) {
+              $("note-ok").classList.remove("show");
+              $("note-ok").textContent = "已保存 ✓";
               handleAdminError(res, "病历保存失败");
               $("note-err").textContent = "保存失败" + (res && res.error ? "：" + res.error : "，请重试");
               $("note-err").classList.add("show");
               return;
             }
+            $("note-ok").textContent = "已保存 ✓";
             $("note-ok").classList.add("show");
             $("note-title").textContent = "编辑病历";
             noteState.hasNote = true; /* v100：首次保存后有了病历，定稿按钮出现 */
@@ -7479,6 +7530,8 @@
             refreshAdminData();
           }).catch(function () {
             btn.disabled = false;
+            $("note-ok").classList.remove("show");
+            $("note-ok").textContent = "已保存 ✓";
             $("note-err").textContent = "网络异常，保存没有成功，请再试一次。";
             $("note-err").classList.add("show");
           });
@@ -7508,13 +7561,26 @@
           /* 合并文档：医生/管理者可见（定稿与否都能打开，查看/下载/打印/发邮件不受锁影响） */
           $("note-combined").classList.toggle("hidden", !canNote);
         }
-        /* 定稿：先保存当前草稿（未定稿才能保存），再调 finalizeNote；成功后刷新锁定状态。 */
+        /* 定稿：v100-fix2 乐观更新——点下立即在对话框内显示锁定状态（横幅出现、输入禁用、保存/定稿按钮消失、“改回编辑”出现），
+           不等后端（后端慢时保存+定稿两次串行 POST 要几十秒，用户会误以为没反应）；后台再保存草稿并调 finalizeNote，
+           成功后补定稿人/时间并刷新，失败则恢复可编辑并报错。 */
         $("note-finalize").addEventListener("click", function () {
           var btn = $("note-finalize");
           btn.disabled = true;
           var d = collectDraft();
+          /* 乐观锁定：先在对话框内立即显示锁定态 */
+          noteState.finalized = true;
+          noteState.finalizedAt = "";
+          noteState.finalizedBy = "";
+          applyNoteLock();
+          $("note-ok").textContent = "定稿中…";
+          $("note-ok").classList.add("show");
           apiPost(draftToSaveBody(d)).then(function (res) {
             if (!res || res.ok !== true) {
+              noteState.finalized = false;
+              applyNoteLock();
+              $("note-ok").classList.remove("show");
+              $("note-ok").textContent = "已保存 ✓";
               btn.disabled = false;
               handleAdminError(res, "定稿前保存失败");
               return;
@@ -7522,32 +7588,59 @@
             return apiPost({ action: "finalizeNote", bookingId: noteState.booking.bookingId, sessionToken: getSession() });
           }).then(function (res) {
             btn.disabled = false;
-            if (!res) return; /* 前一步已失败 */
-            if (res.ok !== true) { handleAdminError(res, "定稿失败"); return; }
-            noteState.finalized = true;
+            if (!res) return; /* 前一步已失败（已恢复可编辑） */
+            if (res.ok !== true) {
+              noteState.finalized = false;
+              applyNoteLock();
+              $("note-ok").classList.remove("show");
+              $("note-ok").textContent = "已保存 ✓";
+              handleAdminError(res, "定稿失败");
+              return;
+            }
             noteState.finalizedAt = res.finalizedAt || "";
             noteState.finalizedBy = res.finalizedBy || "";
             applyNoteLock();
+            $("note-ok").textContent = "已定稿 ✓";
             $("note-ok").classList.add("show");
             refreshAdminData();
           }).catch(function () {
+            noteState.finalized = false;
+            applyNoteLock();
+            $("note-ok").classList.remove("show");
+            $("note-ok").textContent = "已保存 ✓";
             btn.disabled = false;
             showError("网络异常，定稿没有成功，请再试一次。");
           });
         });
-        /* 改回编辑：调 revertNote 解锁（医生/管理者；前台按钮不可见、后端也拒绝）；成功后恢复可编辑。 */
+        /* 改回编辑：v100-fix2 乐观更新——点下立即在对话框内恢复可编辑（横幅消失、输入启用、保存/定稿出现、改回编辑消失），
+           不等后端；后台再调 revertNote，成功后刷新，失败则恢复锁定并报错。 */
         $("note-revert").addEventListener("click", function () {
           var btn = $("note-revert");
           btn.disabled = true;
+          /* 乐观解锁：先在对话框内立即恢复可编辑 */
+          var prevAt = noteState.finalizedAt, prevBy = noteState.finalizedBy;
+          noteState.finalized = false;
+          noteState.finalizedAt = "";
+          noteState.finalizedBy = "";
+          applyNoteLock();
           apiPost({ action: "revertNote", bookingId: noteState.booking.bookingId, sessionToken: getSession() }).then(function (res) {
             btn.disabled = false;
-            if (!res || res.ok !== true) { handleAdminError(res, "改回编辑失败"); return; }
-            noteState.finalized = false;
-            noteState.finalizedAt = "";
-            noteState.finalizedBy = "";
-            applyNoteLock();
+            if (!res || res.ok !== true) {
+              noteState.finalized = true;
+              noteState.finalizedAt = prevAt;
+              noteState.finalizedBy = prevBy;
+              applyNoteLock();
+              handleAdminError(res, "改回编辑失败");
+              return;
+            }
+            $("note-ok").textContent = "已改回编辑 ✓";
+            $("note-ok").classList.add("show");
             refreshAdminData();
           }).catch(function () {
+            noteState.finalized = true;
+            noteState.finalizedAt = prevAt;
+            noteState.finalizedBy = prevBy;
+            applyNoteLock();
             btn.disabled = false;
             showError("网络异常，改回编辑没有成功，请再试一次。");
           });
@@ -8282,13 +8375,16 @@
             var c = f.content || {};
             var keys = Object.keys(c);
             var h = '<dl class="form-view-dl">';
-            /* v100：问诊表顶部加主诉及相关信息（最近一次预约 K 列主诉；问诊表本身的 chiefComplaint 等字段仍在下面列表里） */
+            /* v100-fix2：问诊表顶部主诉块对所有病人都出现（不分过去/今天/未来）：
+               先取最近一次非空预约主诉（K 列，按日期倒序，不依赖 appts[0] 顺序）；
+               若所有预约主诉都为空，则取问诊表自身的 Chief complaint 字段（c.chiefComplaint），
+               避免“预约主诉未填”与“问诊表内有主诉”打架；两者都空才不显示该块。 */
             if (f.formType === "intake") {
-              var appts = (patientPanel.data && patientPanel.data.appointments) || [];
-              var recentComplaint = "";
-              if (appts.length && appts[0].complaint) recentComplaint = appts[0].complaint;
-              if (recentComplaint) {
-                h += "<dt>Chief complaint（最近一次预约 · " + escHtml(appts[0].date || "") + "）</dt><dd>" + escHtml(recentComplaint) + "</dd>";
+              var rc = mostRecentComplaint();
+              if (rc.complaint) {
+                h += "<dt>Chief complaint（最近一次预约 · " + escHtml(rc.date) + "）</dt><dd>" + escHtml(rc.complaint) + "</dd>";
+              } else if (String(c.chiefComplaint || "").trim()) {
+                h += "<dt>Chief complaint（问诊表）</dt><dd>" + escHtml(String(c.chiefComplaint).trim()) + "</dd>";
               }
             }
             keys.forEach(function (k) {
