@@ -88,6 +88,14 @@
       }
       .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
       @media (max-width: 560px) { .two-col { grid-template-columns: 1fr; } }
+      /* v128：表格样式（ClinicSense CONTACT / INSURANCE 式样）——标签在上、输入框在下，
+         一行两格（手机一格）；长字段（多行文本、多选组）占整行。 */
+      .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+      .form-grid > .field.wide { grid-column: 1 / -1; }
+      @media (max-width: 560px) { .form-grid { grid-template-columns: 1fr; } }
+      /* v128：生日三下拉（月/日/年）并排 */
+      .dob-grid { display: grid; grid-template-columns: 1.4fr 1fr 1.2fr; gap: 8px; }
+      .dob-grid select { width: 100%; padding: 10px 8px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15.5px; }
       .err { color: var(--danger); font-size: 13.5px; margin-top: 4px; display: none; }
       .err.show { display: block; }
       .submit-btn {
@@ -216,39 +224,66 @@
         }
 
         /* ---------- field builders (data-field = key stored in the Sheet JSON) ---------- */
-        function textHtml(field, label, value, placeholder, type) {
-          return '<div class="field"><label>' + escHtml(label) + '</label>' +
+        /* v128：末尾 cls 可选，给 .field 加 class（如 wide，占表格整行）。 */
+        function textHtml(field, label, value, placeholder, type, cls) {
+          return '<div class="field' + (cls ? " " + cls : "") + '"><label>' + escHtml(label) + '</label>' +
             '<input type="' + (type || "text") + '" data-field="' + field + '" value="' + escAttr(value || "") +
             '" placeholder="' + escAttr(placeholder || "") + '" /></div>';
         }
-        function areaHtml(field, label, value, placeholder, rows) {
-          return '<div class="field"><label>' + escHtml(label) + '</label>' +
+        function areaHtml(field, label, value, placeholder, rows, cls) {
+          return '<div class="field' + (cls ? " " + cls : "") + '"><label>' + escHtml(label) + '</label>' +
             '<textarea data-field="' + field + '" rows="' + (rows || 2) + '" placeholder="' + escAttr(placeholder || "") + '">' +
             escHtml(value || "") + "</textarea></div>";
         }
-        function selectHtml(field, label, options, value, emptyLabel) {
-          var h = '<div class="field"><label>' + escHtml(label) + '</label><select data-field="' + field + '">';
+        function selectHtml(field, label, options, value, emptyLabel, cls) {
+          var h = '<div class="field' + (cls ? " " + cls : "") + '"><label>' + escHtml(label) + '</label><select data-field="' + field + '">';
           if (emptyLabel) h += '<option value="">' + escHtml(emptyLabel) + "</option>";
           options.forEach(function (opt) {
             h += '<option value="' + escAttr(opt) + '"' + (opt === value ? " selected" : "") + ">" + escHtml(opt) + "</option>";
           });
           return h + "</select></div>";
         }
-        function checkHtml(field, label, options, values) {
-          var h = '<div class="field"><label>' + escHtml(label) + '</label><div class="check-grid">';
+        function checkHtml(field, label, options, values, cls) {
+          var h = '<div class="field' + (cls ? " " + cls : "") + '"><label>' + escHtml(label) + '</label><div class="check-grid">';
           options.forEach(function (opt) {
             h += '<label><input type="checkbox" data-field="' + field + '" value="' + escAttr(opt) + '"' +
               ((values || []).indexOf(opt) >= 0 ? " checked" : "") + ' />' + escHtml(opt) + "</label>";
           });
           return h + "</div></div>";
         }
-        function radioHtml(field, label, options, value) {
-          var h = '<div class="field"><label>' + escHtml(label) + '</label><div class="radio-row">';
+        function radioHtml(field, label, options, value, cls) {
+          var h = '<div class="field' + (cls ? " " + cls : "") + '"><label>' + escHtml(label) + '</label><div class="radio-row">';
           options.forEach(function (opt) {
             h += '<label><input type="radio" name="f-' + field + '" data-field="' + field + '" value="' + escAttr(opt) + '"' +
               (opt === value ? " checked" : "") + ' />' + escHtml(opt) + "</label>";
           });
           return h + "</div></div>";
+        }
+        /* v128：姓名拆分（预约名/旧表 fullName 回填姓/名；按第一个空格拆，余下全归姓）。 */
+        function splitName_(full) {
+          var s = String(full || "").trim().replace(/\s+/g, " ");
+          if (!s) return { first: "", last: "" };
+          var i = s.indexOf(" ");
+          if (i < 0) return { first: s, last: "" };
+          return { first: s.slice(0, i), last: s.slice(i + 1) };
+        }
+        /* v128：生日三下拉（月/日/年）——一个问题（分页里计 1 项），提交时合成 dob/policyholderDob。 */
+        var DOB_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+        function dobGroupHtml(prefix, label) {
+          var h = '<div class="field"><label>' + escHtml(label) + '</label><div class="dob-grid">';
+          h += '<select data-field="' + prefix + 'Month" aria-label="Month"><option value="">Month</option>';
+          DOB_MONTHS.forEach(function (m, i) {
+            var v = ("0" + (i + 1)).slice(-2);
+            h += '<option value="' + v + '">' + m + "</option>";
+          });
+          h += '</select><select data-field="' + prefix + 'Day" aria-label="Day"><option value="">Day</option>';
+          for (var d = 1; d <= 31; d++) {
+            var dv = ("0" + d).slice(-2);
+            h += '<option value="' + dv + '">' + d + "</option>";
+          }
+          h += '</select><select data-field="' + prefix + 'Year" aria-label="Year"><option value="">Year</option>';
+          for (var y = new Date().getFullYear(); y >= 1900; y--) h += '<option value="' + y + '">' + y + "</option>";
+          return h + "</select></div></div>";
         }
         function secHtml(title) { return '<div class="form-sec">' + escHtml(title) + "</div>"; }
         function infoHtml(text) { return '<p class="info-text">' + escHtml(text) + "</p>"; }
@@ -257,7 +292,9 @@
         /* Intake pagination: 2 questions per page. One question = one
          * field-builder call (text/radio/check/select/area); Health
          * Conditions counts as one question per group (8 groups).
-         * All 44 questions stay in the DOM (hidden pages use
+         * v128：51 个问题（§1 按 ClinicSense CONTACT 扩到 19 项）→ 26 页，末页 1 题；
+         * 每页两题排成表格两列（.form-grid），长字段占整行（wide）。
+         * All 51 questions stay in the DOM (hidden pages use
          * display:none), so collectForm / prefillForm / submit work
          * unchanged, and Previous returns to any earlier page with
          * its values intact and editable; submit reads the edited
@@ -267,18 +304,29 @@
         function intakeItems(o) {
           var items = [];
           function q(section, html) { items.push({ section: section, html: html, info: "" }); }
-          q("1. Patient Information", textHtml("fullName", "Full name", state.booking ? state.booking.name : "", ""));
-          q("1. Patient Information", textHtml("dob", "Date of birth", "", "", "date"));
+          /* v128：§1 按 ClinicSense CONTACT 式样重排（姓/名分开、三电话、提醒偏好、地址/城市/省/国家/
+             邮编、性别、生日三下拉、婚姻、就业、职业、联系方式偏好七勾选）；fullName 不再是输入框，
+             提交时由姓/名合成（后端仍以 fullName 为身份键）。 */
+          var bkName = splitName_(state.booking ? state.booking.name : "");
+          q("1. Patient Information", textHtml("firstName", "First name", bkName.first, ""));
+          q("1. Patient Information", textHtml("lastName", "Last name", bkName.last, ""));
+          q("1. Patient Information", textHtml("email", "Email address", state.booking ? state.booking.email : "", ""));
+          q("1. Patient Information", textHtml("cellPhone", "Mobile phone", state.booking ? state.booking.phone : "", ""));
+          q("1. Patient Information", textHtml("homePhone", "Home phone", "", ""));
+          q("1. Patient Information", textHtml("workPhone", "Work phone", "", ""));
+          q("1. Patient Information", selectHtml("reminderPref", "Reminder preference", o.reminderPrefs || ["Text message", "Email", "Phone call"], "", "— Select —"));
           q("1. Patient Information", textHtml("address", "Address", "", ""));
           q("1. Patient Information", textHtml("city", "City", "", ""));
-          q("1. Patient Information", textHtml("postalCode", "Postal code", "", ""));
-          q("1. Patient Information", textHtml("cellPhone", "Phone (cell)", state.booking ? state.booking.phone : "", ""));
-          q("1. Patient Information", textHtml("homePhone", "Phone (home)", "", ""));
-          q("1. Patient Information", textHtml("email", "Email", state.booking ? state.booking.email : "", ""));
-          q("1. Patient Information", textHtml("occupation", "Occupation", "", ""));
-          q("1. Patient Information", radioHtml("gender", "Gender", o.gender, ""));
+          q("1. Patient Information", selectHtml("province", "State / Province", o.provinces || ["Ontario"], "", "— Select —"));
+          q("1. Patient Information", selectHtml("country", "Country", o.countries || ["Canada", "United States", "Other"], "", "— Select —"));
+          q("1. Patient Information", textHtml("postalCode", "Zip / Postal code", "", ""));
+          q("1. Patient Information", radioHtml("gender", "Sex", o.gender, ""));
+          q("1. Patient Information", dobGroupHtml("dob", "Date of birth"));
           q("1. Patient Information", selectHtml("maritalStatus", "Marital status", o.maritalStatus, "", "— Select —"));
+          q("1. Patient Information", selectHtml("employmentStatus", "Employment status", o.employmentStatus || ["Employed", "Self-employed", "Unemployed", "Student", "Retired", "Other"], "", "— Select —"));
+          q("1. Patient Information", textHtml("occupation", "Occupation", "", ""));
           q("1. Patient Information", textHtml("genderOther", "Gender (other, if applicable)", "", ""));
+          q("1. Patient Information", checkHtml("communications", "Communications (select all that apply)", o.communications || [], [], "wide"));
           q("2. Emergency Contact", textHtml("emergencyName", "Name", "", ""));
           q("2. Emergency Contact", textHtml("emergencyRelation", "Relationship", "", ""));
           q("2. Emergency Contact", textHtml("emergencyPhone", "Phone", "", ""));
@@ -289,16 +337,16 @@
           q("4. How Did You Hear About Us?", textHtml("referredBy", "Referred by (name, if anyone referred you)", "", ""));
           q("5. Your Health in General", radioHtml("generalHealth", "How would you rate your general health?", o.generalHealth, ""));
           q("6. Chief Complaint & Reason for Visit", textHtml("chiefComplaint", "Chief complaint (main problem today)", "", ""));
-          q("6. Chief Complaint & Reason for Visit", checkHtml("reasonForVisit", "Reason for visit (select all that apply)", o.reasonForVisit, []));
+          q("6. Chief Complaint & Reason for Visit", checkHtml("reasonForVisit", "Reason for visit (select all that apply)", o.reasonForVisit, [], "wide"));
           q("6. Chief Complaint & Reason for Visit", radioHtml("treatedBefore", "Have you been treated for this reason before?", ["Yes", "No", "Unsure"], ""));
           q("6. Chief Complaint & Reason for Visit", textHtml("goals", "Treatment goals (what would you like to improve?)", "", ""));
-          q("7. Medications, Allergies, Surgeries", areaHtml("medications", "Current medications (drug + what it is for)", "", "", 2));
+          q("7. Medications, Allergies, Surgeries", areaHtml("medications", "Current medications (drug + what it is for)", "", "", 2, "wide"));
           q("7. Medications, Allergies, Surgeries", textHtml("allergies", "Allergies (drugs, foods, other) — or write “None”", "", ""));
-          q("7. Medications, Allergies, Surgeries", areaHtml("surgeries", "Surgeries / serious accidents (what + year)", "", "", 2));
+          q("7. Medications, Allergies, Surgeries", areaHtml("surgeries", "Surgeries / serious accidents (what + year)", "", "", 2, "wide"));
           Object.keys(o.healthConditions).forEach(function (group, gi) {
             items.push({
               section: "8. Health Conditions",
-              html: checkHtml("conditions", group, o.healthConditions[group], []),
+              html: checkHtml("conditions", group, o.healthConditions[group], [], "wide"),
               info: gi === 0 ? "Tick any condition you have now or have had in the past." : ""
             });
           });
@@ -308,8 +356,8 @@
           q("9. Women Only", selectHtml("menstruation", "Menstruation", o.menstruation, "", "— Select —"));
           q("9. Women Only", textHtml("children", "Number of children", "", ""));
           q("9. Women Only", radioHtml("births", "Births", ["Natural", "Caesarean section"], ""));
-          q("10. Family Health History", areaHtml("familyHistory", "Serious illness in close family (e.g. cancer, heart disease, diabetes, mental illness)", "", "", 2));
-          q("11. Anything Else We Should Know?", areaHtml("anythingElse", "Anything else", "", "", 2));
+          q("10. Family Health History", areaHtml("familyHistory", "Serious illness in close family (e.g. cancer, heart disease, diabetes, mental illness)", "", "", 2, "wide"));
+          q("11. Anything Else We Should Know?", areaHtml("anythingElse", "Anything else", "", "", 2, "wide"));
           return items;
         }
         function intakePagedHtml(o, key) {
@@ -320,11 +368,17 @@
             var page = items.slice(p * INTAKE_PAGE_SIZE, (p + 1) * INTAKE_PAGE_SIZE);
             h += '<div class="intake-page' + (p === 0 ? "" : " hidden-page") + '" data-page="' + (p + 1) + '">';
             var lastSec = "";
+            var gridOpen = false;
             page.forEach(function (it) {
-              if (it.section !== lastSec) { h += secHtml(it.section); lastSec = it.section; }
+              if (it.section !== lastSec) {
+                if (gridOpen) { h += "</div>"; gridOpen = false; }
+                h += secHtml(it.section); lastSec = it.section;
+              }
               if (it.info) h += infoHtml(it.info);
+              if (!gridOpen) { h += '<div class="form-grid">'; gridOpen = true; }
               h += it.html;
             });
+            if (gridOpen) h += "</div>";
             if (p === total - 1) {
               h += secHtml("12. Confirmation");
               h += infoHtml("I confirm that the information on this form is true and complete to the best of my knowledge. I understand this form becomes part of my patient health record.");
@@ -451,24 +505,33 @@
           return h;
         }
 
-        /* v8: content follows 07 docx structure (Insurance Information & Authorization) */
+        /* v8: content follows 07 docx structure (Insurance Information & Authorization)
+           v128：按 ClinicSense INSURANCE 页式样——顶部两个下拉（有没有保险、要不要直接理赔），
+           保险公司下拉（Other 时手写）、Policy/Group 号、Member ID、持有人姓/名、持有人生日三下拉、
+           与持有人关系下拉。 */
         function insuranceHtml(o) {
           var h = "";
           h += infoHtml("Please complete this form so the clinic can verify your insurance coverage and bill your insurer directly. It only needs to be completed once — next time you book, the clinic will already have it on file.");
+          h += '<div class="form-grid">' +
+            selectHtml("hasInsurance", "Do you have extended health insurance coverage?", o.hasInsuranceOptions || ["Yes, I have insurance", "No, I do not have insurance"], "", "— Select —") +
+            selectHtml("directBilling", "Would you like us to bill your insurance directly?", o.directBillingOptions || ["Yes, submit claims on my behalf", "No, do not submit claims on my behalf"], "", "— Select —") + "</div>";
           h += secHtml("1. Your Insurance");
-          h += '<div class="two-col">' + textHtml("insuranceCompany", "Insurance company *", "", "") +
-            textHtml("memberNumber", "Member / Policy number *", "", "") + "</div>";
-          h += textHtml("groupNumber", "Group number (if any)", "", "");
-          h += secHtml("2. Policyholder (if not the patient)");
-          h += infoHtml("If the insurance policy is under someone else's name, please tell us who the policyholder is. Otherwise, leave this section blank.");
-          h += '<div class="two-col">' + textHtml("policyholderName", "Policyholder full name", "", "") +
-            selectHtml("policyholderRelationship", "Relationship to the patient",
-              (o.policyholderRelationship || ["Spouse", "Parent", "Child", "Other"]), "", "— Select —") + "</div>";
-          h += textHtml("policyholderDob", "Policyholder date of birth", "", "", "date");
+          h += '<div class="form-grid">' +
+            selectHtml("insuranceCompany", "Name of the insurance provider *", o.insuranceProviders || ["Manulife Financial", "Sun Life", "Canada Life", "Green Shield Canada", "Blue Cross", "Desjardins", "Industrial Alliance", "Equitable Life", "SSQ Insurance", "Other"], "", "— Select —") +
+            textHtml("memberNumber", "Member ID / Certificate *", "", "") + "</div>";
+          h += '<div id="insurance-company-other-wrap" class="hidden">' + textHtml("insuranceCompanyOther", "Insurance company (please specify)", "", "") + "</div>";
+          h += textHtml("groupNumber", "Policy / Group number", "", "");
+          h += secHtml("2. Plan Member");
+          h += '<div class="form-grid">' +
+            textHtml("planMemberFirstName", "Plan member first name", "", "") +
+            textHtml("planMemberLastName", "Plan member last name", "", "") + "</div>";
+          h += dobGroupHtml("phDob", "Plan member's date of birth");
+          h += selectHtml("policyholderRelationship", "What is your relationship with the plan member?",
+            (o.policyholderRelationship || ["Spouse", "Parent", "Child", "Other"]), "", "— Select —");
           h += secHtml("3. Authorization");
           h += '<div class="auth-box"><label><input type="checkbox" data-field="authorization" value="authorized" />' +
             "<span>I authorize Harmony TCM Wellness (Youwei Feng Acupuncture &amp; TCM Clinic) to act on my behalf with my insurer: to verify my coverage, submit claims for my treatments, receive benefit payments directly, and share the information needed for those claims. I understand I remain responsible for any amount my insurer does not pay.</span></label></div>";
-          h += infoHtml("Fields marked * are required.");
+          h += infoHtml("Fields marked * are required (unless you selected “No, I do not have insurance” above).");
           return h;
         }
 
@@ -481,6 +544,26 @@
         };
 
         /* ---------- collect / prefill ---------- */
+        /* v128：三下拉生日合成 YYYY-MM-DD（prefixMonth/Day/Year → target）；缺一项就不合成（不猜日期）。 */
+        function composeDobGroup_(content, mField, dField, yField, target) {
+          var m = content[mField], d = content[dField], y = content[yField];
+          delete content[mField]; delete content[dField]; delete content[yField];
+          if (m && d && y) content[target] = y + "-" + m + "-" + d;
+        }
+        function splitDobGroup_(card, content, target, mField, dField, yField) {
+          var v = String(content[target] || "");
+          var mm = v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+          if (!mm) return;
+          var els = {};
+          [[mField, mm[2]], [dField, mm[3]], [yField, mm[1]]].forEach(function (pair) {
+            var el = card.querySelector('[data-field="' + pair[0] + '"]');
+            if (el) el.value = pair[1];
+          });
+        }
+        function setFieldValue_(card, field, value) {
+          var el = card.querySelector('[data-field="' + field + '"]');
+          if (el) el.value = value;
+        }
         function collectForm(formType) {
           var card = $("card-" + formType);
           var content = {};
@@ -498,6 +581,20 @@
               if (v !== "") content[f] = v;
             }
           });
+          /* v128：生日三下拉合成 dob / policyholderDob；姓/名合成 fullName（后端身份键）；
+             保险公司选 Other 时取手写公司名。 */
+          composeDobGroup_(content, "dobMonth", "dobDay", "dobYear", "dob");
+          composeDobGroup_(content, "phDobMonth", "phDobDay", "phDobYear", "policyholderDob");
+          if (formType === "intake") {
+            var fn = (content.firstName || "").trim(), ln = (content.lastName || "").trim();
+            if (fn || ln) content.fullName = (fn + " " + ln).trim();
+          }
+          if (formType === "insurance") {
+            if (content.insuranceCompany === "Other" && content.insuranceCompanyOther) {
+              content.insuranceCompany = content.insuranceCompanyOther;
+            }
+            delete content.insuranceCompanyOther;
+          }
           return content;
         }
         function prefillForm(formType, content) {
@@ -516,6 +613,36 @@
               }
             });
           });
+          /* v128：生日回填进三下拉；旧表只有 fullName / policyholderName 时拆成姓/名；
+             保险公司不在下拉里时走 Other + 手写。 */
+          splitDobGroup_(card, content, "dob", "dobMonth", "dobDay", "dobYear");
+          splitDobGroup_(card, content, "policyholderDob", "phDobMonth", "phDobDay", "phDobYear");
+          if (formType === "intake" && content.fullName && !content.firstName && !content.lastName) {
+            var nm = splitName_(content.fullName);
+            setFieldValue_(card, "firstName", nm.first);
+            setFieldValue_(card, "lastName", nm.last);
+          }
+          if (formType === "insurance") {
+            if (content.policyholderName && !content.planMemberFirstName && !content.planMemberLastName) {
+              var pm = splitName_(content.policyholderName);
+              setFieldValue_(card, "planMemberFirstName", pm.first);
+              setFieldValue_(card, "planMemberLastName", pm.last);
+            }
+            if (content.insuranceCompany) {
+              var comp = card.querySelector('[data-field="insuranceCompany"]');
+              var otherWrap = card.querySelector("#insurance-company-other-wrap");
+              if (comp) {
+                var known = Array.from(comp.options).some(function (op) { return op.value === content.insuranceCompany; });
+                if (!known) {
+                  comp.value = "Other";
+                  setFieldValue_(card, "insuranceCompanyOther", content.insuranceCompany);
+                  if (otherWrap) otherWrap.classList.remove("hidden");
+                } else if (otherWrap) {
+                  otherWrap.classList.toggle("hidden", comp.value !== "Other");
+                }
+              }
+            }
+          }
         }
 
         /* ---------- render cards ---------- */
@@ -570,6 +697,16 @@
             }
             state.built[key] = true;
             $("submit-" + key).addEventListener("click", function () { submitForm(key); });
+            /* v128：保险公司选 Other 时显示手写框（回填时由 prefillForm 再按已存值定显隐）。 */
+            if (key === "insurance") {
+              var compSel = body.querySelector('[data-field="insuranceCompany"]');
+              var otherWrap = $("insurance-company-other-wrap");
+              if (compSel && otherWrap) {
+                compSel.addEventListener("change", function () {
+                  otherWrap.classList.toggle("hidden", compSel.value !== "Other");
+                });
+              }
+            }
             var saved = state.savedContent[key];
             if (saved && saved.content) {
               prefillForm(key, saved.content);
@@ -613,26 +750,34 @@
             errEl.classList.add("show");
             return;
           }
-          /* v8: insurance required fields (insurance company, member / policy number, authorization) */
+          /* v8: insurance required fields (insurance company, member / policy number, authorization)
+             v128：选了“没有保险”时不要求公司/会员号/授权；公司选 Other 时看手写公司名。 */
           if (key === "insurance") {
             var card = $("card-" + key);
-            var comp = card.querySelector('[data-field="insuranceCompany"]');
-            var mem = card.querySelector('[data-field="memberNumber"]');
-            var auth = card.querySelector('[data-field="authorization"]');
-            if (!comp || !comp.value.trim()) {
-              errEl.textContent = "Please enter your insurance company.";
-              errEl.classList.add("show");
-              return;
-            }
-            if (!mem || !mem.value.trim()) {
-              errEl.textContent = "Please enter your member / policy number.";
-              errEl.classList.add("show");
-              return;
-            }
-            if (!auth || !auth.checked) {
-              errEl.textContent = "Please tick the authorization box to authorize the clinic to deal with your insurer.";
-              errEl.classList.add("show");
-              return;
+            var hasIns = card.querySelector('[data-field="hasInsurance"]');
+            var hasInsuranceNo = hasIns && /^no/i.test(hasIns.value || "");
+            if (!hasInsuranceNo) {
+              var comp = card.querySelector('[data-field="insuranceCompany"]');
+              var compOther = card.querySelector('[data-field="insuranceCompanyOther"]');
+              var compVal = comp ? comp.value.trim() : "";
+              if (compVal === "Other" && compOther) compVal = compOther.value.trim();
+              var mem = card.querySelector('[data-field="memberNumber"]');
+              var auth = card.querySelector('[data-field="authorization"]');
+              if (!compVal) {
+                errEl.textContent = "Please enter your insurance company.";
+                errEl.classList.add("show");
+                return;
+              }
+              if (!mem || !mem.value.trim()) {
+                errEl.textContent = "Please enter your member / policy number.";
+                errEl.classList.add("show");
+                return;
+              }
+              if (!auth || !auth.checked) {
+                errEl.textContent = "Please tick the authorization box to authorize the clinic to deal with your insurer.";
+                errEl.classList.add("show");
+                return;
+              }
             }
           }
           var btn = $("submit-" + key);

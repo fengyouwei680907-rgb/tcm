@@ -414,6 +414,8 @@
       /* v19：多方式付款表单（每种方式勾选 + 金额） */
       .pay-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .pay-opt { display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px; white-space: nowrap; }
+      /* v128-fix：收据备注行与 pay-opt 同款，但不是付款方式（v86 收款行只数 pay-opt） */
+      .pay-note { display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px; white-space: nowrap; }
       .pay-opt input[type="number"] { width: 88px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13.5px; }
       .pay-opt input[type="number"]:disabled { opacity: .45; }
       .pay-sum { font-size: 13.5px; color: var(--ink-soft); }
@@ -656,6 +658,9 @@
         .pay-form .pay-opt { width: 100%; white-space: normal; flex-wrap: wrap; }
         .pay-form .pay-opt input[type="number"] { flex: 1 1 80px; min-width: 0; width: auto; }
         .pay-form .pay-opt input[type="text"] { flex: 1 1 120px; min-width: 0; }
+        /* v128-fix：收据备注行手机版同款单列换行 */
+        .pay-form .pay-note { width: 100%; white-space: normal; flex-wrap: wrap; }
+        .pay-form .pay-note input[type="text"] { flex: 1 1 120px; min-width: 0; }
         /* v87：手机版日历表头显示；旧表头的日导航与诊所下拉由新表头接管，隐藏（医生筛选/新建预约/刷新仍保留） */
         #mobile-cal-head { display: block; }
         .admin-head h2, .admin-head #prev-week, .admin-head #day-label, .admin-head #next-week, .admin-head #today-btn, .admin-head #month-expand-btn, .admin-head #admin-clinic { display: none; }
@@ -708,6 +713,7 @@
       .mail-table { width: 100%; border-collapse: collapse; font-size: 14px; }
       .mail-table th, .mail-table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
       .mail-table th { color: var(--ink-soft); font-weight: 600; white-space: nowrap; }
+      .pp-forms-link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font-size: 14px; text-align: left; text-decoration: underline; }
       #el-results { overflow-x: auto; }
       /* v23：病历打印——平时隐藏，打印时只印病历本体 */
       #note-print-area { display: none; font-family: Arial, Helvetica, sans-serif; color: #222; }
@@ -1724,7 +1730,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v124";
+        var APP_VERSION = "v128";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -5110,8 +5116,37 @@
         }
         /* v117：病人信息区保险字段原地改用的输入框（data-pp-ins=字段键，供保存时取值）。
            关系下拉保留已存的原值选项（如 Child），不让保存时丢值；生日用 date 输入。 */
+        /* v128：两下拉的短值（病人资料表存 "Yes"/"No"）归一成长文案再进下拉，否则下拉会多一个“原值”选项。 */
+        function insYesNoLong_(v, kind) {
+          var s = String(v || "").trim();
+          if (/^yes/i.test(s)) return kind === "direct" ? "Yes, submit claims on my behalf" : "Yes, I have insurance";
+          if (/^no/i.test(s)) return kind === "direct" ? "No, do not submit claims on my behalf" : "No, I do not have insurance";
+          return s;
+        }
+        /* v128：旧保险表单只有 policyholderName（无姓/名拆分）时，显示与编辑都按第一个空格拆姓/名；
+           新表单有 planMemberFirstName/LastName 时优先用拆分值。 */
+        function splitHolderName_(full) {
+          var s = String(full || "").trim();
+          if (!s) return { first: "", last: "" };
+          var i = s.indexOf(" ");
+          if (i < 0) return { first: s, last: "" };
+          return { first: s.slice(0, i), last: s.slice(i + 1).trim() };
+        }
+        /* 保险编辑表单的比对基准：旧表单没有姓/名拆分时，先拆 policyholderName 填进去，改了才发
+           （不然一打开旧表单、点保存没改动也会发两条新键）。 */
+        function insuranceEditBaseContent_(c) {
+          var base = Object.assign({}, c);
+          if (!String(base.planMemberFirstName || "").trim() && !String(base.planMemberLastName || "").trim() && String(base.policyholderName || "").trim()) {
+            var sp = splitHolderName_(base.policyholderName);
+            base.planMemberFirstName = sp.first;
+            base.planMemberLastName = sp.last;
+          }
+          return base;
+        }
         function ppInsInput(key, value) {
           var val = (value === undefined || value === null) ? "" : String(value);
+          if (key === "hasInsurance") val = insYesNoLong_(val, "has");
+          if (key === "directBilling") val = insYesNoLong_(val, "direct");
           var el;
           if (key === "policyholderRelationship") {
             el = document.createElement("select");
@@ -5126,6 +5161,46 @@
               el.appendChild(extra);
             }
             el.value = val || "Self";
+          } else if (key === "hasInsurance" || key === "directBilling" || key === "insurer") {
+            /* v128：两下拉 + 保险公司下拉（ClinicSense INSURANCE 页式样；选项取 config 的
+               formOptions，取不到用内置表；已存值不在选项里时保留原值选项，不丢值）。
+               公司选 Other 时下面出现手写框（与病人端 forms.html 同口径），保存时用手写名。 */
+            var opts = [];
+            if (key === "hasInsurance") opts = ["Yes, I have insurance", "No, I do not have insurance"];
+            else if (key === "directBilling") opts = ["Yes, submit claims on my behalf", "No, do not submit claims on my behalf"];
+            else opts = (state.formOptions && state.formOptions.insuranceProviders) ||
+              ["Manulife Financial", "Sun Life", "Canada Life", "Green Shield Canada", "Blue Cross", "Desjardins", "Industrial Alliance", "Equitable Life", "SSQ Insurance", "Other"];
+            el = document.createElement("select");
+            var blank = document.createElement("option");
+            blank.value = ""; blank.textContent = "— Select —";
+            el.appendChild(blank);
+            opts.forEach(function (r) {
+              var o = document.createElement("option");
+              o.value = r; o.textContent = r;
+              el.appendChild(o);
+            });
+            if (val && opts.indexOf(val) < 0) {
+              var extra2 = document.createElement("option");
+              extra2.value = val; extra2.textContent = val;
+              el.appendChild(extra2);
+            }
+            el.value = val || "";
+            el.setAttribute("data-pp-ins", key);
+            el.style.cssText = "width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:14px;";
+            if (key === "insurer") {
+              var wrap = document.createElement("span");
+              wrap.appendChild(el);
+              var other = document.createElement("input");
+              other.type = "text";
+              other.setAttribute("data-pp-ins", "insurerOther");
+              other.placeholder = "请填写保险公司名称";
+              other.style.cssText = "width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:14px;margin-top:6px;";
+              other.style.display = el.value === "Other" ? "" : "none";
+              el.addEventListener("change", function () { other.style.display = el.value === "Other" ? "" : "none"; });
+              wrap.appendChild(other);
+              return wrap;
+            }
+            return el;
           } else {
             el = document.createElement("input");
             el.type = (key === "policyholderDob") ? "date" : "text";
@@ -5158,27 +5233,43 @@
             return el ? el.value.trim() : "";
           }
           var company = val("insurer");
+          if (company === "Other") company = val("insurerOther"); /* v128：公司选 Other 时用手写名 */
           var member = val("memberNumber");
           var group = val("groupNumber");
-          var holderName = val("policyholderName");
+          /* v128：两下拉 + 持有人姓/名；持有人姓名由姓/名合成（与后端 saveForm 同口径），
+             姓/名都空才沿用旧 policyholderName；选了“没有保险”时公司/保险号不必填。 */
+          var hasIns = val("hasInsurance");
+          var directBill = val("directBilling");
+          var holderFirst = val("planMemberFirstName");
+          var holderLast = val("planMemberLastName");
+          var holderName = (holderFirst || holderLast) ? (holderFirst + " " + holderLast).trim() : (pt.policyholderName || "");
           var holderRel = val("policyholderRelationship");
           var holderDob = val("policyholderDob");
           var authEl = $("pp-ins-authorized");
           var authorized = authEl ? authEl.checked : true;
-          if (!company) return fail("请填保险公司。");
-          if (!member) return fail("请填保险号。");
+          if (!/^no/i.test(hasIns || "")) {
+            if (!company) return fail("请填保险公司。");
+            if (!member) return fail("请填保险号。");
+          }
           if (!authorized && !pt.hasInsuranceForm) return fail("新建保险授权须勾选直接理赔授权。");
           var btn = $("pp-ins-save");
           btn.disabled = true;
           btn.textContent = "保存中…";
           err.classList.remove("show");
           $("pp-ins-ok").classList.remove("show");
-          apiPost({
+          var postBody = {
             action: "updateInsurance", email: patientPanel.email, name: patientPanel.name,
             insuranceCompany: company, memberNumber: member, groupNumber: group,
             policyholderName: holderName, policyholderRelationship: holderRel, policyholderDob: holderDob,
             authorized: authorized, sessionToken: getSession()
-          }).then(function (res) {
+          };
+          /* v128：新字段只在面板里有对应输入框时才发（前台面板没有两下拉/持有人姓/名输入框，
+             不发空值，避免把已存值清空；与 saveInsuranceEdit 同口径）。 */
+          if (document.querySelector('[data-pp-ins="hasInsurance"]')) postBody.hasInsurance = hasIns;
+          if (document.querySelector('[data-pp-ins="directBilling"]')) postBody.directBilling = directBill;
+          if (document.querySelector('[data-pp-ins="planMemberFirstName"]')) postBody.planMemberFirstName = holderFirst;
+          if (document.querySelector('[data-pp-ins="planMemberLastName"]')) postBody.planMemberLastName = holderLast;
+          apiPost(postBody).then(function (res) {
             btn.disabled = false;
             btn.textContent = "保存保险信息";
             if (res && res.ok === true) {
@@ -5235,12 +5326,25 @@
                v99：前台也看持有人姓名/关系/生日（报保险/直付时要用到）。 */
             rows = [["姓名", pt && pt.name], ["电话", pt && pt.phone], ["邮箱", pt && pt.email], ["保险公司", pt && pt.insurer, "insurer"], ["保险号", pt && pt.memberNumber, "memberNumber"], ["团体号", pt && pt.groupNumber, "groupNumber"], ["持有人", pt && pt.policyholderName, "policyholderName"], ["与持有人关系", pt && pt.policyholderRelationship, "policyholderRelationship"], ["持有人生日", pt && pt.policyholderDob, "policyholderDob"], ["推荐人", pt && pt.referrer]];
           } else if (pt) {
+            /* v128：管理者/医生行——按 ClinicSense CONTACT 顺序展开全部联系方式字段（只读展示，改在问诊表里）；
+               保险区加两下拉（有保险/直接理赔）与持有人姓/名，保险公司改为下拉。
+               旧病人没有姓/名拆分时，持有人姓/名按 policyholderName 第一个空格拆显示。 */
+            var holderSplit = splitHolderName_(pt.policyholderName);
             rows = [
-              ["姓名", pt.name], ["电话", pt.phone], ["邮箱", pt.email],
+              ["姓名", pt.name], ["名", pt.firstName], ["姓", pt.lastName],
+              ["电话", pt.phone], ["住宅电话", pt.homePhone], ["工作电话", pt.workPhone], ["邮箱", pt.email],
               ["年龄", pt.age], ["性别", pt.gender], ["婚姻状况", pt.maritalStatus],
-              ["生日", pt.dateOfBirth], ["职业", pt.occupation], ["地址", pt.address],
-              ["家庭医生", pt.familyDoctor], ["保险公司", pt.insurer, "insurer"], ["保险号", pt.memberNumber, "memberNumber"],
-              ["团体号", pt.groupNumber, "groupNumber"], ["持有人", pt.policyholderName, "policyholderName"], ["与持有人关系", pt.policyholderRelationship, "policyholderRelationship"], ["持有人生日", pt.policyholderDob, "policyholderDob"], ["提醒偏好", pt.reminderPref], ["推荐人", pt.referrer], ["累计预约", pt.visitCount]
+              ["生日", pt.dateOfBirth], ["职业", pt.occupation], ["就业状况", pt.employmentStatus],
+              ["地址", pt.address], ["城市", pt.city], ["省/州", pt.province], ["国家", pt.country], ["邮编", pt.postalCode],
+              ["家庭医生", pt.familyDoctor], ["家庭医生电话", pt.physicianPhone],
+              ["紧急联系人电话", pt.emergencyPhone], ["紧急联系人关系", pt.emergencyRelation],
+              ["联系方式偏好", pt.communications],
+              ["保险公司", pt.insurer, "insurer"], ["保险号", pt.memberNumber, "memberNumber"],
+              ["团体号", pt.groupNumber, "groupNumber"],
+              ["有保险", pt.hasInsurance, "hasInsurance"], ["直接理赔", pt.directBilling, "directBilling"],
+              ["持有人名", pt.planMemberFirstName || holderSplit.first, "planMemberFirstName"], ["持有人姓", pt.planMemberLastName || holderSplit.last, "planMemberLastName"],
+              ["与持有人关系", pt.policyholderRelationship, "policyholderRelationship"], ["持有人生日", pt.policyholderDob, "policyholderDob"],
+              ["提醒偏好", pt.reminderPref], ["推荐人", pt.referrer], ["累计预约", pt.visitCount]
             ];
           } else {
             rows = [["姓名", patientPanel.name], ["电话", (list[0] && list[0].phone) || ""], ["邮箱", patientPanel.email], ["推荐人", ""]];
@@ -5291,6 +5395,49 @@
             infoFold.body.appendChild(insSaveRow);
           }
           body.appendChild(infoFold.section);
+          /* ---- v128：FORMS 表（ClinicSense FORMS 页式样：表名 + 最后更新日期，点开看内容） ----
+             五份后台表单派生八行（Contact / Reason For Visit / Health History / Health Conditions
+             都来自问诊表；Sensitive Area Consent ← 治疗同意；Consent & Policies ← 隐私同意；
+             Consent & Policies 2 ← 收费授权；TELUS E-Claims Consent ← 保险授权）。
+             日期取该病人在全部预约里该类表单最近一次提交时间；只管理者/医生可见（前台面板不变）。 */
+          if (pt && canDo("patients")) {
+            var formsFold = ppFoldSection("forms", "FORMS 表单", "");
+            var latestForm = {};
+            list.forEach(function (b) {
+              var fs = b.forms || {};
+              Object.keys(fs).forEach(function (k) {
+                var st = fs[k];
+                if (st && st.done && st.submittedAt && (!latestForm[k] || st.submittedAt > latestForm[k].submittedAt)) latestForm[k] = st;
+              });
+            });
+            var formsTable = document.createElement("table");
+            formsTable.className = "mail-table";
+            var formsHead = document.createElement("tr");
+            ["表单", "最后更新"].forEach(function (hTxt) { var th = document.createElement("th"); th.textContent = hTxt; formsHead.appendChild(th); });
+            formsTable.appendChild(formsHead);
+            [["Reason For Visit", "intake"], ["TELUS E-Claims Consent", "insurance"], ["Sensitive Area Consent", "consent-treatment"], ["Consent & Policies 2", "policies"], ["Consent & Policies", "consent-privacy"], ["Health Conditions", "intake"], ["Health History", "intake"], ["Contact", "intake"]].forEach(function (fr) {
+              var st = latestForm[fr[1]] || null;
+              var tr = document.createElement("tr");
+              var tdName = document.createElement("td");
+              if (st && st.formId) {
+                var link = document.createElement("button");
+                link.type = "button";
+                link.className = "pp-forms-link";
+                link.textContent = "✓ " + fr[0];
+                link.addEventListener("click", function () { viewForm(st.formId, fr[0]); });
+                tdName.appendChild(link);
+              } else {
+                tdName.textContent = fr[0];
+              }
+              tr.appendChild(tdName);
+              var tdDate = document.createElement("td");
+              tdDate.textContent = st && st.submittedAt ? st.submittedAt : "未提交";
+              tr.appendChild(tdDate);
+              formsTable.appendChild(tr);
+            });
+            formsFold.body.appendChild(formsTable);
+            body.appendChild(formsFold.section);
+          }
           /* ---- 全部预约（折叠；标题与区内顶部都显示历史总就诊次数） ---- */
           var apptFold = ppFoldSection("appt", "全部预约", list.length + " 单 · " + ppHistoryText(hist));
           var histLine = document.createElement("div");
@@ -5821,6 +5968,16 @@
           form.appendChild(herbNameInput);
           /* v84：打折区（优惠码/百分比/固定金额；成功后刷新面板，应付价随之更新） */
           form.appendChild(buildDiscountBox(b, refreshPanelAndCalendar));
+          /* v125：收据备注（打折原因，用户写英文；预填已有备注；填了随 markPaid 一起提交，收据自动带 Note 行；留空不传、不清旧备注） */
+          var noteLabel = document.createElement("span");
+          noteLabel.textContent = "备注（打折原因）";
+          form.appendChild(noteLabel);
+          var noteInput = document.createElement("input");
+          noteInput.type = "text";
+          noteInput.value = b.receiptNote || "";
+          noteInput.placeholder = "如 Referral discount";
+          noteInput.setAttribute("aria-label", "收据备注");
+          form.appendChild(noteInput);
           var saveBtn = document.createElement("button");
           saveBtn.type = "button";
           saveBtn.className = "pay-btn";
@@ -5837,6 +5994,8 @@
               herbAmount: ppRound2(herb), sessionToken: getSession()
             };
             if (herbName) payBody.herbName = herbName;
+            var note = noteInput.value.trim();
+            if (note) payBody.receiptNote = note;
             /* v115：busy_retry 重试时按钮显示“系统正忙，重试中…”，让用户知道点一次就够了，不用手动连点；失败时文案恢复。 */
             apiPost(payBody, 0, function () { saveBtn.textContent = "系统正忙，重试中…"; }).then(function (r) {
               if (r && r.ok === true) { refreshPanelAndCalendar(); }
@@ -6741,6 +6900,17 @@
               herbNameRow.appendChild(document.createTextNode("中药名"));
               herbNameRow.appendChild(herbNameInput);
               payForm.appendChild(herbNameRow);
+              /* v125：收据备注（打折原因，用户写英文；同病人面板收款表单；预填已有备注；填了随 markPaid 一起提交，收据自动带 Note 行；留空不传、不清旧备注）
+                 v128-fix：备注行不是付款方式，不用 pay-opt 类（否则 v86 收款行计数 7→8）；样式见 .pay-note，与 pay-opt 同款。 */
+              var noteRow = document.createElement("label");
+              noteRow.className = "pay-note";
+              var noteInput = document.createElement("input");
+              noteInput.type = "text"; noteInput.placeholder = "备注（打折原因）";
+              noteInput.value = b.receiptNote || "";
+              noteInput.setAttribute("aria-label", "收据备注");
+              noteRow.appendChild(document.createTextNode("备注（打折原因）"));
+              noteRow.appendChild(noteInput);
+              payForm.appendChild(noteRow);
               var sumLine = document.createElement("div");
               sumLine.className = "pay-sum";
               function updatePaySummary() {
@@ -6783,6 +6953,9 @@
                 if (herbAmt > 0) payBody.herbAmount = Math.round(herbAmt * 100) / 100;
                 var herbName = herbNameInput.value.trim();
                 if (herbName) payBody.herbName = herbName;
+                /* v125：收据备注填了就随 markPaid 一起提交（留空不传、不清旧备注）。 */
+                var note = noteInput.value.trim();
+                if (note) payBody.receiptNote = note;
                 mark.disabled = true;
                 /* v115：busy_retry 重试时按钮显示“系统正忙，重试中…”，让用户知道点一次就够了，不用手动连点；失败时文案恢复（$0 结清时是“标记已付 · $0 结清”）。 */
                 var markText = mark.textContent;
@@ -9843,8 +10016,12 @@
           "consent-privacy": "隐私同意书", policies: "收费授权"
         };
         var FIELD_LABELS = {
-          fullName: "Full name", dob: "Date of birth", address: "Address", city: "City", postalCode: "Postal code",
-          cellPhone: "Cell phone", homePhone: "Home phone", email: "Email", occupation: "Occupation",
+          fullName: "Full name", firstName: "First name", lastName: "Last name",
+          dob: "Date of birth", address: "Address", city: "City", postalCode: "Postal code",
+          cellPhone: "Cell phone", homePhone: "Home phone", workPhone: "Work phone",
+          email: "Email", occupation: "Occupation", employmentStatus: "Employment status",
+          reminderPref: "Reminder preference", province: "State / Province", country: "Country",
+          communications: "Communications",
           gender: "Gender", genderOther: "Gender (other)", maritalStatus: "Marital status",
           emergencyName: "Emergency contact name", emergencyRelation: "Relationship", emergencyPhone: "Emergency contact phone",
           physicianName: "Family physician", physicianPhone: "Physician phone",
@@ -9861,7 +10038,12 @@
           lockboxInfo: "Do NOT share this information", lockboxProvider: "Do NOT share with this provider",
           paymentMethods: "Payment methods", hasBenefits: "Has extended health benefits", directBilling: "Direct billing",
           insuranceCompany: "Insurance company", policyGroup: "Policy / group No.", memberId: "Member ID",
+          memberNumber: "Member ID / Certificate", groupNumber: "Policy / Group number",
+          hasInsurance: "Has extended health insurance",
           planMemberName: "Plan member name", planMemberDob: "Plan member date of birth", relationshipToMember: "Relationship to plan member",
+          planMemberFirstName: "Plan member first name", planMemberLastName: "Plan member last name",
+          policyholderName: "Policyholder name", policyholderRelationship: "Relationship to plan member",
+          policyholderDob: "Plan member date of birth",
           cancellationUnderstood: "Cancellation policy understood"
         };
         /* v103：问诊表表格化渲染——表头一般信息 2 列；表身按区块分色小表：
@@ -10316,7 +10498,8 @@
           s4 += intakeRow("Other conditions", c.conditionsOther, "");
           h += intakeSection("Health Conditions · 健康状况", "intake-sec-purple", "intake-t-purple", s4);
           /* ⑤ 其他补充（棕；其余未归类字段一律收进来，不丢数据） */
-          var consumed = ["fullName", "address", "city", "postalCode", "cellPhone", "email", "emergencyName", "emergencyPhone",
+          var consumed = ["fullName", "firstName", "lastName", "address", "city", "postalCode", "cellPhone", "homePhone", "workPhone",
+            "reminderPref", "province", "country", "employmentStatus", "communications", "email", "emergencyName", "emergencyPhone",
             "physicianName", "physicianPhone", "referralSource", "referralOther", "referredBy",
             "chiefComplaint", "reasonForVisit", "treatedBefore", "goals",
             "painLocation", "painNow", "painWorst", "painLeast", "painSensations", "painPattern", "painOnset", "painCause",
@@ -10328,7 +10511,18 @@
           s5 += intakeRow("Gender", intakeGenderText(c), "");
           s5 += intakeRow("Marital status", c.maritalStatus, "");
           s5 += intakeRow("Occupation", c.occupation, "");
+          s5 += intakeRow("Employment status", c.employmentStatus, "");
           s5 += intakeRow("Home phone", c.homePhone, "");
+          /* v128：ClinicSense CONTACT 新字段（只读表也显示；姓/名、三电话、提醒偏好、省/国家、联系方式偏好、家庭医生电话、紧急联系人电话） */
+          s5 += intakeRow("First name", c.firstName, "");
+          s5 += intakeRow("Last name", c.lastName, "");
+          s5 += intakeRow("Work phone", c.workPhone, "");
+          s5 += intakeRow("Reminder preference", c.reminderPref, "");
+          s5 += intakeRow("State / Province", c.province, "");
+          s5 += intakeRow("Country", c.country, "");
+          s5 += intakeChipsRow("Communications", c.communications, "");
+          s5 += intakeRow("Physician phone", c.physicianPhone, "");
+          s5 += intakeRow("Emergency contact phone", c.emergencyPhone, "");
           s5 += intakeRow("Emergency contact relationship", c.emergencyRelation, "");
           s5 += intakeRow("Pregnant", c.pregnant, "");
           s5 += intakeRow("Menopause status", c.menopause, "");
@@ -10463,17 +10657,26 @@
         var INTAKE_EDIT_FIELDS = [
           { sec: "Patient Information · 病人基本信息", fields: [
             { key: "fullName", label: "Full name", type: "readonly" },
+            { key: "firstName", label: "First name", type: "readonly" },
+            { key: "lastName", label: "Last name", type: "readonly" },
             { key: "email", label: "Email", type: "readonly" },
             { key: "dob", label: "Date of birth", type: "date" },
             { key: "cellPhone", label: "Phone (cell)", type: "text" },
             { key: "homePhone", label: "Phone (home)", type: "text" },
+            /* v128：ClinicSense CONTACT 新字段（姓/名只读，与 fullName 同口径；其余可改，保存同步病人资料库） */
+            { key: "workPhone", label: "Work phone", type: "text" },
+            { key: "reminderPref", label: "Reminder preference", type: "select", opts: "reminderPrefs", fallback: ["Text message", "Email", "Phone call"] },
             { key: "address", label: "Address", type: "text" },
             { key: "city", label: "City", type: "text" },
+            { key: "province", label: "State / Province", type: "select", opts: "provinces", fallback: ["Ontario", "Quebec", "British Columbia", "Alberta", "Manitoba", "Saskatchewan", "Nova Scotia", "New Brunswick", "Newfoundland and Labrador", "Prince Edward Island", "Northwest Territories", "Yukon", "Nunavut"] },
+            { key: "country", label: "Country", type: "select", opts: "countries", fallback: ["Canada", "United States", "Other"] },
             { key: "postalCode", label: "Postal code", type: "text" },
             { key: "occupation", label: "Occupation", type: "text" },
             { key: "gender", label: "Gender", type: "select", opts: "gender", fallback: ["Male", "Female", "Other"] },
             { key: "genderOther", label: "Gender (other, if applicable)", type: "text" },
-            { key: "maritalStatus", label: "Marital status", type: "select", opts: "maritalStatus", fallback: ["Single", "Married", "Divorced", "Widowed"] }
+            { key: "maritalStatus", label: "Marital status", type: "select", opts: "maritalStatus", fallback: ["Single", "Married", "Divorced", "Widowed"] },
+            { key: "employmentStatus", label: "Employment status", type: "select", opts: "employmentStatus", fallback: ["Employed", "Self-employed", "Unemployed", "Student", "Retired", "Other"] },
+            { key: "communications", label: "Communications", type: "checks", fallback: ["Reminders", "Wellness Check-Ins", "Email Newsletters", "Birthday Emails", "Availability Summary", "Client Referrals", "Google Review Emails"] }
           ]},
           { sec: "Emergency Contact · 紧急联系人", fields: [
             { key: "emergencyName", label: "Name", type: "text" },
@@ -10575,10 +10778,17 @@
         }
         function buildIntakeEditHtml(c) {
           var h = '';
+          /* v128：旧问诊表只有 fullName（无姓/名拆分）时，姓/名只读栏按第一个空格拆显示（只读，不进 diff）。 */
+          var c2 = Object.assign({}, c);
+          if (!String(c2.firstName || "").trim() && !String(c2.lastName || "").trim() && String(c2.fullName || "").trim()) {
+            var sp2 = splitHolderName_(c2.fullName);
+            c2.firstName = sp2.first;
+            c2.lastName = sp2.last;
+          }
           INTAKE_EDIT_FIELDS.forEach(function (sec) {
             h += '<h3 style="margin:16px 0 8px;font-size:15px;">' + escHtml(sec.sec) + '</h3>';
             sec.fields.forEach(function (f) {
-              var val = c[f.key];
+              var val = c2[f.key];
               h += '<div class="field"><label>' + escHtml(f.label) + '</label>';
               if (f.type === 'readonly') {
                 h += '<input type="text" value="' + escAttr(val == null ? '' : String(val)) + '" disabled />';
@@ -10599,7 +10809,7 @@
               } else if (f.type === 'csv') {
                 h += '<input type="text" data-ie-key="' + f.key + '" data-ie-csv="1" value="' + escAttr(Array.isArray(val) ? val.join(', ') : String(val || '')) + '" placeholder="多个用逗号分隔" />';
               } else if (f.type === 'prevAcup') {
-                h += '<input type="text" data-ie-key="previousAcupuncture" data-ie-prev="1" value="' + escAttr(intakeFirst(c, INTAKE_PREV_ACUPUNCTURE_KEYS) || '') + '" />';
+                h += '<input type="text" data-ie-key="previousAcupuncture" data-ie-prev="1" value="' + escAttr(intakeFirst(c2, INTAKE_PREV_ACUPUNCTURE_KEYS) || '') + '" />';
               } else {
                 h += '<input type="text" data-ie-key="' + f.key + '" value="' + escAttr(val == null ? '' : String(val)) + '" />';
               }
@@ -10753,27 +10963,47 @@
            字段与病人信息区保险字段一致，走同一个 updateInsurance 接口；保存后问卷 insurance 行与
            病人资料表一起更新，表单原地重渲染显示新值；病人面板也刷新。已有表单时可取消勾选撤销授权。 */
         var insuranceEditShown = false;
+        /* v128：按 ClinicSense INSURANCE 页式样——两个下拉在前（有没有保险、要不要直接理赔），
+           保险公司下拉、Policy/Group 号、Member ID、持有人姓/名、持有人生日、与持有人关系下拉。
+           select 的选项：field.options 优先，其次 state.formOptions[field.optsKey]，最后 fallback；
+           当前值不在选项里时追加“原值”选项，保存时不丢值。 */
         var INSURANCE_EDIT_FIELDS = [
-          { key: "insuranceCompany", label: "Insurance company 保险公司", type: "text" },
-          { key: "memberNumber", label: "Member number 保险号", type: "text" },
-          { key: "groupNumber", label: "Group number 团体号", type: "text" },
-          { key: "policyholderName", label: "Policyholder name 持有人姓名", type: "text" },
-          { key: "policyholderRelationship", label: "Relationship 与持有人关系", type: "select" },
-          { key: "policyholderDob", label: "Policyholder date of birth 持有人生日", type: "date" }
+          { key: "hasInsurance", label: "Do you have extended health insurance coverage?", type: "select", optsKey: "hasInsuranceOptions", fallback: ["Yes, I have insurance", "No, I do not have insurance"] },
+          { key: "directBilling", label: "Would you like us to bill your insurance directly?", type: "select", optsKey: "directBillingOptions", fallback: ["Yes, submit claims on my behalf", "No, do not submit claims on my behalf"] },
+          { key: "insuranceCompany", label: "Name of the insurance provider", type: "select", optsKey: "insuranceProviders", fallback: ["Manulife Financial", "Sun Life", "Canada Life", "Green Shield Canada", "Blue Cross", "Desjardins", "Industrial Alliance", "Equitable Life", "SSQ Insurance", "Other"] },
+          { key: "memberNumber", label: "Member ID / Certificate", type: "text" },
+          { key: "groupNumber", label: "Policy / Group number", type: "text" },
+          { key: "planMemberFirstName", label: "Plan member first name", type: "text" },
+          { key: "planMemberLastName", label: "Plan member last name", type: "text" },
+          { key: "policyholderRelationship", label: "What is your relationship with the plan member?", type: "select", fallback: ["Self", "Spouse", "Parent", "Child", "Other"] },
+          { key: "policyholderDob", label: "Plan member's date of birth", type: "date" }
         ];
         function buildInsuranceEditHtml(c) {
           var h = '<h3 style="margin:16px 0 8px;font-size:15px;">Insurance Information &amp; Authorization · 保险信息与授权</h3>';
+          /* v128：旧表单只有 policyholderName（无姓/名拆分）时，持有人姓/名栏按第一个空格拆显示；
+             diff 时同样以拆分值为基准（见 diffInsuranceEdit），没改动不发。 */
+          var c2 = Object.assign({}, c);
+          if (!String(c2.planMemberFirstName || "").trim() && !String(c2.planMemberLastName || "").trim() && String(c2.policyholderName || "").trim()) {
+            var sp2 = splitHolderName_(c2.policyholderName);
+            c2.planMemberFirstName = sp2.first;
+            c2.planMemberLastName = sp2.last;
+          }
           INSURANCE_EDIT_FIELDS.forEach(function (f) {
-            var val = c[f.key];
+            var val = c2[f.key];
+            if (f.key === "hasInsurance") val = insYesNoLong_(val, "has");
+            if (f.key === "directBilling") val = insYesNoLong_(val, "direct");
             h += '<div class="field"><label>' + escHtml(f.label) + '</label>';
             if (f.type === "select") {
-              h += '<select data-ins-key="' + f.key + '">';
-              ["Self", "Spouse", "Parent", "Other"].forEach(function (r) {
-                h += '<option value="' + r + '"' + (String(val || "") === r ? " selected" : "") + '>' + r + '</option>';
+              var opts = f.options || (f.optsKey && state.formOptions && state.formOptions[f.optsKey]) || f.fallback || [];
+              h += '<select data-ins-key="' + f.key + '"><option value="">— Select —</option>';
+              var seen = {};
+              opts.forEach(function (r) {
+                seen[r] = true;
+                h += '<option value="' + escAttr(r) + '"' + (String(val || "") === r ? " selected" : "") + '>' + escHtml(r) + '</option>';
               });
-              /* 已存的关系不在四个选项里时（如 Child）保留原值选项，不让保存时丢值 */
-              if (val && ["Self", "Spouse", "Parent", "Other"].indexOf(String(val)) < 0) {
-                h += '<option value="' + escAttr(String(val)) + '" selected>' + escHtml(String(val)) + '</option>';
+              /* 已存的值不在选项里时（如旧自由文本公司名）保留原值选项，不让保存时丢值 */
+              if (val && !seen[String(val)]) {
+                h += '<option value="' + escAttr(String(val)) + '" selected>' + escHtml(String(val)) + '（原值）</option>';
               }
               h += '</select>';
             } else if (f.type === "date") {
@@ -10782,32 +11012,43 @@
               h += '<input type="text" data-ins-key="' + f.key + '" value="' + escAttr(val == null ? "" : String(val)) + '" />';
             }
             h += '</div>';
+            /* v128：公司选 Other 时下面出现手写框（与病人端 forms.html 同口径） */
+            if (f.key === "insuranceCompany") {
+              h += '<div class="field" id="ins-company-other-wrap" style="display:' + (String(val || "") === "Other" ? "" : "none") + ';"><label>Insurance company name (Other) 保险公司名称</label><input type="text" data-ins-key="insuranceCompanyOther" value="" placeholder="请填写保险公司名称" /></div>';
+            }
           });
           /* 直接理赔授权：已勾选 = authorization 数组非空；取消勾选即撤销授权 */
           var auth = Array.isArray(c.authorization) && c.authorization.length > 0;
           h += '<div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:400;"><input type="checkbox" data-ins-key="authorization"' + (auth ? " checked" : "") + ' /> 直接理赔授权 Direct billing authorization</label></div>';
           return h;
         }
-        /* 收集保险授权编辑表单的值（authorization 勾选 = ["authorized"]，不勾 = []）。 */
+        /* 收集保险授权编辑表单的值（authorization 勾选 = ["authorized"]，不勾 = []）。
+           公司选 Other 时用手写公司名（与病人端 forms.html 同口径），不把 insuranceCompanyOther 发出去。 */
         function collectInsuranceEdit() {
           var body = $("form-view-body");
           var out = {};
           body.querySelectorAll("[data-ins-key]").forEach(function (el) {
             var key = el.getAttribute("data-ins-key");
             if (key === "authorization") { out.authorization = el.checked ? ["authorized"] : []; return; }
+            if (key === "insuranceCompanyOther") { out.insuranceCompanyOther = String(el.value || "").trim(); return; }
             out[key] = String(el.value || "").trim();
           });
+          if (out.insuranceCompany === "Other") out.insuranceCompany = String(out.insuranceCompanyOther || "").trim();
+          delete out.insuranceCompanyOther;
           return out;
         }
-        /* 只返回相对原授权改动过的键（authorization 按数组归一化后比对；字符串去空格比对）。 */
+        /* 只返回相对原授权改动过的键（authorization 按数组归一化后比对；字符串去空格比对）。
+           v128：原授权没有姓/名拆分时，先按 policyholderName 拆出基准再比对（与 buildInsuranceEditHtml
+           的显示口径一致），旧表单打开后没改动 diff 为空。 */
         function diffInsuranceEdit(collected, original) {
           var diff = {};
+          var orig = insuranceEditBaseContent_(original || {});
           function normAuth(a) {
             return (Array.isArray(a) && a.length > 0) ? ["authorized"] : [];
           }
           Object.keys(collected).forEach(function (k) {
             var nv = collected[k];
-            var ov = original[k];
+            var ov = orig[k];
             if (k === "authorization") {
               if (JSON.stringify(normAuth(nv)) !== JSON.stringify(normAuth(ov))) diff[k] = normAuth(nv);
             } else {
@@ -10833,6 +11074,9 @@
           $("form-view-edit-err-bottom").classList.remove("show");
           $("form-view-edit-ok-bottom").classList.remove("show");
           $("form-view-body").innerHTML = buildInsuranceEditHtml(c);
+          var coSel = $("form-view-body").querySelector('[data-ins-key="insuranceCompany"]');
+          var coOther = $("ins-company-other-wrap");
+          if (coSel && coOther) coSel.addEventListener("change", function () { coOther.style.display = coSel.value === "Other" ? "" : "none"; });
         }
         function saveInsuranceEdit() {
           if (!currentViewForm || !insuranceEditShown) return;
@@ -10846,10 +11090,19 @@
           function clearOk() { $("form-view-edit-ok").classList.remove("show"); $("form-view-edit-ok-bottom").classList.remove("show"); }
           var diff = diffInsuranceEdit(collectInsuranceEdit(), currentViewForm.content || {});
           if (!Object.keys(diff).length) return fail("没有改动，不用保存。");
-          /* 前端校验（与 updateInsurance 后端校验同口径）：公司/保险号必填；已有表单，取消勾选允许（撤销授权） */
+          /* v128：持有人姓/名改了就重算 policyholderName（与后端 saveForm 同口径）；选了“没有保险”时
+             公司/保险号不必填（与后端 updateInsurance 同口径）；新字段只在改动过或有值时才发，
+             不给旧表单 JSON 添空键。 */
           var merged = Object.assign({}, currentViewForm.content || {}, diff);
-          if (!String(merged.insuranceCompany || "").trim()) return fail("请填保险公司。");
-          if (!String(merged.memberNumber || "").trim()) return fail("请填保险号。");
+          var pmFirst = String(merged.planMemberFirstName || "").trim();
+          var pmLast = String(merged.planMemberLastName || "").trim();
+          if ("planMemberFirstName" in diff || "planMemberLastName" in diff) {
+            merged.policyholderName = (pmFirst + " " + pmLast).trim();
+          }
+          if (!/^no/i.test(String(merged.hasInsurance || ""))) {
+            if (!String(merged.insuranceCompany || "").trim()) return fail("请填保险公司。");
+            if (!String(merged.memberNumber || "").trim()) return fail("请填保险号。");
+          }
           var btn = $("form-view-edit-save");
           var btnB = $("form-view-edit-save-bottom");
           btn.disabled = true;
@@ -10858,14 +11111,19 @@
           btnB.textContent = "保存中…";
           clearFail();
           clearOk();
-          apiPost({
+          var postBody = {
             action: "updateInsurance", email: currentViewForm.email, name: currentViewForm.name,
             insuranceCompany: merged.insuranceCompany, memberNumber: merged.memberNumber, groupNumber: merged.groupNumber || "",
             policyholderName: merged.policyholderName || "", policyholderRelationship: merged.policyholderRelationship || "",
             policyholderDob: merged.policyholderDob || "",
             authorized: Array.isArray(merged.authorization) && merged.authorization.length > 0,
             sessionToken: getSession()
-          }).then(function (res) {
+          };
+          if ("hasInsurance" in diff || merged.hasInsurance) postBody.hasInsurance = merged.hasInsurance || "";
+          if ("directBilling" in diff || merged.directBilling) postBody.directBilling = merged.directBilling || "";
+          if ("planMemberFirstName" in diff || pmFirst) postBody.planMemberFirstName = pmFirst;
+          if ("planMemberLastName" in diff || pmLast) postBody.planMemberLastName = pmLast;
+          apiPost(postBody).then(function (res) {
             btn.disabled = false;
             btnB.disabled = false;
             btn.textContent = "保存保险信息";

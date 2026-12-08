@@ -280,16 +280,18 @@
                 <div class="err" id="e-name">Please enter your name</div>
               </div>
               <div class="field">
-                <label for="f-phone">Phone *</label>
+                <label for="f-phone">Phone</label>
                 <input id="f-phone" type="tel" autocomplete="tel" placeholder="519-555-0123" />
-                <div class="err" id="e-phone">Please enter your phone number — text reminders go here</div>
+                <div class="err" id="e-phone">Please enter a valid phone number</div>
               </div>
             </div>
             <div class="field">
-              <label for="f-email">Email *</label>
+              <label for="f-email">Email</label>
               <input id="f-email" type="email" autocomplete="email" placeholder="you@example.com" />
-              <div class="err" id="e-email">Please enter a valid email — confirmations and reminders go here</div>
+              <div class="err" id="e-email">Please enter a valid email address</div>
+              <div class="err" id="e-contact">Please provide a phone number or an email address — at least one is needed for confirmations and reminders</div>
             </div>
+            <p style="font-size:13px;color:var(--ink-soft);margin:-4px 0 12px;">Phone or email — please provide at least one so we can send your confirmation and reminders.</p>
             <div class="field">
               <label>What brings you in? <span class="opt">Select all that apply</span></label>
               <div class="check-list" id="complaint-list"></div>
@@ -411,14 +413,14 @@
 
         <h3 style="margin:18px 0 4px;font-size:16px;">What happens next:</h3>
         <ol class="flow-list">
-          <li><b>Right away</b>, we email you a confirmation and notify the clinic;</li>
+          <li id="next-email"><b>Right away</b>, we email you a confirmation and notify the clinic;</li>
           <li><b>Right away</b>, your appointment is added to the clinic calendar;</li>
           <li><b>One week before</b> and <b>26 hours before</b> your visit, you get a reminder by email or text, whichever you prefer — the 26-hour one asks you to confirm, and to cancel or reschedule promptly if you can't come, to avoid a fee;</li>
-          <li>Use the link in the confirmation email to reschedule or cancel — no need to call.</li>
+          <li id="next-manage">Use the link in the confirmation email to reschedule or cancel — no need to call.</li>
           <li><b>Before your visit</b>, complete your intake and consent forms using the link above — each form only needs to be done once.</li>
         </ol>
 
-        <h3 style="margin:18px 0 4px;font-size:16px;">Confirmation email you will receive</h3>
+        <h3 id="mail-patient-heading" style="margin:18px 0 4px;font-size:16px;">Confirmation email you will receive</h3>
         <div class="mail-preview" id="mail-patient"></div>
 
         <p style="margin-top:18px;">
@@ -728,39 +730,47 @@
           });
         });
 
-        /* v20：按邮箱查新/老病人判定（patientType），与自报不一致时以记录为准并切换服务列表 */
+        /* v20：按邮箱查新/老病人判定（patientType），与自报不一致时以记录为准并切换服务列表；
+           v126：也可按电话查（只留电话的病人同样以记录为准）。 */
+        function applyPatientType(res) {
+          if (!res || res.ok !== true) return;
+          var isNew = (res.patientType === "new");
+          var note = $("first-visit-note");
+          if (isNew && state.isFirstVisit === false) {
+            state.isFirstVisit = true;
+            note.textContent = res.lastVisit
+              ? "Our records show your last visit was over 2 years ago, so this counts as a first visit. Please choose an initial visit option."
+              : "We couldn't find a recent visit under this email or phone number, so this counts as a first visit. Please choose an initial visit option.";
+            syncFirstVisitButtons();
+            state.slot = null;
+            clearPromo();
+            renderServices();
+            syncReferralField();
+            if (state.dateISO) loadSlots();
+            updateSummary();
+          } else if (!isNew && state.isFirstVisit === true) {
+            state.isFirstVisit = false;
+            note.textContent = "Our records show you've visited before. Returning patients book follow-up treatments.";
+            syncFirstVisitButtons();
+            state.slot = null;
+            clearPromo();
+            renderServices();
+            syncReferralField();
+            if (state.dateISO) loadSlots();
+            updateSummary();
+          }
+        }
         function checkPatientTypeByEmail() {
           var email = $("f-email").value.trim().toLowerCase();
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === state.emailChecked) return;
           state.emailChecked = email;
-          apiGet("patientType", { email: email }).then(function (res) {
-            if (!res || res.ok !== true) return;
-            var isNew = (res.patientType === "new");
-            var note = $("first-visit-note");
-            if (isNew && state.isFirstVisit === false) {
-              state.isFirstVisit = true;
-              note.textContent = res.lastVisit
-                ? "Our records show your last visit was over 2 years ago, so this counts as a first visit. Please choose an initial visit option."
-                : "We couldn't find a recent visit under this email, so this counts as a first visit. Please choose an initial visit option.";
-              syncFirstVisitButtons();
-              state.slot = null;
-              clearPromo();
-              renderServices();
-              syncReferralField();
-              if (state.dateISO) loadSlots();
-              updateSummary();
-            } else if (!isNew && state.isFirstVisit === true) {
-              state.isFirstVisit = false;
-              note.textContent = "Our records show you've visited before. Returning patients book follow-up treatments.";
-              syncFirstVisitButtons();
-              state.slot = null;
-              clearPromo();
-              renderServices();
-              syncReferralField();
-              if (state.dateISO) loadSlots();
-              updateSummary();
-            }
-          }).catch(function () { /* 查不到不阻塞预约，后端提交时再校验 */ });
+          apiGet("patientType", { email: email }).then(applyPatientType).catch(function () { /* 查不到不阻塞预约，后端提交时再校验 */ });
+        }
+        function checkPatientTypeByPhone() {
+          var phone = $("f-phone").value.trim();
+          if (phone.replace(/\D/g, "").length < 7 || phone === state.phoneChecked) return;
+          state.phoneChecked = phone;
+          apiGet("patientType", { phone: phone }).then(applyPatientType).catch(function () { /* 查不到不阻塞预约，后端提交时再校验 */ });
         }
         function syncFirstVisitButtons() {
           document.querySelectorAll("#first-visit-grid .choice").forEach(function (c) {
@@ -770,6 +780,7 @@
           });
         }
         $("f-email").addEventListener("blur", checkPatientTypeByEmail);
+        $("f-phone").addEventListener("blur", checkPatientTypeByPhone);
 
         /* ---------- complaint: multi-select + Other + intake fields ---------- */
         function renderComplaintOptions() {
@@ -1201,8 +1212,10 @@
             if (!valid) ok = false;
           }
           check("e-name", name.length > 0);
-          check("e-phone", phone.replace(/\D/g, "").length >= 7);
-          check("e-email", /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
+          /* v126：电话或邮箱二选一——都没给报 e-contact；给了但格式不对报各自的错。 */
+          check("e-contact", phone.length > 0 || email.length > 0);
+          check("e-phone", phone.length === 0 || phone.replace(/\D/g, "").length >= 7);
+          check("e-email", email.length === 0 || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
           /* v11：预约前须勾选知情同意（按钮平时已置灰，这里是兜底校验）。 */
           check("e-consent", $("f-consent").checked);
           if (!ok || !state.slot) return;
@@ -1241,6 +1254,12 @@
                 updateSummary();
               } else if (err === "consent_required") {
                 showError("Please read the informed consent and check the box to continue.");
+              } else if (err === "missing_contact") {
+                showError("Please provide a phone number or an email address — at least one is needed for confirmations and reminders.");
+              } else if (err === "invalid_phone") {
+                showError("Please enter a valid phone number.");
+              } else if (err === "invalid_email") {
+                showError("Please enter a valid email address.");
               } else if (err === "online_booking_blocked") {
                 showError("Online booking is not available for this account. Please contact the clinic to book.");
               } else if (err === "prepayment_required") {
@@ -1303,7 +1322,8 @@
             ["Address", info.addr],
             ["Service", serviceName() + " (" + serviceDisplay() + ") · $" + payPrice],
             ["Time", state.dateLabel + " " + state.slot + " – " + end],
-            ["Confirmation sent to", patient.email]
+            /* v126：没留邮箱时不发确认邮件，改写提醒方式（短信提醒照常发）。 */
+            patient.email ? ["Confirmation sent to", patient.email] : ["Reminders", "By text to " + patient.phone]
           ];
           if (res.promoCode) rows.push(["Promo code", res.promoCode]);
           rows.push(["Amount to pay", "$" + payPrice + (res.promoCode ? " (10% off)" : "")]);
@@ -1336,6 +1356,15 @@
             $("forms-line").classList.remove("hidden");
           }
 
+          /* v126：没留邮箱时不发确认邮件——藏起邮件预览区，改写“接下来”两条（确认邮件相关）。 */
+          $("mail-patient-heading").style.display = patient.email ? "" : "none";
+          $("mail-patient").style.display = patient.email ? "" : "none";
+          $("next-email").innerHTML = patient.email
+            ? "<b>Right away</b>, we email you a confirmation and notify the clinic;"
+            : "<b>Right away</b>, the clinic is notified of your booking;";
+          $("next-manage").textContent = patient.email
+            ? "Use the link in the confirmation email to reschedule or cancel — no need to call."
+            : "Use the manage link above to reschedule or cancel — no need to call.";
           $("mail-patient").textContent =
             "Subject: Appointment confirmed — " + state.dateLabel + " " + state.slot + "\n\n" +
             "Hi " + patient.name + ",\n\n" +
@@ -1347,6 +1376,8 @@
               "Amount to pay at the clinic: $" + payPrice + " (10% off with promo code " + res.promoCode + ")\n\n" :
               "Amount to pay at the clinic: $" + payPrice + "\n\n") +
             "Please arrive a few minutes early for your first visit.\n" +
+            /* v127：确认邮件里也带问诊表链接（与后端 patientConfirmMail_ 同文案；病人以后点开在线填）。 */
+            "If you haven't already, please complete your intake form before your visit: " + (formsUrl || "") + "\n" +
             "Need to change or cancel? Use this link: " + (manageUrl || "Use the link in this email.") + "\n\n" +
             "— Youwei Feng Acupuncture & TCM Clinic";
 
