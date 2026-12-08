@@ -702,6 +702,7 @@
       .mail-status { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
       .mail-status.sent { background: var(--surface-2); color: var(--ink-soft); }
       .mail-status.opened { background: #dcfce7; color: #15803d; }
+      .mail-status.delivered { background: #dcfce7; color: #15803d; } /* v121：短信已送达（运营商回执）同已打开的绿角标 */
       .mail-status.clicked { background: #15803d; color: #fff; }
       .mail-status.bounced, .mail-status.failed { background: var(--danger-bg); color: var(--danger); }
       .mail-table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -764,6 +765,7 @@
               <button type="button" class="unified-nav-item" data-section="note">病历</button>
               <button type="button" class="unified-nav-item" data-section="history">预约记录</button>
               <button type="button" class="unified-nav-item" data-section="billing">发票收据</button>
+              <button type="button" class="unified-nav-item" data-section="email">邮件记录</button>
             </nav>
             <div class="unified-main">
               <div class="unified-section" data-section="appt" id="unified-detail"></div>
@@ -775,6 +777,7 @@
               <div class="unified-section hidden" data-section="note" id="unified-note"></div>
               <div class="unified-section hidden" data-section="history" id="unified-history"></div>
               <div class="unified-section hidden" data-section="billing" id="unified-billing"></div>
+              <div class="unified-section hidden" data-section="email" id="unified-email"></div>
             </div>
             <aside class="unified-side" id="unified-side"></aside>
           </div>
@@ -1721,7 +1724,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v119";
+        var APP_VERSION = "v121";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -1820,7 +1823,7 @@
           if (r === "管理者") return true;
           if (perm === "note" || perm === "patients") return r === "医生";
           if (perm === "patientList") return r === "医生" || r === "前台"; /* v57：客户资料库三角色都能看 */
-          if (perm === "pay" || perm === "block" || perm === "waitlist" || perm === "reschedule" || perm === "emailLog") return r === "前台"; /* v30：改时间也是管理者+前台，医生只能看；v49：邮件记录也是管理者+前台 */
+          if (perm === "pay" || perm === "block" || perm === "waitlist" || perm === "reschedule" || perm === "emailLog" || perm === "smsLog") return r === "前台"; /* v30：改时间也是管理者+前台，医生只能看；v49：邮件记录也是管理者+前台；v121：短信记录同口径 */
           if (perm === "hours") return r === "管理者" || r === "医生" || r === "前台"; /* v26：营业时间三个角色都能改 */
           if (perm === "insuranceEdit") return r === "前台"; /* v110：保险编辑是结算工作，管理者+前台；医生仅查看（管理者走上面第一行全 true） */
           if (perm === "intakeEdit") return r === "医生"; /* v117：问诊表是临床资料，管理者+医生可改；前台不可（管理者走上面第一行全 true） */
@@ -1910,9 +1913,10 @@
         /* ---------- v49：邮件记录（通知邮件发送/打开/点击/退回） ---------- */
         function mailStatusClass(status) {
           if (status === "已打开") return "opened";
+          if (status === "已送达") return "delivered"; /* v121：短信已送达 */
           if (status === "已点链接") return "clicked";
           if (status === "已退回") return "bounced";
-          if (status === "发送失败") return "failed";
+          if (status === "发送失败" || status === "未送达") return "failed"; /* v121：短信未送达同发送失败的红角标 */
           return "sent";
         }
         function loadEmailLog() {
@@ -3223,6 +3227,128 @@
             }
           }
         }
+        /* ---------- v120：统一页面——病人邮件记录（第 6 区；只看这一个病人） ----------
+           每次打开统一页面重新拉（不走 patientDetail 缓存；patientDetail 回来后重渲染时
+           用缓存行补“关联预约”那一列，不重拉）。医生看不到：按钮藏掉、不拉数据。 */
+        var unifiedEmailRows = null; /* 最近一次拉回的邮件行（重渲染时复用） */
+        var unifiedEmailTotal = 0;
+        var unifiedEmailFor = ""; /* 已加载的行属于哪个邮箱 */
+        var unifiedEmailLoadingFor = ""; /* 正在拉取的邮箱（防重复请求） */
+        function renderUnifiedEmailLog() {
+          var el = $("unified-email");
+          if (!el) return;
+          var btn = document.querySelector('#unified-page .unified-nav-item[data-section="email"]');
+          if (!canDo("emailLog")) { /* 医生不看邮件记录 */
+            if (btn) btn.classList.add("hidden");
+            el.innerHTML = "";
+            return;
+          }
+          if (btn) btn.classList.remove("hidden");
+          var email = patientPanel.email;
+          if (!email) {
+            el.innerHTML = "";
+            var h0 = document.createElement("h3");
+            h0.textContent = "邮件记录";
+            el.appendChild(h0);
+            var e0 = document.createElement("p");
+            e0.className = "empty";
+            e0.textContent = "该病人没有邮箱，没有邮件记录。";
+            el.appendChild(e0);
+            return;
+          }
+          if (unifiedEmailFor === email && unifiedEmailRows !== null) {
+            renderUnifiedEmailLogRows(); /* 已拉过：重渲染缓存行（关联预约可能刚拿到 patientDetail） */
+            return;
+          }
+          if (unifiedEmailLoadingFor === email) return; /* 已在拉，等等 */
+          unifiedEmailLoadingFor = email;
+          el.innerHTML = "";
+          var h = document.createElement("h3");
+          h.textContent = "邮件记录";
+          el.appendChild(h);
+          var loading = document.createElement("p");
+          loading.className = "pp-totals sub";
+          loading.textContent = "正在查…";
+          el.appendChild(loading);
+          apiGet("emailLog", { q: email, limit: 500, sessionToken: getSession() }).then(function (res) {
+            unifiedEmailLoadingFor = "";
+            if (patientPanel.email !== email) return; /* v112：病人已换人，丢弃旧响应 */
+            if (!res || res.ok !== true) {
+              loading.textContent = "加载失败，请重试。";
+              return;
+            }
+            unifiedEmailRows = res.rows || [];
+            unifiedEmailTotal = res.total || 0;
+            unifiedEmailFor = email;
+            renderUnifiedEmailLogRows();
+          }).catch(function () {
+            unifiedEmailLoadingFor = "";
+            if (patientPanel.email !== email) return; /* v112 */
+            loading.textContent = "网络异常，邮件记录没能加载出来，请刷新重试。";
+          });
+        }
+        function renderUnifiedEmailLogRows() {
+          var el = $("unified-email");
+          if (!el) return;
+          el.innerHTML = "";
+          var h = document.createElement("h3");
+          h.textContent = "邮件记录";
+          el.appendChild(h);
+          var rows = unifiedEmailRows || [];
+          var total = unifiedEmailTotal || 0;
+          var count = document.createElement("div");
+          count.className = "pp-totals";
+          count.textContent = total
+            ? ("共 " + total + " 封" + (rows.length < total ? "，只显示最新 " + rows.length + " 封" : "") + "。")
+            : "这个病人还没有邮件记录。只记新系统上线后发的邮件，ClinicSense 时期的邮件没有记录。";
+          el.appendChild(count);
+          if (!rows.length) return;
+          /* 关联预约：按 bookingId 对 patientPanel.data.appointments（日期 + 服务）；
+             patientDetail 还没回来时先显示 —，数据回来后重渲染一次补上。 */
+          var appts = (patientPanel.data && patientPanel.data.appointments) || [];
+          var byId = {};
+          appts.forEach(function (b) { byId[b.bookingId || b.id || ""] = b; });
+          var table = document.createElement("table");
+          table.className = "mail-table";
+          var thead = document.createElement("thead");
+          var hr = document.createElement("tr");
+          ["发送时间", "类型", "主题", "关联预约", "状态", "打开时间", "点击时间"].forEach(function (col) {
+            var th = document.createElement("th");
+            th.textContent = col;
+            hr.appendChild(th);
+          });
+          thead.appendChild(hr);
+          table.appendChild(thead);
+          var tbody = document.createElement("tbody");
+          rows.forEach(function (r) {
+            var tr = document.createElement("tr");
+            function cell(text) {
+              var td = document.createElement("td");
+              td.textContent = text || "—";
+              return td;
+            }
+            tr.appendChild(cell(r.sentAt));
+            tr.appendChild(cell(r.kind));
+            tr.appendChild(cell(r.subject));
+            var ab = r.bookingId ? byId[r.bookingId] : null;
+            tr.appendChild(cell(ab ? (ab.date + " " + (ab.start || "") + " " + (ab.type || "")) : "—"));
+            var stTd = document.createElement("td");
+            var badge = document.createElement("span");
+            badge.className = "mail-status " + mailStatusClass(r.status);
+            badge.textContent = r.status || "";
+            stTd.appendChild(badge);
+            tr.appendChild(stTd);
+            tr.appendChild(cell(r.openedAt));
+            tr.appendChild(cell(r.clickedAt));
+            tbody.appendChild(tr);
+          });
+          table.appendChild(tbody);
+          el.appendChild(table);
+          var note = document.createElement("p");
+          note.className = "pp-totals sub";
+          note.textContent = "已发送只表示 Gmail 已接手，不等于对方一定收到；已打开靠邮件里的追踪像素，病人不加载图片时看不到打开记录；只有已退回能证明没送到。收据邮件里没有链接，所以收据一般不会显示已点链接；只记 v120 上线之后发的收据，之前的收据没有记录。";
+          el.appendChild(note);
+        }
         /* ---------- v100：预约记录（病人维度；过去与未来分组，功能一致） ---------- */
         var historySelected = {}; /* v100：预约记录勾选（bookingId → true/false；默认全选） */
         var historySelectedEmail = "";
@@ -3448,6 +3574,7 @@
           renderUnifiedNote();
           renderUnifiedBilling();
           renderUnifiedHistory(); /* v100：预约记录（五区之一） */
+          renderUnifiedEmailLog(); /* v120：邮件记录（六区之一） */
           renderUnifiedSide();
         }
         /* v79：四区导航切换（只切显示，不动数据） */
@@ -4551,6 +4678,9 @@
           patientPanel.name = name || "";
           patientPanel.data = null;
           patientPanel.stmt = null;
+          unifiedEmailFor = ""; /* v120：每次打开统一页面，邮件记录重新拉 */
+          unifiedEmailRows = null;
+          unifiedEmailTotal = 0;
           if (newFocus) patientPanel.focusBookingId = newFocus;
           else if (!samePatient) patientPanel.focusBookingId = "";
           /* v79：病人信息默认展开，直接可见（不用先点开病历）；其他区仍默认收起 */
@@ -5130,6 +5260,110 @@
           }
           list.forEach(function (b) { apptFold.body.appendChild(buildPpAppt(b)); });
           body.appendChild(apptFold.section);
+          /* ---- v121：短信记录（折叠；只管理者+前台；展开时才拉） ---- */
+          if (canDo("smsLog")) {
+            var smsPhone = (pt && pt.phone) || (list[0] && list[0].phone) || "";
+            var smsFold = ppFoldSection("sms", "短信记录", "");
+            var smsNote = document.createElement("p");
+            smsNote.className = "pp-totals sub";
+            smsNote.textContent = "短信没有已读回执。已发送 = Twilio 已接手；已送达 = 运营商回执；已点链接 = 病人点了短信里的管理链接，一定看过；没显示送达/点击 ≠ 没看。";
+            smsFold.body.appendChild(smsNote);
+            var smsBox = document.createElement("div");
+            smsFold.body.appendChild(smsBox);
+            var smsLoaded = false;
+            function renderSmsLogRows(rows, total) {
+              smsBox.innerHTML = "";
+              /* 共用家庭电话时只显示姓名相符的行（姓名未知时不过滤） */
+              var myName = (pt && pt.name) || patientPanel.name || "";
+              var shown = [], hiddenOther = 0;
+              rows.forEach(function (r) {
+                if (myName && r.name && r.name !== myName) { hiddenOther++; return; }
+                shown.push(r);
+              });
+              var count = document.createElement("div");
+              count.className = "pp-totals";
+              count.textContent = total
+                ? ("共 " + total + " 条" + (rows.length < total ? "，只显示最新 " + rows.length + " 条" : "") + "。")
+                : (smsPhone ? "还没有短信记录（只记新系统上线后发的短信）。" : "该病人没有电话，无法发送短信。");
+              smsBox.appendChild(count);
+              if (shown.length) {
+                var table = document.createElement("table");
+                table.className = "mail-table";
+                var thead = document.createElement("thead");
+                var hr = document.createElement("tr");
+                ["发送时间", "类型", "收件电话", "状态", "送达时间", "点击时间"].forEach(function (col) {
+                  var th = document.createElement("th");
+                  th.textContent = col;
+                  hr.appendChild(th);
+                });
+                thead.appendChild(hr);
+                table.appendChild(thead);
+                var tbody = document.createElement("tbody");
+                shown.forEach(function (r) {
+                  var tr = document.createElement("tr");
+                  function cell(text) {
+                    var td = document.createElement("td");
+                    td.textContent = text || "—";
+                    return td;
+                  }
+                  tr.appendChild(cell(r.sentAt));
+                  tr.appendChild(cell(r.kind));
+                  tr.appendChild(cell(r.phone));
+                  var stTd = document.createElement("td");
+                  var badge = document.createElement("span");
+                  badge.className = "mail-status " + mailStatusClass(r.status);
+                  badge.textContent = r.status || "";
+                  stTd.appendChild(badge);
+                  tr.appendChild(stTd);
+                  tr.appendChild(cell(r.deliveredAt));
+                  tr.appendChild(cell(r.clickedAt));
+                  tbody.appendChild(tr);
+                });
+                table.appendChild(tbody);
+                smsBox.appendChild(table);
+              }
+              if (hiddenOther) {
+                var hideNote = document.createElement("p");
+                hideNote.className = "pp-totals sub";
+                hideNote.textContent = "同电话其他姓名的短信 " + hiddenOther + " 条（已隐藏）。";
+                smsBox.appendChild(hideNote);
+              }
+              if (shown.length && shown.every(function (r) { return r.status === "已发送"; })) {
+                var waitNote = document.createElement("p");
+                waitNote.className = "pp-totals sub";
+                waitNote.textContent = "送达状态要等 Twilio 回执，刚发出的短信先只显示已发送。";
+                smsBox.appendChild(waitNote);
+              }
+            }
+            function loadSmsLog() {
+              if (smsLoaded) return;
+              smsLoaded = true;
+              var myEmail = patientPanel.email;
+              if (!smsPhone && !myEmail) {
+                smsBox.innerHTML = '<p class="empty">该病人没有电话，无法发送短信。</p>';
+                return;
+              }
+              smsBox.innerHTML = '<p class="empty">正在查…</p>';
+              apiGet("smsLog", { q: smsPhone || myEmail, limit: 100, sessionToken: getSession() }).then(function (res) {
+                if (patientPanel.email !== myEmail) return; /* v112：病人已换人，丢弃旧响应 */
+                if (!res || res.ok !== true) {
+                  smsBox.innerHTML = '<p class="empty">加载失败，请重试。</p>';
+                  smsLoaded = false; /* 失败可重试：下次展开再拉 */
+                  return;
+                }
+                renderSmsLogRows(res.rows || [], res.total || 0);
+              }).catch(function () {
+                if (patientPanel.email !== myEmail) return; /* v112 */
+                smsBox.innerHTML = '<p class="empty">网络异常，短信记录没能加载出来，请刷新重试。</p>';
+                smsLoaded = false;
+              });
+            }
+            smsFold.section.querySelector(".pp-fold-head").addEventListener("click", function () {
+              if (patientPanel.expanded["sms"]) loadSmsLog();
+            });
+            if (patientPanel.expanded["sms"]) loadSmsLog(); /* 建的时候已是展开态，直接拉 */
+            body.appendChild(smsFold.section);
+          }
           /* ---- 花费（折叠；后端算好的 totals 为准） ---- */
           var spendFold = ppFoldSection("spend", "花费", "未付 " + fmtMoney(totals.outstanding));
           var spendLine = document.createElement("div");

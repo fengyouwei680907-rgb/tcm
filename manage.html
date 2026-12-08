@@ -271,6 +271,8 @@
         /* ---------- init ---------- */
         function init() {
           token = new URLSearchParams(window.location.search).get("token") || "";
+          /* v121：短信里的管理链接带 &sm=<token>（点开可记到短信行）；有就透传给后端 manage，没有就不传 */
+          var smsToken = new URLSearchParams(window.location.search).get("sm") || "";
           if (!BACKEND_URL || BACKEND_URL.indexOf("___") >= 0) {
             $("loading-note").textContent = "";
             showError("The system is being set up. Please try again later or call the clinic.");
@@ -281,7 +283,9 @@
             showError("This link is incomplete (missing token). Please use the full link in the confirmation email, or call the clinic.");
             return;
           }
-          apiGet("manage", { token: token }).then(function (res) {
+          var manageParams = { token: token };
+          if (smsToken) manageParams.sm = smsToken; /* v121：短信点击归因 */
+          apiGet("manage", manageParams).then(function (res) {
             $("loading-note").textContent = "";
             if (!res || res.ok !== true) {
               showError("Booking not found: " + (res && res.error ? res.error : "the link may have expired. Please call the clinic."));
