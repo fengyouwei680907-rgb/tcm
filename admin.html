@@ -1730,7 +1730,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v131";
+        var APP_VERSION = "v132";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -5303,8 +5303,23 @@
             fail("网络异常，病人信息没有保存，请再试一次。");
           });
         }
+        /* v132：老病人判定——病人面板的预约里有一单日期早于今天、且既未取消也未爽约（来过诊所）。
+           老病人只填保险公司名即可（会员号在理赔平台上有记录）；新病人仍须填会员号。
+           面板数据拿不到时按新病人处理（仍要求填会员号），宁严勿松。 */
+        function patientHasPastVisit() {
+          var appts = (patientPanel.data && patientPanel.data.appointments) || [];
+          var now = new Date();
+          var today = now.getFullYear() + "-" + ("0" + (now.getMonth() + 1)).slice(-2) + "-" + ("0" + now.getDate()).slice(-2);
+          for (var i = 0; i < appts.length; i++) {
+            var a = appts[i] || {};
+            var d = String(a.date || "");
+            if (/^\d{4}-\d{2}-\d{2}/.test(d) && d < today && a.status !== "已取消" && a.status !== "未到诊") return true;
+          }
+          return false;
+        }
         /* v117：原地改保险信息的保存——读病人信息区六个输入框 + 授权勾选，走 updateInsurance
-           （校验与 v110 弹窗流程相同：公司/保险号必填；已有表单可取消勾选撤销授权，无表单时新建仍须勾选）。
+           （校验与 v110 弹窗流程相同：公司必填；保险号老病人可不填、新病人必填；
+           已有表单可取消勾选撤销授权，无表单时新建仍须勾选）。
            成功显示“已保存 ✓”，800ms 后重拉病人面板（保险区与保险授权表单都显示新值）。 */
         function savePatientInsurance() {
           var pt = (patientPanel.data && patientPanel.data.patient) || null;
@@ -5332,7 +5347,8 @@
           var authorized = authEl ? authEl.checked : true;
           if (!/^no/i.test(hasIns || "")) {
             if (!company) return fail("请填保险公司。");
-            if (!member) return fail("请填保险号。");
+            /* v132：老病人只填公司名即可；新病人仍须填会员号。 */
+            if (!member && !patientHasPastVisit()) return fail("请填保险号。");
           }
           if (!authorized && !pt.hasInsuranceForm) return fail("新建保险授权须勾选直接理赔授权。");
           var btn = $("pp-ins-save");
@@ -11466,7 +11482,7 @@
           if (!Object.keys(diff).length) return fail("没有改动，不用保存。");
           /* v128：持有人姓/名改了就重算 policyholderName（与后端 saveForm 同口径）；选了“没有保险”时
              公司/保险号不必填（与后端 updateInsurance 同口径）；新字段只在改动过或有值时才发，
-             不给旧表单 JSON 添空键。 */
+             不给旧表单 JSON 添空键。v132：老病人只填公司名即可（会员号可空），新病人仍须填会员号。 */
           var merged = Object.assign({}, currentViewForm.content || {}, diff);
           var pmFirst = String(merged.planMemberFirstName || "").trim();
           var pmLast = String(merged.planMemberLastName || "").trim();
@@ -11475,7 +11491,7 @@
           }
           if (!/^no/i.test(String(merged.hasInsurance || ""))) {
             if (!String(merged.insuranceCompany || "").trim()) return fail("请填保险公司。");
-            if (!String(merged.memberNumber || "").trim()) return fail("请填保险号。");
+            if (!String(merged.memberNumber || "").trim() && !patientHasPastVisit()) return fail("请填保险号。");
           }
           var btn = $("form-view-edit-save");
           var btnB = $("form-view-edit-save-bottom");
