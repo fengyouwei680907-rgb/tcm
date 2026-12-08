@@ -1081,8 +1081,8 @@
             <option value="year">实收按年</option>
           </select>
           <!-- v103：实收按月/按年时右侧出现月份/年份下拉（与资料库/群发同源，2021 年起）；“实收自选时间段”已删（与顶部日期范围重复） -->
-          <select id="report-month" aria-label="选择月份" class="hidden"></select>
-          <select id="report-year" aria-label="选择年份" class="hidden"></select>
+          <select id="report-month" aria-label="选择月份" class="hidden"><option value="">按月份</option></select>
+          <select id="report-year" aria-label="选择年份" class="hidden"><option value="">按年份</option></select>
           <select id="report-groupby" aria-label="实收收入表的分组方式">
             <option value="clinicDoctor">实收按诊所/医生</option>
             <option value="service">实收按服务项目</option>
@@ -1721,7 +1721,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v118";
+        var APP_VERSION = "v119";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -2211,8 +2211,10 @@
           });
           populatePdbMonthYear(); /* v64：客户资料库时间段按月份 / 按年份 */
           populateBulkMonthYear(); /* v102：群发时间段按月份 / 按年份 */
-          populateReportMonthYear(); /* v103：实收按月/按年下拉（默认当月/当年） */
+          /* v119：先定顶部范围（此时年月下拉还是空的，反向同步不影响），再填下拉默认值；
+             顺序反过来会把刚填的当月/当年默认值清空。 */
           setReportRange("last30");
+          populateReportMonthYear(); /* v103：实收按月/按年下拉（默认当月/当年） */
           /* v26：config 回来、下拉填好后重渲染营业时间（loadHours 可能先回来，那时下拉还是空的） */
           renderHours();
           renderMobileCalHead(); /* v87：诊所下拉填好后同步手机表头的值 */
@@ -10783,6 +10785,7 @@
           $("report-start").value = drState.start;
           $("report-end").value = drState.end;
           $("report-daterange-text").textContent = drFormatRange(drState.start, drState.end);
+          drSyncMonthYearSelects_(drState.start, drState.end); /* v119：日历改了起止，年月下拉跟着变 */
           document.querySelectorAll(".range-btn[data-range]").forEach(function (b) {
             b.classList.toggle("on", (b.dataset.range === "today" && drState.quick === "today") ||
               (b.dataset.range === "last30" && drState.quick === "last30"));
@@ -10797,6 +10800,22 @@
           drState.quick = drQuickFor(drState.start, drState.end);
           drState.picking = "start"; /* 下次打开弹窗点日期即重开新选 */
           $("report-daterange-text").textContent = drFormatRange(drState.start, drState.end);
+          drSyncMonthYearSelects_(drState.start, drState.end); /* v119：起止变了，年月下拉跟着变 */
+        }
+        /* v119：顶部日期范围与年月下拉双向同步（与资料库 v64 同思路）——
+           范围正好是整年时回填年份下拉、正好是整月时回填月份下拉（互斥），
+           其余范围两个下拉都清空（实收表在下拉为空时回落到顶部范围，见 reloadActualRevenueOnly）。 */
+        function drSyncMonthYearSelects_(start, end) {
+          var ms = $("report-month"), ys = $("report-year");
+          if (!ms || !ys) return;
+          if (start && end && start.slice(0, 4) === end.slice(0, 4) && start.slice(5) === "01-01" && end.slice(5) === "12-31") {
+            ys.value = start.slice(0, 4); ms.value = "";
+          } else if (start && end && start.slice(0, 7) === end.slice(0, 7) && start.slice(8) === "01" &&
+              end.slice(8) === String(new Date(+start.slice(0, 4), +start.slice(5, 7), 0).getDate()).padStart(2, "0")) {
+            ms.value = start.slice(0, 7); ys.value = "";
+          } else {
+            ms.value = ""; ys.value = "";
+          }
         }
         function drMonthAdd(y, m, delta) {
           var d = new Date(y, m - 1 + delta, 1);
@@ -10972,8 +10991,21 @@
           syncGranularitySelects();
           reloadActualRevenueOnly();
         });
+        /* v119：年月下拉改顶部日期范围（与资料库 v64 同思路）——选年填当年起止（例：2026 年 → 2026-01-01 至 2026-12-31），
+           选月填当月起止（例：2026 年 12 月 → 2026-12-01 至 2026-12-31）；drApply 里已把另一下拉清空并回填本下拉，
+           其余报表仍点“生成报表”才重算，实收表按原来只重拉本表。 */
         ["report-month", "report-year"].forEach(function (id) {
-          $(id).addEventListener("change", function () { reloadActualRevenueOnly(); });
+          $(id).addEventListener("change", function () {
+            var v = $(id).value;
+            if (!v) return;
+            if (id === "report-month") {
+              var y = +v.slice(0, 4), m = +v.slice(5, 7);
+              drApply(v + "-01", v + "-" + String(new Date(y, m, 0).getDate()).padStart(2, "0"));
+            } else {
+              drApply(v + "-01-01", v + "-12-31");
+            }
+            reloadActualRevenueOnly();
+          });
         });
 
         function csvCell(v) {
