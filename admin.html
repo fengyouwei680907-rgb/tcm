@@ -563,6 +563,11 @@
       .intake-trans-fail { font-size: 12px; color: var(--ink-soft); }
       .intake-complaint { background: var(--accent-soft); border: 1px solid var(--accent); border-left-width: 4px; border-radius: 8px; padding: 10px 12px; margin: 0 0 14px; font-size: 14.5px; }
       .intake-complaint b { color: var(--accent); }
+      /* v118：问诊表就诊子文件（每单一个，可折叠；表头标日期与次数） */
+      .fu-subfile { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+      .fu-subfile summary { cursor: pointer; font-size: 14.5px; }
+      .fu-subfile .fu-body { margin-top: 8px; font-size: 14.5px; line-height: 1.6; }
+      .fu-open-btn { margin-left: 8px; }
       /* v30：周视图（横屏：一周 7 天作列、时间作行，每 30 分钟一档 8:00–20:00，v45 起；v38 是 24 小时） */
       .page-toggle { margin-bottom: 14px; }
       .week-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
@@ -1716,7 +1721,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v117";
+        var APP_VERSION = "v118";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -5971,11 +5976,202 @@
         /* v100-fix2：问诊表 chiefComplaint 按病人邮箱缓存一次，避免每个预约详情都重复拉问诊表。 */
         var intakeComplaintCache = {};
 
+        /* v118：问诊表子文件——自建系统新预约的主诉自动进问诊表（2026-12-07 用户定）：
+           CS 迁过来的旧单维持原样，不补子文件、不改；只有以后自建系统的新预约才按这套规则。
+           新单 bookingId 是后端生成的 'B' + 13 位毫秒时间戳 + 4 位随机数；旧单是 H2025… 等 CS 号。
+           每单一个子文件，按新单时间顺序编号：首次 / 第2次 / 第3次…；写记录时自动引入，表头标日期。 */
+        function isNewSystemBooking_(b) {
+          var id = String((b && (b.bookingId || b.id)) || "");
+          return /^B\d{13}/.test(id);
+        }
+        var HPI_LABELS_FRONT = ["Onset", "Cause", "Triggers", "Severity", "Nature", "Relieving", "Medications", "Surgery/accident history", "Treatment history"];
+        function complaintReasonOptionsFront_() {
+          var o = state.formOptions && state.formOptions.reasonForVisit;
+          if (Array.isArray(o) && o.length) return o;
+          return ["Relieve pain", "Relieve tension", "Relieve stress", "Relieve anxiety", "Improve mobility", "Improve quality of life (sleep, mood, etc.)", "Relaxation", "Other"];
+        }
+        /* v118：解析预约主诉字符串（与后端 parseComplaintString_ 同口径：';' 切段；
+           与主诉选项一致或 'Other: ' 开头 → 主诉选项；'标签: 值' 且标签是 9 项之一 → 现病史；
+           其余段是上一现病史字段的续写，否则当主诉选项）。 */
+        function parseComplaintStringFront_(complaint) {
+          var reasons = [], hpi = {}, lastLabel = "";
+          var opts = complaintReasonOptionsFront_();
+          String(complaint || "").split(";").forEach(function (raw) {
+            var part = String(raw || "").trim();
+            if (!part) return;
+            if (opts.indexOf(part) >= 0 || part.indexOf("Other: ") === 0) { reasons.push(part); lastLabel = ""; return; }
+            var colon = part.indexOf(":");
+            if (colon > 0) {
+              var label = part.slice(0, colon).trim();
+              if (HPI_LABELS_FRONT.indexOf(label) >= 0) { hpi[label] = part.slice(colon + 1).trim(); lastLabel = label; return; }
+            }
+            if (lastLabel) hpi[lastLabel] = (hpi[lastLabel] + "; " + part).trim();
+            else reasons.push(part);
+          });
+          return { reasons: reasons, hpi: hpi };
+        }
+        function splitCsvFront_(s) {
+          return String(s || "").split(",").map(function (x) { return String(x || "").trim(); }).filter(function (x) { return x !== ""; });
+        }
+        /* v118：主诉解析结果 → 问诊表字段预填（只有首次就诊的主诉进主诉栏；Severity/Nature 没有对应的问诊表字段，不进表，仍留在主诉串与病历现病史里）。 */
+        function complaintToIntakePrefill_(parsed) {
+          var p = parsed || { reasons: [], hpi: {} };
+          var h = p.hpi || {};
+          var out = {};
+          if (p.reasons && p.reasons.length) {
+            out.chiefComplaint = p.reasons.join("; ");
+            out.reasonForVisit = p.reasons.slice();
+          }
+          if (String(h["Onset"] || "").trim()) out.painOnset = String(h["Onset"]).trim();
+          if (String(h["Cause"] || "").trim()) out.painCause = String(h["Cause"]).trim();
+          if (String(h["Triggers"] || "").trim()) out.aggravatingFactors = splitCsvFront_(h["Triggers"]);
+          if (String(h["Relieving"] || "").trim()) out.relievingFactors = splitCsvFront_(h["Relieving"]);
+          if (String(h["Medications"] || "").trim()) out.medications = String(h["Medications"]).trim();
+          if (String(h["Surgery/accident history"] || "").trim()) out.surgeries = String(h["Surgery/accident history"]).trim();
+          if (String(h["Treatment history"] || "").trim()) {
+            out.treatedBefore = "Yes";
+            out.otherProviders = splitCsvFront_(h["Treatment history"]);
+          }
+          return out;
+        }
+        /* v118：把预填值合并进问诊表内容副本——只填空字段，已有值不动；不改原对象（编辑表单比对原内容才能算出 diff 正常保存）。 */
+        function applyComplaintPrefill_(c, prefill) {
+          var out = {};
+          Object.keys(c || {}).forEach(function (k) { out[k] = c[k]; });
+          if (!prefill) return out;
+          Object.keys(prefill).forEach(function (k) {
+            var v = prefill[k];
+            if (v === undefined || v === null || v === "") return;
+            var cur = out[k];
+            var empty = cur === undefined || cur === null || cur === "" || (Array.isArray(cur) && cur.length === 0);
+            if (!empty) return;
+            out[k] = Array.isArray(v) ? v.slice() : v;
+          });
+          return out;
+        }
+        /* v118：某病人的全部预约（与 mostRecentComplaint 同口径收集、去重）。 */
+        function patientAppointmentsAll_(email) {
+          var emailKey = String(email || (typeof patientPanel !== "undefined" && patientPanel.email) || "").trim().toLowerCase();
+          var seen = {};
+          var appts = [];
+          function collect(list) {
+            (list || []).forEach(function (a) {
+              var id = a.bookingId || a.id || "";
+              if (id) { if (seen[id]) return; seen[id] = 1; }
+              appts.push(a);
+            });
+          }
+          if (emailKey && typeof patientPanel !== "undefined" && emailKey === String(patientPanel.email || "").trim().toLowerCase()) {
+            collect((patientPanel.data && patientPanel.data.appointments) || []);
+          }
+          if (emailKey) {
+            [state.bookings, state.weekBookings].forEach(function (list) {
+              (list || []).forEach(function (a) {
+                if (String(a.email || "").trim().toLowerCase() !== emailKey) return;
+                var id = a.bookingId || a.id || "";
+                if (id) { if (seen[id]) return; seen[id] = 1; }
+                appts.push(a);
+              });
+            });
+          }
+          return appts;
+        }
+        /* v118：新单的就诊子文件条目——只含自建系统新单（旧单维持原样不进表），跳过已取消/爽约；
+           按日期升序编号：第 1 单标识“首次”，之后“第2次 / 第3次…”；每条带原预约对象，点标题可打开那次预约。 */
+        function visitLabel_(n) { return n <= 1 ? "首次" : "第" + n + "次"; }
+        function visitEntriesFor_(appointments) {
+          var list = (appointments || []).filter(function (a) {
+            if (!isNewSystemBooking_(a)) return false;
+            var st = String(a.status || "");
+            if (st === "已取消" || st.toLowerCase() === "cancelled" || st === "未到诊") return false;
+            return true;
+          });
+          list.sort(function (x, y) { return (x.date < y.date) ? -1 : (x.date > y.date) ? 1 : 0; });
+          return list.map(function (a, i) {
+            return {
+              n: i + 1, label: visitLabel_(i + 1),
+              bookingId: a.bookingId || a.id || "",
+              date: a.date || "", clinic: a.clinic || "", service: a.type || "",
+              complaint: String(a.complaint || "").trim(),
+              booking: a
+            };
+          });
+        }
+        function visitEntryForBooking_(entries, bookingId) {
+          var id = String(bookingId || "");
+          for (var i = 0; i < (entries || []).length; i++) {
+            if (String(entries[i].bookingId || "") === id) return entries[i];
+          }
+          return null;
+        }
+        /* v118：主诉解析结果 → 展示用的行（主诉选项一行 + 9 项现病史按固定顺序各一行，只留填了的）。 */
+        function complaintDisplayLines_(parsed) {
+          var lines = [];
+          var p = parsed || { reasons: [], hpi: {} };
+          if (p.reasons && p.reasons.length) lines.push(p.reasons.join("; "));
+          HPI_LABELS_FRONT.forEach(function (label) {
+            var v = String((p.hpi || {})[label] || "").trim();
+            if (v) lines.push(label + ": " + v);
+          });
+          return lines;
+        }
+        /* v118：问诊表里的就诊子文件区——每单一个子文件，表头标日期与次数（首次 / 第2次…），点“查看预约”打开那次预约。 */
+        var lastFollowupEntries = [];
+        function followupSubfilesHtml_(entries) {
+          if (!entries || !entries.length) return "";
+          var sorted = entries.slice().sort(function (x, y) { return (x.date < y.date) ? 1 : (x.date > y.date) ? -1 : 0; });
+          var h = '<div class="fu-subfiles"><h3 style="margin:16px 0 4px;font-size:15px;">Follow-up Notes · 就诊记录（自动生成）</h3>' +
+            '<p style="color:var(--ink-soft);font-size:13px;margin:0 0 4px;">每次新预约的主诉自动记在这里；旧单（ClinicSense 迁过来的）维持原样，不在这里补记。点“查看预约”可打开那次预约。</p>';
+          sorted.forEach(function (e, idx) {
+            var lines = complaintDisplayLines_(parseComplaintStringFront_(e.complaint));
+            var body = lines.length ? lines.map(function (ln) { return escHtml(ln); }).join("<br>") : "（本次预约没有填主诉）";
+            h += '<details' + (idx === 0 ? ' open' : '') + ' class="fu-subfile">' +
+              '<summary><b>' + escHtml(e.label) + ' · ' + escHtml(e.date || "") + '</b> · ' + escHtml(e.clinic || "") + ' · ' + escHtml(e.service || "") +
+              ' <button type="button" class="fu-open-btn" data-fu-booking="' + escAttr(e.bookingId || "") + '">查看预约 ›</button></summary>' +
+              '<div class="fu-body">' + body + '</div></details>';
+          });
+          return h + "</div>";
+        }
+        /* v118：问诊表里当前病人的就诊子文件区（首次主诉也用来预填主诉栏空字段）+ 记下条目供链接跳转用。 */
+        function intakeFollowupSection_(email) {
+          var entries = visitEntriesFor_(patientAppointmentsAll_(email));
+          lastFollowupEntries = entries;
+          return followupSubfilesHtml_(entries);
+        }
+        function intakeFollowupPrefill_(email) {
+          var entries = visitEntriesFor_(patientAppointmentsAll_(email));
+          if (!entries.length || !entries[0].complaint) return null;
+          return complaintToIntakePrefill_(parseComplaintStringFront_(entries[0].complaint));
+        }
+        function wireIntakeFollowupLinks_() {
+          var root = $("form-view-body");
+          if (!root) return;
+          var byId = {};
+          lastFollowupEntries.forEach(function (e) { byId[e.bookingId] = e; });
+          root.querySelectorAll("[data-fu-booking]").forEach(function (btn) {
+            btn.addEventListener("click", function (ev) {
+              ev.preventDefault();
+              ev.stopPropagation();
+              var e = byId[btn.getAttribute("data-fu-booking")];
+              if (e && e.booking) {
+                $("form-view-modal").classList.remove("show");
+                currentViewForm = null;
+                intakeEditShown = false;
+                insuranceEditShown = false;
+                openUnifiedPage(e.booking.email, e.booking.name, e.booking);
+              }
+            });
+          });
+        }
+
         /* v36：展开详情的共用 builder——列表行与日历/周视图就地展开共用同一份，不另写一套；
            操作成功后调 refreshAdminData（轻量刷新，不清空视图、不显示“正在加载…”） */
         function buildBookingDetail(b) {
           var cancelled = (b.status || "") === "已取消" || (b.status || "").toLowerCase() === "cancelled";
           var noshow = (b.status || "") === "未到诊";
+          /* v118：本单在新单就诊子文件里的编号（旧单没有，不显示；写记录时自动引入这单的 follow-up note，表头标日期） */
+          var detailEntries = visitEntriesFor_(patientAppointmentsAll_(b.email));
+          var detailEntry = visitEntryForBooking_(detailEntries, b.bookingId || b.id);
           var detail = document.createElement("div");
           detail.className = "appt-detail";
           detail.innerHTML =
@@ -6015,6 +6211,7 @@
              没问诊表可查时才直接写“（未填）”。 */
           var intakePending = !effComplaint && b.forms && b.forms.intake && b.forms.intake.formId;
           meta.push("主诉：" + (effComplaint || (intakePending ? "加载中…" : "（未填）")));
+          if (detailEntry) meta.push("就诊：" + detailEntry.label + " · " + (detailEntry.date || ""));
           meta.push((b.promoCode ? "优惠码 " + b.promoCode + " · " : "") + (Number(b.originalPrice) > Number(b.finalPrice) ? "原价 $" + b.originalPrice + " · " : "") + "应付 $" + b.finalPrice);
           /* v11：取消类型与取消费用（W/X/Y 列） */
           if (b.cancelType) {
@@ -6421,6 +6618,13 @@
             tnLabel.className = "note-label";
             tnLabel.textContent = "治疗记录";
             tnWrap.appendChild(tnLabel);
+            /* v118：写记录时自动引入这单的 follow-up note（表头标日期与次数） */
+            if (detailEntry && detailEntry.complaint) {
+              var fuDiv = document.createElement("div");
+              fuDiv.className = "intake-complaint";
+              fuDiv.innerHTML = "<b>Follow-up note · " + escHtml(detailEntry.date || "") + "（" + escHtml(detailEntry.label) + "）</b><br>" + escHtml(detailEntry.complaint).split("; ").join("<br>");
+              tnWrap.appendChild(fuDiv);
+            }
             var tnTa = document.createElement("textarea");
             tnTa.placeholder = "本次治疗做了什么、用的穴位/手法、病人反应…";
             tnTa.value = "";
@@ -9060,7 +9264,7 @@
         /* v100：拼合并文档 HTML——在病历 HTML（英文）基础上，左栏追加问诊表区、右栏追加治疗同意与
            隐私同意区、再追加选中预约的治疗记录（每单一段；无记录的注明“无治疗记录”）。
            结构与 buildNoteRecordHtml 一致（h1/h2/meta + .np-cols），可直接复用 PDF/Word/打印解析器。 */
-        function buildCombinedRecordHtml(noteHtml, intakeText, treatmentText, privacyText, selectedNotes) {
+        function buildCombinedRecordHtml(noteHtml, intakeText, treatmentText, privacyText, selectedNotes, followups) {
           var doc = new DOMParser().parseFromString(noteHtml, "text/html");
           var cols = doc.querySelectorAll(".np-cols > .np-col");
           var left = cols[0], right = cols[1];
@@ -9079,6 +9283,11 @@
           (selectedNotes || []).forEach(function (sn) {
             var title = "Treatment Notes — " + (sn.date || "") + " " + (sn.service || "");
             addSection(right, title, sn.text || "(No treatment notes recorded)");
+          });
+          /* v118：选中预约里的新单，自动带入按次编号的 follow-up note（旧单维持原样，只留治疗记录） */
+          (followups || []).forEach(function (fu) {
+            var title = "Follow-up Note — " + (fu.date || "") + " " + (fu.service || "") + " (" + (fu.label || "") + ")";
+            addSection(right, title, fu.text || "(No complaint recorded)");
           });
           return doc.body.innerHTML;
         }
@@ -9167,8 +9376,19 @@
               });
             });
             selected.sort(function (x, y) { return (x.date < y.date) ? 1 : -1; });
+            /* v118：选中预约里的新单，自动带入按次编号的 follow-up note（旧单维持原样，只留治疗记录） */
+            var allEntries = visitEntriesFor_(appts);
+            var entryById = {};
+            allEntries.forEach(function (e) { entryById[e.bookingId] = e; });
+            var followups = [];
+            combinedState.selectedIds.forEach(function (id) {
+              var e = entryById[id];
+              if (!e) return;
+              followups.push({ date: e.date, service: e.service, label: e.label, text: e.complaint });
+            });
+            followups.sort(function (x, y) { return (x.date < y.date) ? 1 : -1; });
             var noteHtml = buildNoteRecordHtml("en");
-            var html = buildCombinedRecordHtml(noteHtml, intakeText, treatText, privText, selected);
+            var html = buildCombinedRecordHtml(noteHtml, intakeText, treatText, privText, selected, followups);
             combinedState.html = html;
             $("combined-body").innerHTML = html;
           }).catch(function () {
@@ -9714,6 +9934,8 @@
           return g + (o.trim() ? " (" + o + ")" : "");
         }
         function intakeTableHtml(c, topComplaint) {
+          /* v118：首次新单的主诉预填进主诉栏空字段（只填空，已有值不动；只读展示，不写表，保存时才落盘） */
+          c = applyComplaintPrefill_(c, intakeFollowupPrefill_((typeof currentViewForm !== "undefined" && currentViewForm && currentViewForm.email) || ""));
           var h = intakeHeaderHtml(c);
           /* ① 主诉与来诊原因（绿，首位；主诉已在顶部横幅显示的不再重复） */
           var s1 = "";
@@ -9821,6 +10043,8 @@
             var tc = intakeTopComplaint_(c);
             var topComplaint = tc ? tc.text : "";
             if (topComplaint) h += intakeTopComplaintHtml(tc);
+            /* v118：就诊子文件区（每次新预约一个子文件，首次 / 第2次…，表头标日期） */
+            h += intakeFollowupSection_(f.email || "");
             h += intakeTableHtml(c, topComplaint);
           } else {
             h = '<dl class="form-view-dl">';
@@ -9836,6 +10060,7 @@
           /* v103：空问诊表也显示表头（11 项全“—”），不盖成“（无内容）”；非问诊表无内容时才显示该提示 */
           if (!keys.length && f.formType !== "intake") h = "<p style=\"color:var(--ink-soft);\">（无内容）</p>";
           $("form-view-body").innerHTML = h;
+          wireIntakeFollowupLinks_(); /* v118：子文件“查看预约”按钮 */
           intakeApplyOnlineTranslations(); /* v104：中文模式下自由文字字段逐条在线翻（不阻塞界面） */
         }
         /* v117：表单加载成功后的渲染（viewForm 与保存后重拉共用）。 */
@@ -10090,7 +10315,8 @@
         /* v117：原地直接改——把当前问诊表渲染成可改表单（上下保存条都显示，语言切换隐藏）。 */
         function renderIntakeEditForm(f) {
           if (!f || f.formType !== "intake" || !canDo("intakeEdit")) return;
-          var c = f.content || {};
+          /* v118：首次新单的主诉预填进主诉栏空字段（只填空，已有值不动；点保存才落盘，diff 按原内容算） */
+          var c = applyComplaintPrefill_(f.content || {}, intakeFollowupPrefill_(f.email || ""));
           intakeEditPrevKey = "previousAcupuncture";
           for (var i = 0; i < INTAKE_PREV_ACUPUNCTURE_KEYS.length; i++) {
             if (String(c[INTAKE_PREV_ACUPUNCTURE_KEYS[i]] || "").trim()) { intakeEditPrevKey = INTAKE_PREV_ACUPUNCTURE_KEYS[i]; break; }
@@ -10107,7 +10333,9 @@
           $("form-view-edit-err-bottom").classList.remove("show");
           $("form-view-edit-ok-bottom").classList.remove("show");
           /* v100-fix2：编辑表单顶部同样显示主诉横幅（最近一次预约优先），与只读表一致 */
-          $("form-view-body").innerHTML = intakeTopComplaintHtml(intakeTopComplaint_(c)) + buildIntakeEditHtml(c);
+          /* v118：就诊子文件区（每次新预约一个子文件，首次 / 第2次…，表头标日期） */
+          $("form-view-body").innerHTML = intakeTopComplaintHtml(intakeTopComplaint_(c)) + intakeFollowupSection_(f.email || "") + buildIntakeEditHtml(c);
+          wireIntakeFollowupLinks_();
         }
         /* v117：问诊表保存成功后——清掉按邮箱缓存的主诉（v100-fix2），否则统一页面页眉还显示旧主诉；
            再刷新病人面板（病人资料库同步值立即显示；v112 竞态守卫在 refreshPatientPanel 里）。 */
