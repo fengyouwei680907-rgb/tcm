@@ -1730,7 +1730,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v130";
+        var APP_VERSION = "v131";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -10155,6 +10155,8 @@
           painOnsetType: "Onset of pain", otherPractitioners: "Other healthcare practitioners seen",
           painAggravatedBy: "Pain brought on or made worse by", painRelievedBy: "Pain feels better with",
           painPrevents: "Pain prevents participation in",
+          /* v131：主诉 Severity/Nature 进问诊表（后端补写 + 前端两键；旧数据缺键只读表显示“—”） */
+          painSeverity: "Pain severity", painNature: "Pain nature",
           medications: "Current medications", allergies: "Allergies", surgeries: "Surgeries / serious accidents",
           conditions: "Health conditions", conditionsOther: "Other conditions",
           pregnant: "Pregnant or possibly pregnant", menopause: "Menopause status", menstruation: "Menstruation",
@@ -10647,6 +10649,12 @@
           var pParts = [];
           if (intakeTextOf(c.painLeast).trim()) pParts.push(intakeL("best") + " " + intakeTextOf(c.painLeast));
           if (pParts.length) s2 += intakeRow("Pain at its best (0–10)", pParts.join(" · "), "intake-hl");
+          /* v131：主诉 Severity/Nature——只在 Pain 区有内容（其他疼痛键或两键本身有值）时才追加两行，
+             缺键显示“—”，不报错；无任何疼痛键时 Pain 区整个缺席（v103-B1/C2 口径不变）。 */
+          if (s2 || intakeTextOf(c.painSeverity).trim() || intakeTextOf(c.painNature).trim()) {
+            s2 += intakeRow("Pain severity", c.painSeverity, "intake-hl", true);
+            s2 += intakeRow("Pain nature", c.painNature, "intake-hl", true);
+          }
           s2 += intakeChipsRow("Pain sensations", c.painSensations, "intake-hl");
           /* v129：painPattern 已在 §1“Time pattern of pain”行显示，此处去掉，避免重复 */
           s2 += intakeRow("Pain began", c.painOnset, "");
@@ -10676,6 +10684,8 @@
             "chiefComplaint", "reasonForVisit", "treatedBefore", "goals",
             "painLocation", "painNow", "painWorst", "painLeast", "painSensations", "painPattern", "painOnset", "painCause",
             "otherProviders", "aggravatingFactors", "relievingFactors",
+            /* v131：Severity/Nature 已在 §2 展示，不再进“其他补充”兜底 */
+            "painSeverity", "painNature",
             /* v129：Reason For Visit 新键已在 §1 展示，不再进“其他补充”兜底 */
             "painArea", "painAreaX", "painAreaY", "painBest", "painFeel", "painWorstTime", "painVaryFreq", "painStartDate", "painIncident",
             "painOnsetType", "otherPractitioners", "painAggravatedBy", "painRelievedBy", "painPrevents",
@@ -10790,9 +10800,12 @@
           renderIntakeLangBtn();
           /* v117：原地直接改，改的地方就是看的地方（2026-12-07 用户定）——问诊表 + 管理者/医生、
              保险授权 + 管理者/前台，打开即是可改表单，不用点编辑按钮、不用去病人信息区改；
-             前台看问诊表、医生看保险授权时仍是只读展示。 */
+             前台看问诊表、医生看保险授权时仍是只读展示。
+             v131：已提交的治疗同意 / 隐私同意 / 收费授权 + 管理者/医生，打开即是 v130 空白同意书
+             编辑器（用现有内容预填），改完点保存走 savePatientForm 原地更新；前台仍只读。 */
           if (f.formType === "intake" && canDo("intakeEdit")) renderIntakeEditForm(f);
           else if (f.formType === "insurance" && canDo("insuranceEdit")) renderInsuranceEditForm(f);
+          else if ((f.formType === "consent-treatment" || f.formType === "consent-privacy" || f.formType === "policies") && canDo("intakeEdit")) renderBlankConsentForm(f);
           else renderFormViewBody(f);
         }
         function viewForm(formId, shortLabel) {
@@ -10879,6 +10892,9 @@
             { key: "painNow", label: "Pain now (0–10)", type: "text" },
             { key: "painWorst", label: "Pain worst (0–10)", type: "text" },
             { key: "painLeast", label: "Pain least (0–10)", type: "text" },
+            /* v131：主诉 Severity/Nature 进问诊表（后端从预约主诉补写） */
+            { key: "painSeverity", label: "Pain severity", type: "text" },
+            { key: "painNature", label: "Pain nature", type: "text" },
             { key: "painSensations", label: "Pain sensations (comma-separated)", type: "csv" },
             { key: "painPattern", label: "Time pattern", type: "text" },
             { key: "painOnset", label: "Pain began", type: "text" },
@@ -11173,29 +11189,43 @@
             { key: "relationshipToMember", label: "Your relationship to the plan member", type: "select", optsKey: "relationship", fallback: ["Self", "Spouse", "Child", "Other"] }
           ]
         };
-        function buildBlankConsentHtml(formType) {
+        /* v131：已提交表单复用本编辑器时用现有 content 预填（checks 按值勾选、text/select/date 按值填；
+           select 当前值不在选项里时追加“原值”选项，保存时不丢值；与问诊表编辑器同做法）。
+           空白新建时 content={}、signature=""，与原来行为一致。 */
+        function buildBlankConsentHtml(formType, content, signature) {
+          var c = content || {};
           var h = "";
           (BLANK_CONSENT_FIELDS[formType] || []).forEach(function (f) {
             var opts = f.options || (f.optsKey && state.formOptions && state.formOptions[f.optsKey]) || f.fallback || [];
+            var cur = c[f.key];
+            var curArr = Array.isArray(cur) ? cur : [];
             h += '<div class="field"><label>' + escHtml(f.label) + '</label>';
             if (f.type === "checks") {
               h += '<div class="check-grid">';
               opts.forEach(function (r) {
-                h += '<label><input type="checkbox" data-bf-key="' + f.key + '" value="' + escAttr(r) + '" />' + escHtml(r) + '</label>';
+                h += '<label><input type="checkbox" data-bf-key="' + f.key + '" value="' + escAttr(r) + '"' + (curArr.indexOf(r) >= 0 ? ' checked' : '') + ' />' + escHtml(r) + '</label>';
+              });
+              /* 已提交内容里有选项表之外的勾选项时，追加为已勾选项（保存时不丢值） */
+              curArr.forEach(function (v) {
+                if (String(v || "").trim() && opts.indexOf(v) < 0) {
+                  h += '<label><input type="checkbox" data-bf-key="' + f.key + '" value="' + escAttr(v) + '" checked />' + escHtml(v) + '（原值）</label>';
+                }
               });
               h += '</div>';
             } else if (f.type === "select") {
+              var curStr = String(cur === undefined || cur === null ? "" : cur);
               h += '<select data-bf-key="' + f.key + '"><option value="">— Select —</option>';
-              opts.forEach(function (r) { h += '<option value="' + escAttr(r) + '">' + escHtml(r) + '</option>'; });
+              opts.forEach(function (r) { h += '<option value="' + escAttr(r) + '"' + (curStr === r ? ' selected' : '') + '>' + escHtml(r) + '</option>'; });
+              if (curStr && opts.indexOf(curStr) < 0) h += '<option value="' + escAttr(curStr) + '" selected>' + escHtml(curStr) + '（原值）</option>';
               h += '</select>';
             } else if (f.type === "date") {
-              h += '<input type="date" data-bf-key="' + f.key + '" value="" />';
+              h += '<input type="date" data-bf-key="' + f.key + '" value="' + escAttr(String(cur === undefined || cur === null ? "" : cur)) + '" />';
             } else {
-              h += '<input type="text" data-bf-key="' + f.key + '" value="" />';
+              h += '<input type="text" data-bf-key="' + f.key + '" value="' + escAttr(String(cur === undefined || cur === null ? "" : cur)) + '" />';
             }
             h += '</div>';
           });
-          h += '<div class="field"><label>签名 Signature（请填病人姓名） *</label><input type="text" data-bf-signature value="" placeholder="病人姓名" /></div>';
+          h += '<div class="field"><label>签名 Signature（请填病人姓名） *</label><input type="text" data-bf-signature value="' + escAttr(String(signature || "")) + '" placeholder="病人姓名" /></div>';
           return h;
         }
         function collectBlankConsentForm() {
@@ -11215,16 +11245,21 @@
         function renderBlankConsentForm(f) {
           if (!f || !BLANK_CONSENT_FIELDS[f.formType]) return;
           blankFormShown = true;
+          /* v131：已提交表单（有 id 且非新建）用现有内容预填、签名栏填现有签名，提示换成已提交文案；
+             空白新建仍是空表单 + 原提示。 */
+          var submitted = !!(f.id && !f.isNew);
           $("form-view-edit-bar").style.display = "";
           $("form-view-edit-bar-bottom").style.display = "";
-          $("form-view-edit-note").textContent = "这是空白表单，填完点保存。签名必填；收费授权须勾选“我理解取消政策”。";
+          $("form-view-edit-note").textContent = submitted
+            ? "已提交的表单，改完点保存。签名必填；收费授权须勾选“我理解取消政策”。"
+            : "这是空白表单，填完点保存。签名必填；收费授权须勾选“我理解取消政策”。";
           $("form-view-edit-save").textContent = "保存表单";
           $("form-view-edit-save-bottom").textContent = "保存表单";
           $("form-view-edit-err").classList.remove("show");
           $("form-view-edit-ok").classList.remove("show");
           $("form-view-edit-err-bottom").classList.remove("show");
           $("form-view-edit-ok-bottom").classList.remove("show");
-          $("form-view-body").innerHTML = buildBlankConsentHtml(f.formType);
+          $("form-view-body").innerHTML = buildBlankConsentHtml(f.formType, submitted ? (f.content || {}) : {}, submitted ? (f.signature || "") : "");
         }
         function saveBlankConsentForm() {
           if (!currentViewForm || !blankFormShown) return;
@@ -11236,7 +11271,8 @@
           }
           function clearFail() { err.classList.remove("show"); errB.classList.remove("show"); }
           function clearOk() { $("form-view-edit-ok").classList.remove("show"); $("form-view-edit-ok-bottom").classList.remove("show"); }
-          if (currentViewForm.id && !currentViewForm.isNew) return fail("这份表单已提交，如需修改请重新打开。");
+          /* v131：已提交表单不再拒绝——后端 savePatientForm 按邮箱+姓名+类型找到即原地更新，
+             找不到才新建；isNew 的新建流程不变。 */
           var sigEl = document.querySelector('#form-view-body [data-bf-signature]');
           var signature = sigEl ? String(sigEl.value || "").trim() : "";
           if (!signature) return fail("请签名。");
