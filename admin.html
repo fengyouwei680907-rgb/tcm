@@ -985,15 +985,15 @@
         <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">个别病人管理：限制网上预约、预付要求与余额。只针对个别病人，后台操作。预付的钱由病人先交到诊所（e-Transfer 或到店付），这里确认后充进余额；约上时自动从余额扣本次费用，取消或爽约按取消费规则退回。</p>
         <form id="patient-search-form" novalidate>
           <div class="field">
-            <label for="pt-q">搜索病人（姓名或邮箱）</label>
-            <input type="text" id="pt-q" placeholder="例：张三 或 zhang@example.com" />
+            <label for="pt-q">搜索病人（姓名 / 电话 / 邮箱）</label>
+            <input type="text" id="pt-q" placeholder="例：张三 或 519-555-0100 或 zhang@example.com" />
           </div>
           <button type="submit" class="submit-btn" id="pt-search-btn">搜索</button>
           <p class="err" id="pt-err"></p>
         </form>
         <h3 style="margin:20px 0 8px;font-size:16px;">搜索结果</h3>
         <div id="patients-list"></div>
-        <div class="empty" id="patients-empty">输入姓名或邮箱搜索病人。</div>
+        <div class="empty" id="patients-empty">输入姓名、电话或邮箱搜索病人。</div>
       </div>
 
       <div class="card" id="patient-db-card">
@@ -1730,7 +1730,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v129";
+        var APP_VERSION = "v130";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -5220,6 +5220,89 @@
           not_found: "找不到这个病人。",
           busy_retry: "系统正忙，请再试一次。"
         };
+        /* v130：病人信息区姓名/电话/邮箱原地改用的输入框（data-pp-contact=字段键，供保存时取值）。 */
+        function ppContactInput(key, value) {
+          var el = document.createElement("input");
+          el.type = key === "email" ? "email" : (key === "phone" ? "tel" : "text");
+          el.setAttribute("data-pp-contact", key);
+          el.value = (value === undefined || value === null) ? "" : String(value);
+          el.style.cssText = "width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:14px;";
+          return el;
+        }
+        var PP_CONTACT_ERR = {
+          not_found: "找不到这个病人。",
+          email_conflict: "这个邮箱已是另一位病人的资料，请先核对，不要合并。",
+          phone_conflict: "这个电话已是另一位病人的资料，请先核对，不要合并。",
+          invalid_email: "邮箱格式不对，请检查。",
+          invalid_phone: "电话格式不对，请检查。",
+          missing_name: "请填姓名。",
+          busy_retry: "系统正忙，请再试一次。"
+        };
+        /* v130：原地改姓名/电话/邮箱的保存——只发改动过的字段，走 updatePatient（后端按
+           当前身份邮箱+姓名+电话定位病人行）。撞号（email_conflict / phone_conflict）时只在
+           行内提示、不自动合并、不改任何行；改姓名不同步预约行（这里不调任何预约接口）。 */
+        function savePatientContact() {
+          var pt = (patientPanel.data && patientPanel.data.patient) || null;
+          if (!canDo("patients") || !pt) return;
+          var err = $("pp-contact-err");
+          function fail(msg) { err.textContent = msg; err.classList.add("show"); }
+          function val(key) {
+            var el = document.querySelector('[data-pp-contact="' + key + '"]');
+            return el ? el.value.trim() : "";
+          }
+          var newName = val("name");
+          var newPhone = val("phone");
+          var newEmail = val("email");
+          if (!newName) return fail("请填姓名。");
+          if (newEmail && newEmail.indexOf("@") < 0) return fail("邮箱格式不对，请检查。");
+          if (newPhone && String(newPhone).replace(/\D/g, "").length < 7) return fail("电话格式不对，请检查。");
+          var oldName = (pt.name || patientPanel.name || "").trim();
+          var oldPhone = String(pt.phone || "").trim();
+          var oldEmail = String(pt.email || patientPanel.email || "").trim();
+          if (newName === oldName && newPhone === oldPhone && newEmail === oldEmail) return fail("没有改动，不用保存。");
+          var btn = $("pp-contact-save");
+          btn.disabled = true;
+          btn.textContent = "保存中…";
+          err.classList.remove("show");
+          $("pp-contact-ok").classList.remove("show");
+          var postBody = {
+            action: "updatePatient", email: oldEmail, name: oldName, phone: oldPhone,
+            sessionToken: getSession()
+          };
+          if (newName !== oldName) postBody.newName = newName;
+          if (newPhone !== oldPhone) postBody.newPhone = newPhone; /* 空字符串表示清空电话 */
+          if (newEmail !== oldEmail) postBody.newEmail = newEmail;
+          apiPost(postBody).then(function (res) {
+            btn.disabled = false;
+            btn.textContent = "保存病人信息";
+            if (res && res.ok === true) {
+              /* 面板身份跟新值走（邮箱改了下次就按新邮箱拉），800ms 后重拉显示新值（与保险保存同口径） */
+              var saved = (res && res.patient) || {};
+              if (saved.name !== undefined) patientPanel.name = saved.name;
+              if (saved.email !== undefined) patientPanel.email = saved.email;
+              $("pp-contact-ok").classList.add("show");
+              setTimeout(function () {
+                if (patientPanel.email) { refreshPatientPanel(); return; }
+                /* 没邮箱的病人 refreshPatientPanel 拉不到：就地改本地病人行再重渲染 */
+                if (patientPanel.data && patientPanel.data.patient) {
+                  if (saved.name !== undefined) patientPanel.data.patient.name = saved.name;
+                  if (saved.phone !== undefined) patientPanel.data.patient.phone = saved.phone;
+                  if (saved.email !== undefined) patientPanel.data.patient.email = saved.email;
+                  renderPatientPanel(patientPanel.data);
+                }
+              }, 800);
+            } else if (res && (isSessionError(res) || res.error === "forbidden")) {
+              handleAdminError(res, "保存失败");
+            } else {
+              fail(PP_CONTACT_ERR[(res && res.error) || ""] ||
+                ("保存失败" + (res && res.error ? "：" + res.error : "，请再试一次。")));
+            }
+          }).catch(function () {
+            btn.disabled = false;
+            btn.textContent = "保存病人信息";
+            fail("网络异常，病人信息没有保存，请再试一次。");
+          });
+        }
         /* v117：原地改保险信息的保存——读病人信息区六个输入框 + 授权勾选，走 updateInsurance
            （校验与 v110 弹窗流程相同：公司/保险号必填；已有表单可取消勾选撤销授权，无表单时新建仍须勾选）。
            成功显示“已保存 ✓”，800ms 后重拉病人面板（保险区与保险授权表单都显示新值）。 */
@@ -5320,6 +5403,9 @@
              管理者/前台看到的是输入框，改完点网格下的“保存保险信息”；医生看到只读文字。
              没邮箱或病人不在资料表里时不给改（后端 updateInsurance 本来就需要邮箱与病人行）。 */
           var insEditable = canDo("insuranceEdit") && !!patientPanel.email && !!pt;
+          /* v130：姓名/电话/邮箱原地改（管理者+医生；前台只读）。只对资料表里已有的病人放开，
+             没进资料表（pt 为空）的不给改——身份（邮箱/姓名）对不上时后端无法定位病人行。 */
+          var contactEditable = canDo("patients") && !!pt;
           var rows;
           if (state.role === "前台") {
             /* v96：前台也能看保险信息（用户令：点开病人名显示保险公司/保险号/团体号）；
@@ -5331,8 +5417,8 @@
                旧病人没有姓/名拆分时，持有人姓/名按 policyholderName 第一个空格拆显示。 */
             var holderSplit = splitHolderName_(pt.policyholderName);
             rows = [
-              ["姓名", pt.name], ["名", pt.firstName], ["姓", pt.lastName],
-              ["电话", pt.phone], ["住宅电话", pt.homePhone], ["工作电话", pt.workPhone], ["邮箱", pt.email],
+              ["姓名", pt.name, null, "name"], ["名", pt.firstName], ["姓", pt.lastName],
+              ["电话", pt.phone, null, "phone"], ["住宅电话", pt.homePhone], ["工作电话", pt.workPhone], ["邮箱", pt.email, null, "email"],
               ["年龄", pt.age], ["性别", pt.gender], ["婚姻状况", pt.maritalStatus],
               ["生日", pt.dateOfBirth], ["职业", pt.occupation], ["就业状况", pt.employmentStatus],
               ["地址", pt.address], ["城市", pt.city], ["省/州", pt.province], ["国家", pt.country], ["邮编", pt.postalCode],
@@ -5356,6 +5442,9 @@
             grid.appendChild(k);
             if (insEditable && kv[2]) {
               grid.appendChild(ppInsInput(kv[2], kv[1]));
+            } else if (contactEditable && kv[3]) {
+              /* v130：姓名/电话/邮箱是输入框（data-pp-contact=字段键，供保存时取值）；其余行仍是只读文字 */
+              grid.appendChild(ppContactInput(kv[3], kv[1]));
             } else {
               var v = document.createElement("span");
               v.textContent = (kv[1] === undefined || kv[1] === null || kv[1] === "") ? "—" : String(kv[1]);
@@ -5394,6 +5483,28 @@
             insSaveRow.appendChild(insOk);
             infoFold.body.appendChild(insSaveRow);
           }
+          if (contactEditable) {
+            /* v130：姓名/电话/邮箱的保存行（与保险保存行同款式；保险不可改时也单独显示） */
+            var contactSaveRow = document.createElement("div");
+            contactSaveRow.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;";
+            var contactSaveBtn = document.createElement("button");
+            contactSaveBtn.type = "button";
+            contactSaveBtn.className = "submit-btn";
+            contactSaveBtn.id = "pp-contact-save";
+            contactSaveBtn.textContent = "保存病人信息";
+            contactSaveBtn.addEventListener("click", savePatientContact);
+            contactSaveRow.appendChild(contactSaveBtn);
+            var contactErr = document.createElement("p");
+            contactErr.className = "err";
+            contactErr.id = "pp-contact-err";
+            contactSaveRow.appendChild(contactErr);
+            var contactOk = document.createElement("p");
+            contactOk.className = "ok-note";
+            contactOk.id = "pp-contact-ok";
+            contactOk.textContent = "已保存 ✓";
+            contactSaveRow.appendChild(contactOk);
+            infoFold.body.appendChild(contactSaveRow);
+          }
           body.appendChild(infoFold.section);
           /* ---- v128：FORMS 表（ClinicSense FORMS 页式样：表名 + 最后更新日期，点开看内容） ----
              五份后台表单派生八行（Contact / Reason For Visit / Health History / Health Conditions
@@ -5427,7 +5538,14 @@
                 link.addEventListener("click", function () { viewForm(st.formId, fr[0]); });
                 tdName.appendChild(link);
               } else {
-                tdName.textContent = fr[0];
+                /* v130：没提交的行也是同款按钮，点开对应空白表单（保险授权开保险编辑表单，
+                   其余开对应空白表单）；整个 FORMS 区仍只管理者+医生可见（外层 canDo("patients") 门不变）。 */
+                var blankLink = document.createElement("button");
+                blankLink.type = "button";
+                blankLink.className = "pp-forms-link";
+                blankLink.textContent = fr[0];
+                blankLink.addEventListener("click", function () { openBlankForm(fr[1], fr[0]); });
+                tdName.appendChild(blankLink);
               }
               tr.appendChild(tdName);
               var tdDate = document.createElement("td");
@@ -8318,7 +8436,7 @@
           errEl.classList.remove("show");
           errEl.textContent = "";
           if (!q) {
-            errEl.textContent = "请输入姓名或邮箱再搜索。";
+            errEl.textContent = "请输入姓名、电话或邮箱再搜索。";
             errEl.classList.add("show");
             return;
           }
@@ -8344,7 +8462,7 @@
           var empty = $("patients-empty");
           empty.classList.toggle("hidden", patients.length > 0);
           if (!patients.length) {
-            empty.textContent = "没找到这个病人，请换个名字或邮箱再试。";
+            empty.textContent = "没找到这个病人，请换个名字、电话或邮箱再试。";
             return;
           }
           patients.forEach(function (pt) {
@@ -10664,6 +10782,7 @@
           currentViewForm = f;
           intakeEditShown = false;
           insuranceEditShown = false;
+          blankFormShown = false;
           $("form-view-edit-bar").style.display = "none";
           $("form-view-edit-bar-bottom").style.display = "none";
           /* v104：只有问诊表显示语言切换按钮（编辑模式下不显示，编辑按英文字段值） */
@@ -10696,7 +10815,7 @@
             $("form-view-modal").classList.remove("show");
           });
         }
-        $("form-view-close").addEventListener("click", function () { currentViewForm = null; intakeEditShown = false; insuranceEditShown = false; $("form-view-edit-bar-bottom").style.display = "none"; $("form-view-modal").classList.remove("show"); });
+        $("form-view-close").addEventListener("click", function () { currentViewForm = null; intakeEditShown = false; insuranceEditShown = false; blankFormShown = false; $("form-view-edit-bar-bottom").style.display = "none"; $("form-view-modal").classList.remove("show"); });
         /* v104：问诊表中英文切换——换语言、记 localStorage、直接重渲染当前表单 */
         $("form-view-lang").addEventListener("click", function () {
           setIntakeLang(intakeLang() === "zh" ? "en" : "zh");
@@ -10972,7 +11091,7 @@
           function clearFail() { err.classList.remove("show"); errB.classList.remove("show"); }
           function clearOk() { $("form-view-edit-ok").classList.remove("show"); $("form-view-edit-ok-bottom").classList.remove("show"); }
           var diff = diffIntakeEdit(collectIntakeEdit(), currentViewForm.content || {});
-          if (!Object.keys(diff).length) return fail("没有改动，不用保存。");
+          if (!Object.keys(diff).length) return fail(currentViewForm.isNew ? "请至少填写一项再保存。" : "没有改动，不用保存。");
           var btn = $("form-view-edit-save");
           var btnB = $("form-view-edit-save-bottom");
           btn.disabled = true;
@@ -10981,12 +11100,17 @@
           btnB.textContent = "保存中…";
           clearFail();
           clearOk();
-          apiPost({ action: "updateIntake", formId: currentViewForm.id, content: diff, sessionToken: getSession() }).then(function (res) {
+          /* v130：空白表单新建——走 savePatientForm（无 formId），不走 updateIntake。 */
+          var saveReq = currentViewForm.isNew
+            ? apiPost({ action: "savePatientForm", email: currentViewForm.email, name: currentViewForm.name, formType: "intake", content: diff, sessionToken: getSession() })
+            : apiPost({ action: "updateIntake", formId: currentViewForm.id, content: diff, sessionToken: getSession() });
+          saveReq.then(function (res) {
             btn.disabled = false;
             btnB.disabled = false;
             btn.textContent = "保存问诊表";
             btnB.textContent = "保存问诊表";
             if (res && res.ok === true) {
+              if (res.formId) { currentViewForm.id = res.formId; currentViewForm.isNew = false; }
               onIntakeSaved_(currentViewForm.email);
               /* 改动合并进当前表单内容，原地重渲染编辑表单显示新值（后端已读回核对过，不用再拉一次） */
               Object.keys(diff).forEach(function (k) { currentViewForm.content[k] = diff[k]; });
@@ -11007,13 +11131,170 @@
             fail("网络异常，问诊表没有保存，请再试一次。");
           });
         }
-        /* v117：上下两个保存按钮按当前在改的表单分发（问诊表 / 保险授权）。 */
+        /* v117：上下两个保存按钮按当前在改的表单分发（问诊表 / 保险授权 / v130 空白同意书）。 */
         function saveFormViewEdit() {
           if (intakeEditShown) saveIntakeEdit();
           else if (insuranceEditShown) saveInsuranceEdit();
+          else if (blankFormShown) saveBlankConsentForm();
         }
         $("form-view-edit-save").addEventListener("click", saveFormViewEdit);
         $("form-view-edit-save-bottom").addEventListener("click", saveFormViewEdit);
+
+        /* ---------- v130：FORMS 区“未提交”行点开空白表单 ----------
+           入口是 openBlankForm(formType, shortLabel)：按类型复用已有编辑器开空白版——
+           intake 复用 renderIntakeEditForm（问诊表编辑器，空内容），insurance 复用
+           renderInsuranceEditForm（保险编辑表单，空值状态，保存仍走 updateInsurance）；
+           consent-treatment / consent-privacy / policies 没有现成编辑器，用下面
+           BLANK_CONSENT_FIELDS 的通用空白编辑器（字段按 forms.html 同表单定义，
+           选项取 state.formOptions，取不到用内置表），保存走 savePatientForm。
+           保存成功后刷新病人面板，FORMS 行变成“已提交”带日期。 */
+        var blankFormShown = false;
+        var BLANK_CONSENT_FIELDS = {
+          "consent-treatment": [
+            { key: "sensitiveAreas", label: "I agree to treatment of these sensitive areas", type: "checks", optsKey: "sensitiveAreas", fallback: ["Breast(s)", "Chest wall muscles", "Upper inner thighs", "Buttocks"] },
+            { key: "notAgreedAreas", label: "I do NOT agree to treatment of the following sensitive areas (if any)", type: "text" }
+          ],
+          "consent-privacy": [
+            { key: "privacyUses", label: "Your information may be used to (select all that apply)", type: "checks", optsKey: "privacyUses", fallback: ["Provide acupuncture and TCM care", "Obtain payment for services", "Verify insurance coverage and submit claims", "Consult with other healthcare providers about your care", "Respond in an emergency", "Comply with the law"] },
+            { key: "lockboxInfo", label: "Do NOT share the following information with", type: "text" },
+            { key: "lockboxProvider", label: "Do NOT share with this provider (name)", type: "text" },
+            { key: "privacyConfirmations", label: "Please tick each box (select all that apply)", type: "checks", optsKey: "privacyConfirmations", fallback: ["I understand this form and have had a chance to ask questions.", "I understand I may withdraw my consent at any time.", "I understand that I am not required to sign this form, but without consent we may not be able to provide certain services."] }
+          ],
+          policies: [
+            { key: "paymentMethods", label: "How will you pay (select all that apply)", type: "checks", optsKey: "paymentMethods", fallback: ["Interac Debit", "E-transfer", "Cash"] },
+            { key: "cancellationUnderstood", label: "Cancellation policy", type: "checks", options: ["I understand the cancellation policy."] },
+            { key: "hasBenefits", label: "Do you have extended health benefits?", type: "select", options: ["Yes", "No"] },
+            { key: "directBilling", label: "Would you like us to bill your insurer directly?", type: "select", options: ["Yes", "No"] },
+            { key: "insuranceCompany", label: "Insurance company", type: "text" },
+            { key: "policyGroup", label: "Policy / group No.", type: "text" },
+            { key: "memberId", label: "Member ID", type: "text" },
+            { key: "planMemberName", label: "Plan member name", type: "text" },
+            { key: "planMemberDob", label: "Plan member date of birth", type: "date" },
+            { key: "relationshipToMember", label: "Your relationship to the plan member", type: "select", optsKey: "relationship", fallback: ["Self", "Spouse", "Child", "Other"] }
+          ]
+        };
+        function buildBlankConsentHtml(formType) {
+          var h = "";
+          (BLANK_CONSENT_FIELDS[formType] || []).forEach(function (f) {
+            var opts = f.options || (f.optsKey && state.formOptions && state.formOptions[f.optsKey]) || f.fallback || [];
+            h += '<div class="field"><label>' + escHtml(f.label) + '</label>';
+            if (f.type === "checks") {
+              h += '<div class="check-grid">';
+              opts.forEach(function (r) {
+                h += '<label><input type="checkbox" data-bf-key="' + f.key + '" value="' + escAttr(r) + '" />' + escHtml(r) + '</label>';
+              });
+              h += '</div>';
+            } else if (f.type === "select") {
+              h += '<select data-bf-key="' + f.key + '"><option value="">— Select —</option>';
+              opts.forEach(function (r) { h += '<option value="' + escAttr(r) + '">' + escHtml(r) + '</option>'; });
+              h += '</select>';
+            } else if (f.type === "date") {
+              h += '<input type="date" data-bf-key="' + f.key + '" value="" />';
+            } else {
+              h += '<input type="text" data-bf-key="' + f.key + '" value="" />';
+            }
+            h += '</div>';
+          });
+          h += '<div class="field"><label>签名 Signature（请填病人姓名） *</label><input type="text" data-bf-signature value="" placeholder="病人姓名" /></div>';
+          return h;
+        }
+        function collectBlankConsentForm() {
+          var body = $("form-view-body");
+          var out = {};
+          body.querySelectorAll("[data-bf-key]").forEach(function (el) {
+            var key = el.getAttribute("data-bf-key");
+            if (el.type === "checkbox") {
+              if (!out[key]) out[key] = [];
+              if (el.checked && out[key].indexOf(el.value) < 0) out[key].push(el.value);
+              return;
+            }
+            out[key] = String(el.value || "").trim();
+          });
+          return out;
+        }
+        function renderBlankConsentForm(f) {
+          if (!f || !BLANK_CONSENT_FIELDS[f.formType]) return;
+          blankFormShown = true;
+          $("form-view-edit-bar").style.display = "";
+          $("form-view-edit-bar-bottom").style.display = "";
+          $("form-view-edit-note").textContent = "这是空白表单，填完点保存。签名必填；收费授权须勾选“我理解取消政策”。";
+          $("form-view-edit-save").textContent = "保存表单";
+          $("form-view-edit-save-bottom").textContent = "保存表单";
+          $("form-view-edit-err").classList.remove("show");
+          $("form-view-edit-ok").classList.remove("show");
+          $("form-view-edit-err-bottom").classList.remove("show");
+          $("form-view-edit-ok-bottom").classList.remove("show");
+          $("form-view-body").innerHTML = buildBlankConsentHtml(f.formType);
+        }
+        function saveBlankConsentForm() {
+          if (!currentViewForm || !blankFormShown) return;
+          var err = $("form-view-edit-err");
+          var errB = $("form-view-edit-err-bottom");
+          function fail(msg) {
+            err.textContent = msg; err.classList.add("show");
+            errB.textContent = msg; errB.classList.add("show");
+          }
+          function clearFail() { err.classList.remove("show"); errB.classList.remove("show"); }
+          function clearOk() { $("form-view-edit-ok").classList.remove("show"); $("form-view-edit-ok-bottom").classList.remove("show"); }
+          if (currentViewForm.id && !currentViewForm.isNew) return fail("这份表单已提交，如需修改请重新打开。");
+          var sigEl = document.querySelector('#form-view-body [data-bf-signature]');
+          var signature = sigEl ? String(sigEl.value || "").trim() : "";
+          if (!signature) return fail("请签名。");
+          var content = collectBlankConsentForm();
+          if (currentViewForm.formType === "policies") {
+            var cu = content.cancellationUnderstood || [];
+            if (!cu.length) return fail("请勾选“我理解取消政策”。");
+          }
+          var btn = $("form-view-edit-save");
+          var btnB = $("form-view-edit-save-bottom");
+          btn.disabled = true;
+          btnB.disabled = true;
+          btn.textContent = "保存中…";
+          btnB.textContent = "保存中…";
+          clearFail();
+          clearOk();
+          apiPost({ action: "savePatientForm", email: currentViewForm.email, name: currentViewForm.name, formType: currentViewForm.formType, content: content, signature: signature, sessionToken: getSession() }).then(function (res) {
+            btn.disabled = false;
+            btnB.disabled = false;
+            btn.textContent = "保存表单";
+            btnB.textContent = "保存表单";
+            if (res && res.ok === true) {
+              if (res.formId) { currentViewForm.id = res.formId; currentViewForm.isNew = false; }
+              refreshPatientPanel(); /* FORMS 行变成“已提交”带日期 */
+              $("form-view-edit-ok").classList.add("show");
+              $("form-view-edit-ok-bottom").classList.add("show");
+            } else if (res && (isSessionError(res) || res.error === "forbidden")) {
+              handleAdminError(res, "保存失败");
+            } else {
+              fail("保存失败" + (res && res.error ? "：" + res.error : "，请再试一次。"));
+            }
+          }).catch(function () {
+            btn.disabled = false;
+            btnB.disabled = false;
+            btn.textContent = "保存表单";
+            btnB.textContent = "保存表单";
+            fail("网络异常，表单没有保存，请再试一次。");
+          });
+        }
+        function openBlankForm(formType, shortLabel) {
+          if (!canDo("patients")) return;
+          var f = { id: null, formType: formType, email: patientPanel.email, name: patientPanel.name, content: {}, isNew: true };
+          currentViewForm = f;
+          intakeEditShown = false;
+          insuranceEditShown = false;
+          blankFormShown = false;
+          $("form-view-title").textContent = shortLabel || "病人表单";
+          $("form-view-meta").textContent = (f.name || "") + " · " + (f.email || "") + " · 未提交（新建）";
+          $("form-view-lang-wrap").style.display = "none";
+          $("form-view-edit-bar").style.display = "none";
+          $("form-view-edit-bar-bottom").style.display = "none";
+          $("form-view-body").innerHTML = "";
+          $("form-view-modal").classList.add("show");
+          if (formType === "intake" && canDo("intakeEdit")) renderIntakeEditForm(f);
+          else if (formType === "insurance" && canDo("insuranceEdit")) renderInsuranceEditForm(f);
+          else if (BLANK_CONSENT_FIELDS[formType]) renderBlankConsentForm(f);
+          else renderFormViewBody(f);
+        }
 
         /* ---------- v117：保险授权原地直接改（管理者+前台；医生只看） ----------
            点开保险授权表单即是可改表单（2026-12-07 用户定：改的地方就是看的地方，不用去病人信息区改）。
@@ -11186,6 +11467,7 @@
             btn.textContent = "保存保险信息";
             btnB.textContent = "保存保险信息";
             if (res && res.ok === true) {
+              if (res.formId) { currentViewForm.id = res.formId; currentViewForm.isNew = false; }
               refreshPatientPanel(); /* 病人信息区保险字段显示新值 */
               /* 改动合并进当前表单内容，原地重渲染编辑表单显示新值（后端已读回核对过，不用再拉一次） */
               Object.keys(diff).forEach(function (k) { currentViewForm.content[k] = diff[k]; });
