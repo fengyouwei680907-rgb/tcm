@@ -1611,7 +1611,7 @@
       </div>
     </div>
 
-    <!-- v93：周视图改期弹窗已去掉，改期统一为统一页面内嵌表单（ppShowReschedForm） -->
+    <!-- v124：周视图改期弹窗已去掉，改期改为详情页内联下拉（日期+时间，改了即保存） -->
 
     <!-- v30：周视图点空白格 → 封时间（开始/结束时间可自由改，自定义时间段） -->
     <div class="modal-backdrop" id="week-block-modal">
@@ -1724,7 +1724,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v121";
+        var APP_VERSION = "v124";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -2569,6 +2569,10 @@
         function loadAdmin() {
           syncBlockDate();
           renderDayNav();
+          /* v123：切日期的加载顺序——①预约表优先渲染（下面 apiGet 回来立即渲染）；②病人资料库第二调取
+             （applyAdminResponse 末尾的 prefetchPatientDetails）；③预约规则第三调取（refreshBookingRules）。
+             先加一代，旧一天没跑完的预取立即作废。 */
+          prefetchGen++;
           if (!getSession()) { askLogin(); return; }
           hideError();
           /* v10：每次重新加载列表时清掉上一条“有人在等这个时段”的提示 */
@@ -2591,6 +2595,8 @@
               return;
             }
             applyAdminResponse(res);
+            /* v123③：预约表已渲染、病人预取已启动，再拉预约规则（营业时间/按日营业时间），回来刷新日历底纹；安静模式，失败不弹错。 */
+            refreshBookingRules();
           }).catch(function () {
             $("list-note").textContent = "";
             showError("网络异常，预约列表没能加载出来，请刷新重试。");
@@ -2610,6 +2616,17 @@
             showError("网络异常，预约列表没能加载出来，请刷新重试。");
           });
         }
+        /* v123③：切日期时第三步调取预约规则（按周营业时间 + 按日营业时间），供日历底纹与代约时段用；
+           登录那次 loadAdmin 回来时规则还没拉过（init 的 loadHours/loadDayHours 在 authStatus 回来后才调），
+           这时跳过、等 init 自己拉，避免登录时多拉一次（v36：参考数据各只拉 1 次）；之后切日期再按 10 秒去重刷新。
+           安静模式，失败不弹错、沿用已有的规则或兜底时间。 */
+        function refreshBookingRules() {
+          if (!getSession()) return;
+          if (!state.hoursLoaded && !state.dayHoursLoaded) return;
+          if (Date.now() - lastRulesRefreshAt < 10000) return;
+          loadHours({ quiet: true });
+          loadDayHours({ quiet: true });
+        }
 
         /* 服务名直接按表里存的英文原样显示，不做映射 */
         function typeLabel(t) {
@@ -2617,8 +2634,6 @@
         }
         /* v79：列表不再行内展开详情（点行直接打开统一页面）；expandedBookingId 只表示统一页面里选中的那单 */
         var expandedBookingId = null;
-        /* v93：详情区改期表单的展开状态（bookingId）。数据刷新重渲染详情后自动恢复展开，避免周视图点色块后表单一闪而没；只跟踪详情区的表单，病人面板里的改期表单保持旧行为（不跟踪）。 */
-        var reschedOpenFor = null;
         /* ---------- 日历视图（ClinicSense 式：时间轴 + 每间治疗室一列） ---------- */
         /* 治疗室数与后端 v25 一致：Goderich 2 间、London 3 间。改间数只改这里。 */
         var ROOMS_BY_CLINIC = { "Goderich": 2, "London": 3 };
@@ -2733,19 +2748,22 @@
           return merged;
         }
         /* v109：登录后拉全部按日设置一次；保存/删除后重拉。页签不存在时后端返回空列表。 */
-        function loadDayHours() {
+        function loadDayHours(opts) {
           if (!getSession()) return;
+          var quiet = !!(opts && opts.quiet); /* v123：切日期后的规则刷新用安静模式，失败不弹错 */
+          lastRulesRefreshAt = Date.now(); /* v123：同 loadHours，发出请求时就记时间，防 init 与 refreshBookingRules 撞车重复拉 */
           apiGet("dayHours", { sessionToken: getSession() }).then(function (res) {
             if (res && res.ok === true) {
               state.dayHours = res.dayHours || [];
               state.dayHoursLoaded = true;
+              lastRulesRefreshAt = Date.now(); /* v123：记下成功拉到规则的时间，供 refreshBookingRules 去重 */
               renderDayHoursList();
               /* v38 同理：按日设置刚拉到，日历/周视图的底纹立即跟着变 */
               if (apptView === "cal" || apptView === "week") renderCurrentView();
-            } else if (res) {
+            } else if (res && !quiet) {
               handleAdminError(res, "读取按日营业时间失败");
             }
-          }).catch(function () { showError("网络异常，按日营业时间没有读到，请再试一次。"); });
+          }).catch(function () { if (!quiet) showError("网络异常，按日营业时间没有读到，请再试一次。"); });
         }
         /* v109：设置页「营业时间」区下面的按日设置列表（按 key 分组：一天多段合成一行） */
         function renderDayHoursList() {
@@ -3123,9 +3141,24 @@
           wrap.dataset.bookingId = b.bookingId || b.id || "";
           var head = document.createElement("div");
           head.className = "cal-detail-head";
+          var cancelled = (b.status || "") === "已取消" || (b.status || "").toLowerCase() === "cancelled";
+          var noshow = (b.status || "") === "未到诊";
           var t = document.createElement("span");
           t.className = "t";
-          t.textContent = (b.date || "") + " " + (b.start || "") + (b.end ? " – " + b.end : "");
+          /* v124：日期与开始时间直接做成下拉（在日期处改，改了即保存；「改期」按钮已去掉）。
+             仅管理者+前台、未取消/未到诊的单显示下拉；医生与已取消/未到诊的单仍显示文字。 */
+          if (!cancelled && !noshow && canDo("reschedule")) {
+            var rc = createReschedControls(b, refreshAdminData);
+            t.appendChild(rc.dateSel);
+            t.appendChild(document.createTextNode(" "));
+            t.appendChild(rc.timeSel);
+            if (rc.freeInput) { t.appendChild(document.createTextNode(" ")); t.appendChild(rc.freeInput); }
+            if (b.end) t.appendChild(document.createTextNode(" – " + b.end));
+            t.appendChild(document.createTextNode(" "));
+            t.appendChild(rc.notifyLabel);
+          } else {
+            t.textContent = (b.date || "") + " " + (b.start || "") + (b.end ? " – " + b.end : "");
+          }
           head.appendChild(t);
           var n = document.createElement("span");
           n.className = "n";
@@ -3140,10 +3173,6 @@
           var detEl = buildBookingDetail(b);
           wrap.appendChild(detEl);
           el.appendChild(wrap);
-          /* v93：改期表单展开是状态——数据刷新重渲染详情后自动恢复展开（周视图点色块自动展开后，病人资料异步拉回不再把表单冲掉） */
-          if (reschedOpenFor && canDo("reschedule") && reschedOpenFor === (b.bookingId || b.id || "")) {
-            ppShowReschedForm(detEl, b, true);
-          }
         }
         function renderUnifiedNote() {
           var el = $("unified-note");
@@ -4088,10 +4117,9 @@
                 block.appendChild(cx);
               }
               block.addEventListener("click", function () {
-                /* v93：改期统一为统一页面内嵌表单——点色块开统一页面（再点一次收起）；管理者/前台且未取消/未到诊时直接展开改期表单（reschedOpenFor 状态，数据刷新重渲染后仍保持展开） */
+                /* v124：点色块开统一页面（再点一次收起）；日期/时间直接在页眉下拉改，不再自动展开改期表单（已去掉）。 */
                 var id = b.bookingId || b.id || "";
                 if (expandedBookingId === id && !$("unified-page").classList.contains("hidden")) { closeUnifiedPage(); return; }
-                if (canDo("reschedule") && !cancelled) reschedOpenFor = id; else reschedOpenFor = null;
                 openUnifiedPage(b.email, b.name, b);
               });
               body.appendChild(block);
@@ -4161,7 +4189,7 @@
           if (!opts.length) {
             for (var t2 = WEEK_START_MIN; t2 < WEEK_END_MIN; t2 += step) opts.push(toHHMM(t2));
           }
-        /* v93：周视图改期弹窗（openWeekResched / fillWeekReschedStarts / closeWeekResched / syncWrOverrideTime 与 wr-* 接线）已去掉；改期统一为统一页面内嵌表单 ppShowReschedForm。weekReschedStartOptions 保留（ppShowReschedForm 在用）。 */
+        /* v124：周视图改期弹窗（openWeekResched / fillWeekReschedStarts / closeWeekResched / syncWrOverrideTime 与 wr-* 接线）与内嵌改期表单（ppShowReschedForm）都已去掉；改期改为详情页内联下拉。weekReschedStartOptions 保留（内联时间下拉在用）。 */
           if (keep && opts.indexOf(keep) < 0) opts = [keep].concat(opts);
           return opts;
         }
@@ -4616,6 +4644,10 @@
         var patientDetailCache = {};
         var PATIENT_CACHE_TTL = 5 * 60 * 1000;
         var prefetchPatientRunning = false;
+        /* v123：切日期的代数——新一天加载开始就加一，旧一天没跑完的病人预取立即停掉，不再占后端。
+           lastRulesRefreshAt：上次成功拉到营业规则（按周/按日）的时间戳，10 秒内不重复拉（登录时 init 已拉过一次）。 */
+        var prefetchGen = 0;
+        var lastRulesRefreshAt = 0;
         function patientCacheKey(email) { return String(email || "").trim().toLowerCase(); }
         function patientDetailCacheGet(email) {
           var c = patientDetailCache[patientCacheKey(email)];
@@ -4638,8 +4670,16 @@
           });
           if (!emails.length) return;
           prefetchPatientRunning = true;
+          var gen = prefetchGen; /* v123：记下这一轮的代数 */
           var i = 0;
           function next() {
+            /* v123：日期已切走（loadAdmin 加过一代），停掉旧队列，并立即为当前日期重排一次
+               （loadAdmin 那次调用因 running 撞上直接返回了，靠这里接力，否则新一天没人预取）。 */
+            if (gen !== prefetchGen) {
+              prefetchPatientRunning = false;
+              prefetchPatientDetails();
+              return;
+            }
             if (i >= emails.length) { prefetchPatientRunning = false; return; }
             var email = emails[i++];
             apiGet("patientDetail", { email: email, sessionToken: getSession() }).then(function (res) {
@@ -4717,7 +4757,6 @@
         function closeUnifiedPage() {
           $("unified-page").classList.add("hidden");
           expandedBookingId = null;
-          reschedOpenFor = null; /* v93：关统一页面时改期表单展开状态一并清掉 */
           renderUnifiedSections();
           var pt = document.querySelector(".page-toggle");
           if (pt) pt.classList.remove("hidden");
@@ -4914,10 +4953,13 @@
           div.dataset.bookingId = b.bookingId || b.id || "";
           var top = document.createElement("div");
           top.className = "top";
+          /* v124：日期直接在标题处做成下拉（改了即保存）；仅管理者+前台、未取消/未到诊的单显示下拉。 */
+          var ppRc = (!cancelled && !noshow && canDo("reschedule")) ? createReschedControls(b, refreshPanelAndCalendar) : null;
+          if (ppRc) top.appendChild(ppRc.dateSel);
           var jump = document.createElement("button");
           jump.type = "button";
           jump.className = "jump";
-          jump.textContent = (b.date || "") + " " + weekdayCn(b.date || "") + " · " + (CLINIC_LABEL[b.clinic] || b.clinic || "") + " · " + typeLabel(b.type);
+          jump.textContent = (ppRc ? weekdayCn(b.date || "") : (b.date || "") + " " + weekdayCn(b.date || "")) + " · " + (CLINIC_LABEL[b.clinic] || b.clinic || "") + " · " + typeLabel(b.type);
           jump.addEventListener("click", function () { ppJumpToDay(b); });
           top.appendChild(jump);
           var stTag = document.createElement("span");
@@ -4954,7 +4996,17 @@
           if ((cancelled || noshow) && Number(b.cancelFee) > 0) {
             parts.push("取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收"));
           }
-          meta.textContent = parts.join("　");
+          if (ppRc) {
+            /* v124：开始时间直接在 meta 行做成下拉（改了即保存）；其余金额/中药信息仍按原样接在后面。 */
+            meta.appendChild(ppRc.timeSel);
+            if (ppRc.freeInput) { meta.appendChild(document.createTextNode(" ")); meta.appendChild(ppRc.freeInput); }
+            if (b.end) meta.appendChild(document.createTextNode(" – " + b.end));
+            meta.appendChild(document.createTextNode(" "));
+            meta.appendChild(ppRc.notifyLabel);
+            if (parts.length > 1) meta.appendChild(document.createTextNode("　" + parts.slice(1).join("　")));
+          } else {
+            meta.textContent = parts.join("　");
+          }
           div.appendChild(meta);
           /* v92：服务字段直接做成下拉菜单（列全部服务，不按新老病人过滤；当前服务为选中值；选了即改）。
              仅管理者+前台可见（canDo("reschedule")）；医生看不到下拉，服务仍显示在上方跳转行文字里。 */
@@ -5017,14 +5069,7 @@
             rcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
             acts.appendChild(rcBtn);
           }
-          if (!cancelled && !noshow && canDo("reschedule")) {
-            var rsBtn = document.createElement("button");
-            rsBtn.type = "button";
-            rsBtn.className = "pay-btn";
-            rsBtn.textContent = "改期";
-            rsBtn.addEventListener("click", function () { ppShowReschedForm(div, b); });
-            acts.appendChild(rsBtn);
-          }
+          /* v124：改期按钮已去掉——日期与开始时间直接在上方下拉改，改了即保存。 */
           if (!cancelled && !noshow && canDo("pay")) {
             /* v92：取消旁加「通知病人」勾选（默认勾选；只影响本次取消，不改全局默认） */
             var ppCancelNotify = createNotifyCheckbox();
@@ -5625,10 +5670,15 @@
             msg.textContent = "正在打折…";
             var payload = { action: "applyDiscount", bookingId: b.bookingId, sessionToken: getSession() };
             Object.keys(body).forEach(function (k) { payload[k] = body[k]; });
-            apiPost(payload).then(function (r) {
-              if (r && r.ok === true) { refreshFn(); }
-              else { msg.classList.add("err"); msg.textContent = "打折失败：" + (DISCOUNT_ERR[(r && r.error) || ""] || "请再试一次。"); }
-            }).catch(function () { msg.classList.add("err"); msg.textContent = "网络异常，打折没有成功，请再试一次。"; });
+            /* v122：打折按钮不灵敏——点后无反馈、用户连点会发重复请求。后端写操作共用一把锁，
+               锁被占时 apiPost 已会自动重试（v108/v115），但打折按钮既不禁用、重试时也不改文案，
+               用户看不出点上了。照 v115 付款按钮的做法：请求中禁用按钮与开关，重试时按钮改成
+               “系统正忙，重试中…”，失败时恢复。 */
+            discBtn.disabled = true; toggleInput.disabled = true;
+            apiPost(payload, 0, function () { discBtn.textContent = "系统正忙，重试中…"; }).then(function (r) {
+              if (r && r.ok === true) { discBtn.disabled = false; toggleInput.disabled = false; discBtn.textContent = "打折"; refreshFn(); }
+              else { discBtn.disabled = false; toggleInput.disabled = false; discBtn.textContent = "打折"; msg.classList.add("err"); msg.textContent = "打折失败：" + (DISCOUNT_ERR[(r && r.error) || ""] || "请再试一次。"); }
+            }).catch(function () { discBtn.disabled = false; toggleInput.disabled = false; discBtn.textContent = "打折"; msg.classList.add("err"); msg.textContent = "网络异常，打折没有成功，请再试一次。"; });
           }
           /* v111：打折开关（仿 ClinicSense Add discount：关=灰、开=绿）——平时只显示开关，
              打开才出现打折行；已打折的单子开关默认开、输入框里显示当前折扣；关掉开关直接
@@ -5703,13 +5753,17 @@
             var removeDiscount = function () {
               msg.classList.remove("err");
               msg.textContent = "正在取消打折…";
-              apiPost({ action: "removeDiscount", bookingId: b.bookingId, sessionToken: getSession() }).then(function (r) {
-                if (r && r.ok === true) { refreshFn(); }
+              /* v122：同打折按钮——取消打折也走同一把锁，请求中禁用开关与打折按钮，重试时提示。 */
+              toggleInput.disabled = true; discBtn.disabled = true;
+              apiPost({ action: "removeDiscount", bookingId: b.bookingId, sessionToken: getSession() }, 0, function () { msg.textContent = "系统正忙，重试中…"; }).then(function (r) {
+                if (r && r.ok === true) { toggleInput.disabled = false; discBtn.disabled = false; refreshFn(); }
                 else {
+                  toggleInput.disabled = false; discBtn.disabled = false;
                   msg.classList.add("err"); msg.textContent = "取消打折失败：" + (DISCOUNT_ERR[(r && r.error) || ""] || "请再试一次。");
                   toggleInput.checked = true; discRow.style.display = "";
                 }
               }).catch(function () {
+                toggleInput.disabled = false; discBtn.disabled = false;
                 msg.classList.add("err"); msg.textContent = "网络异常，取消打折没有成功，请再试一次。";
                 toggleInput.checked = true; discRow.style.display = "";
               });
@@ -5885,19 +5939,28 @@
           label.appendChild(document.createTextNode("通知病人"));
           return { label: label, cb: cb };
         }
-        function ppShowReschedForm(div, b, track) {
-          var old = div.querySelector(".mini-form[data-kind='resched']");
-          if (old) { old.remove(); if (track) reschedOpenFor = null; return; }
-          var form = document.createElement("div");
-          form.className = "mini-form";
-          form.dataset.kind = "resched";
-          /* v97：改期日期改用下拉菜单（用户令：已约的单子改日期时间，下拉菜单选日期和时间）。
-             只列该诊所未来 60 天内开门的日子（按营业时间表），每项带星期；当前预约日期若不在列内也补上，避免丢值。
-             v98（2026-12-06 用户令）：管理者可改过去的日期（往前 60 天也列出来），前台只能改今天及以后。 */
+        /* v124：内联改期控件（日期 + 时间下拉，改了即保存；「改期」按钮与 ppShowReschedForm 已去掉）。
+           返回 { dateSel, timeSel, freeInput, notifyLabel, notifyCb }；统一页面页眉与病人面板两处详情共用。
+           日期下拉：该诊所开门的日子（按营业时间表），管理者往前 60 天也列，前台只列今天及以后；当前预约日期不在列内也补上，避免丢值。
+           时间下拉：该日期的规则档位（weekReschedStartOptions，当前开始时间一定在列内）；换日期后按新日期重填档位，开始时间尽量保留，档位没有时落到第一档。
+           管理者另有任意时间输入（timeSelectPair，分钟顺序与 v114 一致）；改了即以 override=true 保存。前台只走规则档位（override=false）。
+           保存走 adminReschedule；进行中两个下拉与任意时间输入都禁用，失败恢复原值并报错，成功由调用方刷新（refresh）。
+           通知开关默认勾选，只影响本次操作。已开始/已过的单也能改（后端 v124：changeService 已开始检查只拦病人端；adminReschedule 本来就不拦源单已过）。 */
+        function createReschedControls(b, refresh) {
           var isManager = canDo("waive"); /* v98：仅管理者能无视规则/改过去的日期（waive 天然仅管理者） */
-          var dateInput = document.createElement("select");
-          dateInput.setAttribute("aria-label", "日期");
-          (function fillDateOptions() {
+          var rsNotify = createNotifyCheckbox();
+          var dateSel = document.createElement("select");
+          dateSel.setAttribute("aria-label", "日期");
+          dateSel.className = "resched-date";
+          var timeSel = document.createElement("select");
+          timeSel.setAttribute("aria-label", "开始时间");
+          timeSel.className = "resched-start";
+          var freeInput = null;
+          if (isManager) {
+            freeInput = timeSelectPair(b.start || "", "开始时间（任意分钟）", "");
+          }
+          function fillDateOptions() {
+            dateSel.innerHTML = "";
             var seen = {};
             var opts = [];
             var today = todayToronto();
@@ -5915,77 +5978,67 @@
               var o = document.createElement("option");
               o.value = ds;
               o.textContent = ds + " " + weekdayCn(ds);
-              dateInput.appendChild(o);
+              dateSel.appendChild(o);
             });
-            dateInput.value = b.date;
-            if (!dateInput.value && dateInput.options.length) dateInput.value = dateInput.options[0].value;
-          })();
-          form.appendChild(dateInput);
-          var startSel = document.createElement("select");
-          form.appendChild(startSel);
-          /* v92：越权改约用自由时间输入（任意分钟）；通知开关默认勾选。 */
-          var startFree = timeSelectPair("", "开始时间（任意分钟）", "hidden");
-          form.appendChild(startFree);
-          function fillStarts(keep) {
-            startSel.innerHTML = "";
-            weekReschedStartOptions(b.clinic, dateInput.value, keep || b.start, b.type).forEach(function (t) {
+            dateSel.value = b.date;
+            if (!dateSel.value && dateSel.options.length) dateSel.value = dateSel.options[0].value;
+          }
+          function fillTimeOptions(keep) {
+            timeSel.innerHTML = "";
+            weekReschedStartOptions(b.clinic, dateSel.value, keep || b.start, b.type).forEach(function (t) {
               var o = document.createElement("option");
               o.value = t;
               o.textContent = t;
-              startSel.appendChild(o);
+              timeSel.appendChild(o);
             });
-            startSel.value = keep || b.start;
-            if (!startSel.value && startSel.options.length) startSel.value = startSel.options[0].value;
+            timeSel.value = keep || b.start;
+            if (!timeSel.value && timeSel.options.length) timeSel.value = timeSel.options[0].value;
+            if (freeInput) freeInput.value = timeSel.value || b.start || "";
           }
-          fillStarts();
-          dateInput.addEventListener("change", function () { fillStarts(""); });
-          /* v98（2026-12-06 用户令）：改期默认无视规则——病人来早了、有空房间就先治，时间要改成实际时间。
-             越权勾选仅管理者可见、默认勾上，时间用自由输入（任意分钟），后端 adminReschedule 走 override 跳过全部排班校验；
-             前台没有越权勾选，只能用规则档位下拉。日期仍是 v97 下拉（开门日；管理者往前 60 天也列）。此表单只在 canDo("reschedule") 时打开（管理者+前台）。 */
-          var ovCb = null;
-          if (isManager) {
-            var ovLabel = document.createElement("label");
-            ovLabel.style.cssText = "display:flex;align-items:center;gap:4px;font-weight:400;";
-            ovCb = document.createElement("input");
-            ovCb.type = "checkbox"; ovCb.style.width = "auto";
-            ovCb.checked = true;
-            ovLabel.appendChild(ovCb);
-            ovLabel.appendChild(document.createTextNode("无视预约规则（任意时间）"));
-            form.appendChild(ovLabel);
+          function setBusy(disabled) {
+            dateSel.disabled = disabled;
+            timeSel.disabled = disabled;
+            if (freeInput) freeInput.disabled = disabled;
           }
-          var rsNotify = createNotifyCheckbox();
-          form.appendChild(rsNotify.label);
-          function syncRsOv() {
-            var ov = !!(ovCb && ovCb.checked);
-            startSel.classList.toggle("hidden", ov);
-            startFree.classList.toggle("hidden", !ov);
-            /* v115：勾选越权时总是以下拉当前选中的时间为准（同款问题：自由输入残留会吃掉下拉刚改的时间）。 */
-            if (ov) startFree.value = startSel.value || b.start;
-            if (!ov) fillStarts(startFree.value || "");
-          }
-          if (ovCb) ovCb.addEventListener("change", syncRsOv);
-          syncRsOv(); /* v98：管理者默认越权，打开表单即显示自由时间输入（预填本单开始时间），档位下拉隐藏；前台无越权，直接显示档位下拉 */
-          var saveBtn = document.createElement("button");
-          saveBtn.type = "button";
-          saveBtn.className = "pay-btn";
-          saveBtn.textContent = "保存";
-          saveBtn.addEventListener("click", function () {
-            var ov = !!(ovCb && ovCb.checked);
-            var start = ov ? startFree.value : startSel.value;
-            if (!dateInput.value || !start) { showError("请选择日期和开始时间。"); return; }
-            saveBtn.disabled = true;
+          function saveResched(date, start, override) {
+            if (!date || !start) { showError("请选择日期和开始时间。"); return; }
+            if (date === b.date && start === b.start) return; /* 没变不调接口 */
+            setBusy(true);
             apiPost({
               action: "adminReschedule", bookingId: b.bookingId,
-              date: dateInput.value, start: start, sessionToken: getSession(),
-              override: ov, notify: rsNotify.cb.checked
+              date: date, start: start, sessionToken: getSession(),
+              override: override, notify: rsNotify.cb.checked
             }).then(function (r) {
-              if (r && r.ok === true) { if (track) reschedOpenFor = null; refreshPanelAndCalendar(); }
-              else { saveBtn.disabled = false; handleAdminError(r, "改期失败"); }
-            }).catch(function () { saveBtn.disabled = false; showError("网络异常，改期没有成功，请再试一次。"); });
+              if (r && r.ok === true) { refresh(); }
+              else {
+                setBusy(false);
+                dateSel.value = b.date; fillTimeOptions(b.start);
+                handleAdminError(r, "改期失败");
+              }
+            }).catch(function () {
+              setBusy(false);
+              dateSel.value = b.date; fillTimeOptions(b.start);
+              showError("网络异常，改期没有成功，请再试一次。");
+            });
+          }
+          dateSel.addEventListener("change", function () {
+            var oldStart = timeSel.value || b.start;
+            fillTimeOptions(oldStart);
+            saveResched(dateSel.value, timeSel.value, isManager);
           });
-          form.appendChild(saveBtn);
-          div.appendChild(form);
-          if (track) reschedOpenFor = b.bookingId || b.id || "";
+          timeSel.addEventListener("change", function () {
+            if (freeInput) freeInput.value = timeSel.value; /* v115：档位改了，任意时间输入跟着变（旧表单勾越权时同款同步） */
+            saveResched(dateSel.value, timeSel.value, isManager);
+          });
+          if (freeInput) {
+            freeInput.addEventListener("change", function () {
+              if (!freeInput.value) return;
+              saveResched(dateSel.value, freeInput.value, true);
+            });
+          }
+          fillDateOptions();
+          fillTimeOptions(b.start);
+          return { dateSel: dateSel, timeSel: timeSel, freeInput: freeInput, notifyLabel: rsNotify.label, notifyCb: rsNotify.cb };
         }
         /* ---- Statement 渲染 / 打印 / CSV（只含该病人的单） ---- */
         function renderStatement(out, pt, from, to, rows, totals) {
@@ -6254,9 +6307,16 @@
           var p = parsed || { reasons: [], hpi: {} };
           var h = p.hpi || {};
           var out = {};
-          if (p.reasons && p.reasons.length) {
-            out.chiefComplaint = p.reasons.join("; ");
-            out.reasonForVisit = p.reasons.slice();
+          /* v123：预约表单把“是否因同一原因治过”也拼进主诉串（不是主诉选项）——映射成 treatedBefore，不进主诉（与后端同口径）。 */
+          var reasons = [];
+          (p.reasons || []).forEach(function (r) {
+            var m = String(r || "").match(/^Treated for same reason before:\s*(Yes|No)\s*$/i);
+            if (m) { out.treatedBefore = (m[1].toLowerCase() === "yes") ? "Yes" : "No"; return; }
+            reasons.push(r);
+          });
+          if (reasons.length) {
+            out.chiefComplaint = reasons.join("; ");
+            out.reasonForVisit = reasons.slice();
           }
           if (String(h["Onset"] || "").trim()) out.painOnset = String(h["Onset"]).trim();
           if (String(h["Cause"] || "").trim()) out.painCause = String(h["Cause"]).trim();
@@ -6340,6 +6400,51 @@
           }
           return null;
         }
+        /* v123：已存储的子问诊表（后端 patientDetail.subIntakes，问卷表里的真实行）→ 子文件条目。
+           content 自带解析好的 reasons/hpi/prefill，不用再从主诉串现算；booking 从病人全部预约里按号找，
+           找不到（单不在当前列表里）时条目照常显示，只是不带“查看预约”按钮。 */
+        function storedSubIntakeEntries_() {
+          var subs = (typeof patientPanel !== "undefined" && patientPanel.data && patientPanel.data.subIntakes) || [];
+          var appts = patientAppointmentsAll_((typeof patientPanel !== "undefined" && patientPanel.email) || "");
+          var byId = {};
+          appts.forEach(function (a) { byId[a.bookingId || a.id || ""] = a; });
+          var out = [];
+          subs.forEach(function (s) {
+            var c = (s && s.content) || {};
+            var bid = String(s.bookingId || c.bookingId || "");
+            if (!bid) return;
+            out.push({
+              n: 0, label: "",
+              bookingId: bid,
+              date: c.visitDate || "", clinic: c.clinic || "", service: c.service || "",
+              complaint: "", parsed: { reasons: (c.reasons || []).slice(), hpi: c.hpi || {} },
+              prefill: c.prefill || null,
+              stored: true, formId: s.formId || "",
+              booking: byId[bid] || null
+            });
+          });
+          return out;
+        }
+        /* v123：子文件合并——已存储行优先（同一预约号只留一条，存的为准）；没有存储行的就诊仍用 v118 派生兜底；
+           合并后按日期重编号（首次 / 第2次…）。12-08 之前的新系统单没有存储行，仍显示派生条目。 */
+        function mergedVisitEntries_(email) {
+          var derived = visitEntriesFor_(patientAppointmentsAll_(email));
+          var stored = storedSubIntakeEntries_();
+          var byId = {};
+          derived.forEach(function (e) { byId[e.bookingId] = e; });
+          stored.forEach(function (e) { byId[e.bookingId] = e; });
+          var list = Object.keys(byId).map(function (k) { return byId[k]; });
+          /* v123：已存储行也要守 v118 的规矩——已取消/爽约的单不显示子文件（预约后来取消时存储行仍留着，只是不显示）；
+             找不到预约对象时无法核对状态，保留条目。 */
+          list = list.filter(function (e) {
+            if (!e.booking) return true;
+            var st = String(e.booking.status || "");
+            return st !== "已取消" && st.toLowerCase() !== "cancelled" && st !== "未到诊";
+          });
+          list.sort(function (x, y) { return (x.date < y.date) ? -1 : (x.date > y.date) ? 1 : 0; });
+          list.forEach(function (e, i) { e.n = i + 1; e.label = visitLabel_(i + 1); });
+          return list;
+        }
         /* v118：主诉解析结果 → 展示用的行（主诉选项一行 + 9 项现病史按固定顺序各一行，只留填了的）。 */
         function complaintDisplayLines_(parsed) {
           var lines = [];
@@ -6357,26 +6462,30 @@
           if (!entries || !entries.length) return "";
           var sorted = entries.slice().sort(function (x, y) { return (x.date < y.date) ? 1 : (x.date > y.date) ? -1 : 0; });
           var h = '<div class="fu-subfiles"><h3 style="margin:16px 0 4px;font-size:15px;">Follow-up Notes · 就诊记录（自动生成）</h3>' +
-            '<p style="color:var(--ink-soft);font-size:13px;margin:0 0 4px;">每次新预约的主诉自动记在这里；旧单（ClinicSense 迁过来的）维持原样，不在这里补记。点“查看预约”可打开那次预约。</p>';
+            '<p style="color:var(--ink-soft);font-size:13px;margin:0 0 4px;">每次就诊的主诉自动记在这里（已存进问诊表的标“已存”，其余是按预约现算的）；旧单（ClinicSense 迁过来的）维持原样，不在这里补记。点“查看预约”可打开那次预约。</p>';
           sorted.forEach(function (e, idx) {
-            var lines = complaintDisplayLines_(parseComplaintStringFront_(e.complaint));
+            /* v123：已存储行自带解析好的 reasons/hpi，直接用；派生条目仍从主诉串现算 */
+            var lines = complaintDisplayLines_(e.parsed || parseComplaintStringFront_(e.complaint));
             var body = lines.length ? lines.map(function (ln) { return escHtml(ln); }).join("<br>") : "（本次预约没有填主诉）";
+            var openBtn = e.booking ? ' <button type="button" class="fu-open-btn" data-fu-booking="' + escAttr(e.bookingId || "") + '">查看预约 ›</button>' : "";
             h += '<details' + (idx === 0 ? ' open' : '') + ' class="fu-subfile">' +
-              '<summary><b>' + escHtml(e.label) + ' · ' + escHtml(e.date || "") + '</b> · ' + escHtml(e.clinic || "") + ' · ' + escHtml(e.service || "") +
-              ' <button type="button" class="fu-open-btn" data-fu-booking="' + escAttr(e.bookingId || "") + '">查看预约 ›</button></summary>' +
+              '<summary><b>' + escHtml(e.label) + ' · ' + escHtml(e.date || "") + '</b> · ' + escHtml(e.clinic || "") + ' · ' + escHtml(e.service || "") + (e.stored ? ' · 已存' : "") + openBtn + '</summary>' +
               '<div class="fu-body">' + body + '</div></details>';
           });
           return h + "</div>";
         }
         /* v118：问诊表里当前病人的就诊子文件区（首次主诉也用来预填主诉栏空字段）+ 记下条目供链接跳转用。 */
         function intakeFollowupSection_(email) {
-          var entries = visitEntriesFor_(patientAppointmentsAll_(email));
+          var entries = mergedVisitEntries_(email);
           lastFollowupEntries = entries;
           return followupSubfilesHtml_(entries);
         }
         function intakeFollowupPrefill_(email) {
-          var entries = visitEntriesFor_(patientAppointmentsAll_(email));
-          if (!entries.length || !entries[0].complaint) return null;
+          var entries = mergedVisitEntries_(email);
+          if (!entries.length) return null;
+          /* v123：已存储行的预填以后端算好的为准；派生条目仍从主诉串现算 */
+          if (entries[0].prefill) return entries[0].prefill;
+          if (!entries[0].complaint) return null;
           return complaintToIntakePrefill_(parseComplaintStringFront_(entries[0].complaint));
         }
         function wireIntakeFollowupLinks_() {
@@ -6758,15 +6867,7 @@
                 });
             });
             cancelRow.appendChild(nsBtn);
-            /* v79：改期（管理者+前台；统一页面预约区保留改期入口） */
-            if (canDo("reschedule")) {
-              var rsBtn = document.createElement("button");
-              rsBtn.type = "button";
-              rsBtn.className = "pay-btn";
-              rsBtn.textContent = "改期";
-              rsBtn.addEventListener("click", function () { ppShowReschedForm(detail, b, true); });
-              cancelRow.appendChild(rsBtn);
-            }
+            /* v124：改期按钮已去掉——日期与开始时间直接在页眉下拉改，改了即保存。 */
             detail.appendChild(cancelRow);
           }
           /* v11：取消费用操作（已取消 / 未到诊且有费用的单）。v22：只给前台/管理者。 */
@@ -7239,19 +7340,22 @@
           if (isNaN(h) || isNaN(m)) return 0;
           return h * 60 + m;
         }
-        function loadHours() {
+        function loadHours(opts) {
           if (!getSession()) return;
+          var quiet = !!(opts && opts.quiet); /* v123：切日期后的规则刷新用安静模式，失败不弹错 */
+          lastRulesRefreshAt = Date.now(); /* v123：发出请求时就记时间——init 先调 loadAdmin、后调 loadHours，admin 回包先到时 refreshBookingRules 靠这个去重，不会重复拉 */
           apiGet("hours", { sessionToken: getSession() }).then(function (res) {
             if (res && res.ok === true) {
               state.hours = res.hours || [];
               state.hoursLoaded = true;
+              lastRulesRefreshAt = Date.now(); /* v123：记下成功拉到规则的时间，供 refreshBookingRules 去重 */
               renderHours();
               /* v38：营业时间刚拉到（或改完重拉），日历/周视图的底纹立即跟着变 */
               if (apptView === "cal" || apptView === "week") renderCurrentView();
-            } else if (res) {
+            } else if (res && !quiet) {
               handleAdminError(res, "读取营业时间失败");
             }
-          }).catch(function () { showError("网络异常，营业时间没有读到，请再试一次。"); });
+          }).catch(function () { if (!quiet) showError("网络异常，营业时间没有读到，请再试一次。"); });
         }
         function renderHours() {
           var list = $("hours-list");
