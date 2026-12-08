@@ -1730,7 +1730,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v128";
+        var APP_VERSION = "v129";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -10028,6 +10028,15 @@
           referralSource: "How did you hear about us", referralOther: "Referral source (other)", referredBy: "Referred by",
           generalHealth: "General health", chiefComplaint: "Chief complaint", reasonForVisit: "Reason for visit",
           treatedBefore: "Treated for this reason before", goals: "Treatment goals",
+          /* v129：Reason For Visit 新字段（只读表 §6 对应行与“其他补充”兜底共用此映射） */
+          painArea: "Primary area of pain / tension",
+          painNow: "Pain intensity now (0–10)", painWorst: "Pain intensity at its worst (0–10)", painBest: "Pain intensity at its best (0–10)",
+          painFeel: "How does the pain feel?", painPattern: "Time pattern of pain",
+          painWorstTime: "Time of day pain is worst", painVaryFreq: "How often does the pain vary?",
+          painStartDate: "Approximately when did the pain start?", painIncident: "Specific incident that caused this pain",
+          painOnsetType: "Onset of pain", otherPractitioners: "Other healthcare practitioners seen",
+          painAggravatedBy: "Pain brought on or made worse by", painRelievedBy: "Pain feels better with",
+          painPrevents: "Pain prevents participation in",
           medications: "Current medications", allergies: "Allergies", surgeries: "Surgeries / serious accidents",
           conditions: "Health conditions", conditionsOther: "Other conditions",
           pregnant: "Pregnant or possibly pregnant", menopause: "Menopause status", menstruation: "Menstruation",
@@ -10067,7 +10076,16 @@
           "Physician phone": "家庭医生电话", "How did you hear about us": "如何知道我们诊所",
           "Chief complaint": "主诉", "Reason for visit": "来诊原因",
           "Treated for this reason before": "以前是否因这个原因治疗过", "Treatment goals": "治疗目标",
-          "Pain location": "疼痛部位", "Pain (now / worst / best, 0–10)": "疼痛（现在 / 最重 / 最轻，0–10）",
+          /* v129：Reason For Visit 新行标签中文（与 FIELD_LABELS 新增键同文案） */
+          "Primary area of pain / tension": "主要疼痛 / 紧张部位",
+          "Pain intensity now (0–10)": "疼痛强度——现在（0–10）", "Pain intensity at its worst (0–10)": "疼痛强度——最重时（0–10）", "Pain intensity at its best (0–10)": "疼痛强度——最轻时（0–10）",
+          "How does the pain feel?": "疼痛是什么感觉？", "Time pattern of pain": "疼痛时间模式",
+          "Time of day pain is worst": "一天中疼痛最重的时间", "How often does the pain vary?": "疼痛变化频率",
+          "Approximately when did the pain start?": "疼痛大约何时开始？", "Specific incident that caused this pain": "导致疼痛的具体事件",
+          "Onset of pain": "疼痛发作方式", "Other healthcare practitioners seen": "为此看过的其他医护人员",
+          "Pain brought on or made worse by": "什么会引发或加重疼痛", "Pain feels better with": "什么能缓解疼痛",
+          "Pain prevents participation in": "疼痛妨碍参与的活动",
+          "Pain location": "疼痛部位", "Pain at its best (0–10)": "疼痛最轻时（0–10）",
           "Pain sensations": "疼痛感觉", "Time pattern": "时间模式", "Pain began": "疼痛开始时间",
           "Specific cause": "具体诱因", "Other providers seen": "看过的其他医护",
           "What brings pain on": "什么会加重疼痛", "What makes it better": "什么能缓解疼痛",
@@ -10455,6 +10473,26 @@
           var o = intakeTextOf(c.genderOther);
           return g + (o.trim() ? " (" + o + ")" : "");
         }
+        /* v129：身体图点选的 painArea 只读显示——部位名（字符串 / {name,x,y} 对象 / 数组都兼容；有坐标时附坐标，不显示原始 SVG） */
+        function intakePainAreaText(v) {
+          if (v === "" || v === null || v === undefined) return "";
+          function one(x) {
+            if (x === null || x === undefined) return "";
+            if (typeof x === "string") return x.trim();
+            if (typeof x === "object") {
+              var name = String(x.name || x.label || x.area || x.part || "").trim();
+              var coord = (x.x !== undefined && x.x !== null && x.y !== undefined && x.y !== null) ? " (" + x.x + ", " + x.y + ")" : "";
+              return name + coord;
+            }
+            return String(x);
+          }
+          if (Array.isArray(v)) {
+            var parts = [];
+            v.forEach(function (x) { var t = one(x); if (t) parts.push(t); });
+            return parts.join(", ");
+          }
+          return one(v);
+        }
         function intakeTableHtml(c, topComplaint) {
           /* v118：首次新单的主诉预填进主诉栏空字段（只填空，已有值不动；只读展示，不写表，保存时才落盘） */
           c = applyComplaintPrefill_(c, intakeFollowupPrefill_((typeof currentViewForm !== "undefined" && currentViewForm && currentViewForm.email) || ""));
@@ -10465,18 +10503,34 @@
           if (cc.trim() && cc.trim() !== String(topComplaint || "").trim()) s1 += intakeRow("Chief complaint", cc, "intake-hl");
           s1 += intakeChipsRow("Reason for visit", c.reasonForVisit, "intake-hl");
           s1 += intakeRow("Treated for this reason before", c.treatedBefore, "");
+          /* v129：Reason For Visit 新字段（只读；滑杆显示数字，数组拼逗号/chips，painArea 显示部位名；空值不显示该行） */
+          /* v129：坐标分键存 painAreaX/painAreaY，拼成 {name,x,y} 再显示；无坐标时只显示部位名 */
+          s1 += intakeRow("Primary area of pain / tension", intakePainAreaText(intakeTextOf(c.painArea).trim() && intakeTextOf(c.painAreaX).trim() ? { name: c.painArea, x: c.painAreaX, y: c.painAreaY } : c.painArea), "intake-hl");
+          s1 += intakeRow("Pain intensity now (0–10)", c.painNow, "");
+          s1 += intakeRow("Pain intensity at its worst (0–10)", c.painWorst, "");
+          s1 += intakeRow("Pain intensity at its best (0–10)", c.painBest, "");
+          s1 += intakeChipsRow("How does the pain feel?", c.painFeel, "");
+          s1 += intakeRow("Time pattern of pain", c.painPattern, "");
+          s1 += intakeRow("Time of day pain is worst", c.painWorstTime, "");
+          s1 += intakeRow("How often does the pain vary?", c.painVaryFreq, "");
+          s1 += intakeRow("Approximately when did the pain start?", c.painStartDate, "");
+          s1 += intakeRow("Specific incident that caused this pain", c.painIncident, "");
+          s1 += intakeRow("Onset of pain", c.painOnsetType, "");
+          s1 += intakeChipsRow("Other healthcare practitioners seen", c.otherPractitioners, "");
+          s1 += intakeChipsRow("Pain brought on or made worse by", c.painAggravatedBy, "");
+          s1 += intakeChipsRow("Pain feels better with", c.painRelievedBy, "");
+          s1 += intakeChipsRow("Pain prevents participation in", c.painPrevents, "");
           s1 += intakeRow("Treatment goals", c.goals, "");
           h += intakeSection("Chief Complaint & Reason for Visit · 主诉与来诊原因", "intake-sec-green", "intake-t-green", s1);
           /* ② 疼痛（红；分数在前，疼痛细节跟在后面） */
           var s2 = "";
           s2 += intakeRow("Pain location", c.painLocation, "intake-hl");
+          /* v129：now/worst 已在 §1 新行显示（与 §6 同键），§2 只保留旧键 painLeast 的最轻分，避免同一数字出现两次 */
           var pParts = [];
-          if (intakeTextOf(c.painNow).trim()) pParts.push(intakeL("now") + " " + intakeTextOf(c.painNow)); /* v104：分数前“现在/最重/最轻”跟语言走 */
-          if (intakeTextOf(c.painWorst).trim()) pParts.push(intakeL("worst") + " " + intakeTextOf(c.painWorst));
           if (intakeTextOf(c.painLeast).trim()) pParts.push(intakeL("best") + " " + intakeTextOf(c.painLeast));
-          if (pParts.length) s2 += intakeRow("Pain (now / worst / best, 0–10)", pParts.join(" · "), "intake-hl");
+          if (pParts.length) s2 += intakeRow("Pain at its best (0–10)", pParts.join(" · "), "intake-hl");
           s2 += intakeChipsRow("Pain sensations", c.painSensations, "intake-hl");
-          s2 += intakeRow("Time pattern", c.painPattern, "");
+          /* v129：painPattern 已在 §1“Time pattern of pain”行显示，此处去掉，避免重复 */
           s2 += intakeRow("Pain began", c.painOnset, "");
           s2 += intakeRow("Specific cause", c.painCause, "");
           s2 += intakeChipsRow("Other providers seen", c.otherProviders, "");
@@ -10504,6 +10558,9 @@
             "chiefComplaint", "reasonForVisit", "treatedBefore", "goals",
             "painLocation", "painNow", "painWorst", "painLeast", "painSensations", "painPattern", "painOnset", "painCause",
             "otherProviders", "aggravatingFactors", "relievingFactors",
+            /* v129：Reason For Visit 新键已在 §1 展示，不再进“其他补充”兜底 */
+            "painArea", "painAreaX", "painAreaY", "painBest", "painFeel", "painWorstTime", "painVaryFreq", "painStartDate", "painIncident",
+            "painOnsetType", "otherPractitioners", "painAggravatedBy", "painRelievedBy", "painPrevents",
             "generalHealth", "previousAcupuncture", "acupunctureBefore", "acupunctureExperience",
             "medications", "allergies", "surgeries", "conditions", "conditionsOther"];
           var s5 = "";

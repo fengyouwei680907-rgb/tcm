@@ -369,26 +369,19 @@
               </div>
               <p class="promo-msg" id="promo-msg" aria-live="polite"></p>
             </div>
-            <!-- v11：预约前知情同意（正文浓缩自 04 号知情同意书；正式签字同意书仍在 forms.html，约后照常填） -->
+            <!-- v129①：预约前同意框只含爽约/取消政策；治疗同意与隐私同意在 forms.html 的 consent-treatment、consent-privacy 表里，约后照常填 -->
             <div class="field" id="consent-field">
-              <label>Informed Consent *</label>
+              <label>Cancellation Policy *</label>
               <div class="consent-box" id="consent-box" tabindex="0">
-                <p><b>Informed Consent — Acupuncture Treatment</b></p>
-                <p>Please read before booking. You will also be asked to complete and sign the full consent form in your patient forms before your visit.</p>
-                <p><b>What the treatment involves.</b> Acupuncture uses sterile, single-use needles placed at specific points on the body. Depending on your condition, treatment may also include electro-acupuncture (a mild electric current through the needles), ear acupuncture, cupping, moxibustion (warming therapy), and TuiNa (therapeutic massage). Treatment may require touching parts of your body or removing some clothing; you may ask for a drape or a support person at any time. Your practitioner is Youwei Feng, a Registered Acupuncturist (R.Ac.) registered with the College of Traditional Chinese Medicine Practitioners and Acupuncturists of Ontario (CTCMPAO). Your practitioner is not a medical doctor and does not diagnose or treat Western medical diseases.</p>
-                <p><b>Possible benefits.</b> Acupuncture may help relieve pain, tension, stress, and anxiety, and may help improve sleep, mood, mobility, and quality of life. Benefits vary from person to person, and more than one session is often needed.</p>
-                <p><b>Common risks (usually mild).</b> Soreness or pain where the needle is placed; bruising; minor bleeding; feeling light-headed or fainting, especially at the first visit; skin irritation, redness, or mild burns from moxibustion or cupping. Cupping may leave round marks on the skin that usually fade within a few days.</p>
-                <p><b>Rare but serious risks.</b> Infection; nerve injury; and very rarely, puncture of an organ (for example, the lung). Sterile, single-use needles and safe technique are used to keep these risks very low. Please tell your practitioner right away if you feel unwell during or after treatment. Please also tell your practitioner if you have HIV, tuberculosis (TB), hepatitis, or any other infectious disease.</p>
-                <p><b>No guarantee.</b> No result can be guaranteed. Some people feel better right away; others improve gradually. Symptoms may feel worse before they feel better.</p>
-                <p><b>Fees and cancellation.</b> You pay at the clinic. OHIP does not cover acupuncture; your extended health benefits may cover it, and direct billing is available. If you need to change or cancel, please give at least 24 hours' notice. Cancellations or missed appointments within 24 hours may be charged 50% of the appointment fee.</p>
-                <p><b>Privacy.</b> Your information is kept confidential and protected under Ontario's Personal Health Information Protection Act (PHIPA). It may be shared within your care team when needed for your care, and will not be disclosed to anyone else without your consent, except as required by law.</p>
-                <p><b>Voluntary.</b> You agree of your own free will. You may withdraw your consent at any time, including during treatment, and your care will not be affected.</p>
+                <p><b>Cancellation &amp; No-Show Policy</b></p>
+                <p>Please read before booking. You will also be asked to complete and sign the full treatment and privacy consent forms before your visit.</p>
+                <p><b>Cancellation and no-show fee.</b> If you need to change or cancel, please give at least 24 hours' notice. Cancellations or missed appointments within 24 hours of your appointment will be charged 50% of the appointment fee, based on the discounted price you pay if a discount applies. In an emergency, or if you are unwell, the fee may be waived — please let the clinic know as soon as possible; the waiver is confirmed by the doctor or clinic manager.</p>
               </div>
               <label class="check-item" for="f-consent" style="margin-top:8px;">
                 <input type="checkbox" id="f-consent" />
-                <span>I have read the informed consent and I agree to acupuncture treatment</span>
+                <span>I have read and agree to the cancellation and no-show policy</span>
               </label>
-              <div class="err" id="e-consent">Please read the informed consent and check the box to continue</div>
+              <div class="err" id="e-consent">Please read the cancellation and no-show policy and check the box to continue</div>
               <!-- v82：知情同意签名（可选项，不签也能约；签了随预约存下来） -->
               <div class="field" style="margin-top:10px;">
                 <label for="f-signature">Signature (optional) — type your full name to sign</label>
@@ -1253,7 +1246,7 @@
                 loadSlots(true);
                 updateSummary();
               } else if (err === "consent_required") {
-                showError("Please read the informed consent and check the box to continue.");
+                showError("Please read the cancellation and no-show policy and check the box to continue.");
               } else if (err === "missing_contact") {
                 showError("Please provide a phone number or an email address — at least one is needed for confirmations and reminders.");
               } else if (err === "invalid_phone") {

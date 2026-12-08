@@ -96,6 +96,16 @@
       /* v128：生日三下拉（月/日/年）并排 */
       .dob-grid { display: grid; grid-template-columns: 1.4fr 1fr 1.2fr; gap: 8px; }
       .dob-grid select { width: 100%; padding: 10px 8px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15.5px; }
+      /* v129：疼痛滑杆（0–10）与身体图点选 */
+      .range-wrap { display: flex; align-items: center; gap: 12px; }
+      .range-wrap input[type="range"] { flex: 1; width: auto; min-height: 0; padding: 0; accent-color: var(--accent); }
+      .range-val { flex: 0 0 2.2em; text-align: center; font-size: 16px; font-weight: 700; color: var(--accent); border: 1.5px solid var(--line); border-radius: 10px; padding: 6px 4px; }
+      .range-scale { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+      .pain-map svg { width: 100%; max-width: 420px; height: auto; display: block; margin: 0 auto; }
+      .pain-map [data-region] { fill: var(--surface-2); stroke: var(--ink-soft); stroke-width: 1.2; cursor: pointer; }
+      .pain-map [data-region]:hover { fill: var(--accent-soft); stroke: var(--accent); }
+      .pain-map [data-region].selected { fill: var(--accent); stroke: var(--accent); }
+      .pain-selected { font-size: 14px; font-weight: 600; text-align: center; margin-top: 6px; }
       .err { color: var(--danger); font-size: 13.5px; margin-top: 4px; display: none; }
       .err.show { display: block; }
       .submit-btn {
@@ -259,6 +269,62 @@
           });
           return h + "</div></div>";
         }
+        /* v129：疼痛滑杆 0–10（input type=range + 数字显示；未拖动过不计入提交内容）。 */
+        function rangeHtml(field, label, value) {
+          var v = (value === "" || value == null) ? "0" : String(value);
+          return '<div class="field"><label>' + escHtml(label) + '</label>' +
+            '<div class="range-wrap"><input type="range" min="0" max="10" step="1" value="' + escAttr(v) + '" data-field="' + field + '" aria-label="' + escAttr(label) + '" />' +
+            '<span class="range-val" data-range-val="' + field + '">—</span></div>' +
+            '<div class="range-scale"><span>0 — no pain</span><span>10 — worst pain imaginable</span></div></div>';
+        }
+        /* v129：身体图点选——内联 SVG 正/背面轮廓（不依赖外链图片）；点选记录部位名
+           （painArea）+ 点击坐标（painAreaX / painAreaY，viewBox 坐标 400×360）。 */
+        function painMapHtml() {
+          function region(name, shape) {
+            return '<g data-region="' + escAttr(name) + '">' + shape + "</g>";
+          }
+          var front = '<text x="100" y="14" text-anchor="middle" font-size="12" fill="currentColor">Front</text>' +
+            region("Head", '<circle cx="100" cy="32" r="16" />') +
+            region("Neck", '<rect x="92" y="50" width="16" height="12" rx="3" />') +
+            region("Left shoulder", '<ellipse cx="76" cy="68" rx="14" ry="8" />') +
+            region("Right shoulder", '<ellipse cx="124" cy="68" rx="14" ry="8" />') +
+            region("Left elbow", '<circle cx="64" cy="112" r="8" />') +
+            region("Right elbow", '<circle cx="136" cy="112" r="8" />') +
+            region("Left wrist", '<circle cx="58" cy="152" r="7" />') +
+            region("Right wrist", '<circle cx="142" cy="152" r="7" />') +
+            region("Hip", '<rect x="82" y="134" width="36" height="18" rx="6" />') +
+            region("Left knee", '<circle cx="90" cy="212" r="9" />') +
+            region("Right knee", '<circle cx="110" cy="212" r="9" />') +
+            region("Left ankle", '<circle cx="90" cy="292" r="8" />') +
+            region("Right ankle", '<circle cx="110" cy="292" r="8" />') +
+            region("Left foot", '<ellipse cx="90" cy="316" rx="10" ry="7" />') +
+            region("Right foot", '<ellipse cx="110" cy="316" rx="10" ry="7" />');
+          var back = '<text x="300" y="14" text-anchor="middle" font-size="12" fill="currentColor">Back</text>' +
+            region("Head", '<circle cx="300" cy="32" r="16" />') +
+            region("Neck", '<rect x="292" y="50" width="16" height="12" rx="3" />') +
+            region("Left shoulder", '<ellipse cx="276" cy="68" rx="14" ry="8" />') +
+            region("Right shoulder", '<ellipse cx="324" cy="68" rx="14" ry="8" />') +
+            region("Upper back", '<rect x="282" y="64" width="36" height="40" rx="8" />') +
+            region("Lower back", '<rect x="282" y="106" width="36" height="28" rx="8" />') +
+            region("Left elbow", '<circle cx="264" cy="112" r="8" />') +
+            region("Right elbow", '<circle cx="336" cy="112" r="8" />') +
+            region("Left wrist", '<circle cx="258" cy="152" r="7" />') +
+            region("Right wrist", '<circle cx="342" cy="152" r="7" />') +
+            region("Hip", '<rect x="282" y="134" width="36" height="18" rx="6" />') +
+            region("Left knee", '<circle cx="290" cy="212" r="9" />') +
+            region("Right knee", '<circle cx="310" cy="212" r="9" />') +
+            region("Left ankle", '<circle cx="290" cy="292" r="8" />') +
+            region("Right ankle", '<circle cx="310" cy="292" r="8" />') +
+            region("Left foot", '<ellipse cx="290" cy="316" rx="10" ry="7" />') +
+            region("Right foot", '<ellipse cx="310" cy="316" rx="10" ry="7" />');
+          return '<div class="field wide pain-map"><label>Please click on the image to indicate the primary area of pain / tension</label>' +
+            '<input type="hidden" data-field="painArea" value="" />' +
+            '<input type="hidden" data-field="painAreaX" value="" />' +
+            '<input type="hidden" data-field="painAreaY" value="" />' +
+            '<svg id="pain-map-svg" viewBox="0 0 400 340" role="img" aria-label="Body map, front and back views">' + front + back +
+            '<circle id="pain-marker" r="7" fill="none" stroke="#b3402e" stroke-width="2.5" style="display:none" /></svg>' +
+            '<div class="pain-selected" id="pain-selected-text">No area selected yet.</div></div>';
+        }
         /* v128：姓名拆分（预约名/旧表 fullName 回填姓/名；按第一个空格拆，余下全归姓）。 */
         function splitName_(full) {
           var s = String(full || "").trim().replace(/\s+/g, " ");
@@ -293,8 +359,9 @@
          * field-builder call (text/radio/check/select/area); Health
          * Conditions counts as one question per group (8 groups).
          * v128：51 个问题（§1 按 ClinicSense CONTACT 扩到 19 项）→ 26 页，末页 1 题；
+         * v129：66 个问题（§6 按 ClinicSense Reason For Visit 加 15 项，见映射表）→ 33 页，末页 2 题；
          * 每页两题排成表格两列（.form-grid），长字段占整行（wide）。
-         * All 51 questions stay in the DOM (hidden pages use
+         * All 66 questions stay in the DOM (hidden pages use
          * display:none), so collectForm / prefillForm / submit work
          * unchanged, and Previous returns to any earlier page with
          * its values intact and editable; submit reads the edited
@@ -339,6 +406,24 @@
           q("6. Chief Complaint & Reason for Visit", textHtml("chiefComplaint", "Chief complaint (main problem today)", "", ""));
           q("6. Chief Complaint & Reason for Visit", checkHtml("reasonForVisit", "Reason for visit (select all that apply)", o.reasonForVisit, [], "wide"));
           q("6. Chief Complaint & Reason for Visit", radioHtml("treatedBefore", "Have you been treated for this reason before?", ["Yes", "No", "Unsure"], ""));
+          /* v129：§6 按 ClinicSense Reason For Visit 重做——reasonForVisit/treatedBefore 后加 15 项
+             （映射表新键共 15 个：身体图点选 + 3 条 0–10 滑杆 + 疼痛感觉/模式/时间/频率/起病日期/
+             诱因事件/ sudden-gradual / 其他医者/加重因素/缓解因素/受限活动）；新键存 intake content JSON，病人表不加列。 */
+          q("6. Chief Complaint & Reason for Visit", painMapHtml());
+          q("6. Chief Complaint & Reason for Visit", rangeHtml("painNow", "What is the intensity of the pain right now?", ""));
+          q("6. Chief Complaint & Reason for Visit", rangeHtml("painWorst", "What is the intensity of the pain at its worst?", ""));
+          q("6. Chief Complaint & Reason for Visit", rangeHtml("painBest", "What is the intensity of the pain at its best?", ""));
+          q("6. Chief Complaint & Reason for Visit", checkHtml("painFeel", "How does the pain feel? (select all that apply)", ["Aching", "Numb", "Throbbing", "Shooting", "Burning", "Sharp", "Dull", "Tingling", "Stabbing", "Cramping", "Other"], [], "wide"));
+          q("6. Chief Complaint & Reason for Visit", radioHtml("painPattern", "Which of these best describes the time pattern of your pain?", ["Intermittent (pain comes and goes)", "Variable (pain changes in intensity)", "Constant (pain is always there)"], ""));
+          q("6. Chief Complaint & Reason for Visit", radioHtml("painWorstTime", "At what time of the day is the pain the worst?", ["Morning", "Afternoon", "Evening", "Overnight", "Unsure"], ""));
+          q("6. Chief Complaint & Reason for Visit", radioHtml("painVaryFreq", "How often does the pain vary?", ["Hourly", "Daily", "Weekly", "Monthly", "Unsure"], ""));
+          q("6. Chief Complaint & Reason for Visit", textHtml("painStartDate", "Approximately when did the pain start?", "", "", "date"));
+          q("6. Chief Complaint & Reason for Visit", selectHtml("painIncident", "Do you remember a specific incident that caused this pain?", ["Fall", "Work related (manual labor)", "Work related (sitting/typing)", "Sports/exercise injury", "Slept funny", "Motor vehicle accident", "Other"], "", "— Select —"));
+          q("6. Chief Complaint & Reason for Visit", radioHtml("painOnsetType", "Was the onset of pain sudden or gradual?", ["Sudden", "Gradual", "Unsure"], ""));
+          q("6. Chief Complaint & Reason for Visit", checkHtml("otherPractitioners", "Have you seen other healthcare practitioners about this issue? (select all that apply)", ["Physician", "Massage therapist", "Physical therapist", "Chiropractor", "Acupuncturist", "Other"], [], "wide"));
+          q("6. Chief Complaint & Reason for Visit", checkHtml("painAggravatedBy", "Pain / discomfort is brought on or made worse by… (select all that apply)", ["Lifting", "Sitting/computer work", "Exercise", "Walking", "Running", "Standing", "Bending", "Squatting", "Going up stairs", "General movement", "Stress", "Other"], [], "wide"));
+          q("6. Chief Complaint & Reason for Visit", checkHtml("painRelievedBy", "Pain / discomfort feels better with… (select all that apply)", ["Rest", "Ice", "Heat", "Stretching/movement", "Anti-inflammatory medication", "Other"], [], "wide"));
+          q("6. Chief Complaint & Reason for Visit", checkHtml("painPrevents", "Does this pain prevent you from participating in…? (select all that apply)", ["Work", "Leisure activities", "Sports/exercise", "Sleep", "Other"], [], "wide"));
           q("6. Chief Complaint & Reason for Visit", textHtml("goals", "Treatment goals (what would you like to improve?)", "", ""));
           q("7. Medications, Allergies, Surgeries", areaHtml("medications", "Current medications (drug + what it is for)", "", "", 2, "wide"));
           q("7. Medications, Allergies, Surgeries", textHtml("allergies", "Allergies (drugs, foods, other) — or write “None”", "", ""));
@@ -570,6 +655,8 @@
           var els = card.querySelectorAll("[data-field]");
           els.forEach(function (el) {
             var f = el.getAttribute("data-field");
+            /* v129：滑杆未拖动过（无 data-touched）不计入提交内容——旧数据回填后新字段为空。 */
+            if (el.type === "range" && !el.hasAttribute("data-touched")) return;
             if (el.type === "checkbox") {
               if (!el.checked) return;
               if (!content[f]) content[f] = [];
@@ -610,6 +697,8 @@
                 el.checked = el.value === v;
               } else {
                 el.value = Array.isArray(v) ? v.join(", ") : String(v);
+                /* v129：回填过的滑杆记为已填，提交时保留其值。 */
+                if (el.type === "range") el.setAttribute("data-touched", "1");
               }
             });
           });
@@ -643,6 +732,75 @@
               }
             }
           }
+        }
+
+        /* ---------- v129: pain slider + body-map wiring ---------- */
+        function syncRangeDisplays_(card) {
+          card.querySelectorAll('input[type="range"][data-field]').forEach(function (el) {
+            var out = card.querySelector('[data-range-val="' + el.getAttribute("data-field") + '"]');
+            if (out) out.textContent = el.hasAttribute("data-touched") ? el.value : "—";
+          });
+        }
+        function restorePainSelection_(card) {
+          var region = card.querySelector('[data-field="painArea"]');
+          var xEl = card.querySelector('[data-field="painAreaX"]');
+          var yEl = card.querySelector('[data-field="painAreaY"]');
+          if (!region || !region.value) return;
+          var svg = card.querySelector("#pain-map-svg");
+          var marker = card.querySelector("#pain-marker");
+          var text = card.querySelector("#pain-selected-text");
+          if (text) text.textContent = "Selected: " + region.value;
+          if (svg) svg.querySelectorAll("[data-region]").forEach(function (g) {
+            g.classList.toggle("selected", g.getAttribute("data-region") === region.value);
+          });
+          if (marker && xEl && yEl && xEl.value !== "" && yEl.value !== "") {
+            marker.setAttribute("cx", xEl.value);
+            marker.setAttribute("cy", yEl.value);
+            marker.style.display = "";
+          }
+        }
+        function wirePainFields_(body) {
+          var svg = body.querySelector("#pain-map-svg");
+          if (svg) {
+            svg.addEventListener("click", function (evt) {
+              var target = evt.target;
+              var regionEl = (target && target.closest) ? target.closest("[data-region]") : null;
+              if (!regionEl) return;
+              var region = regionEl.getAttribute("data-region");
+              var rect = (svg.getBoundingClientRect) ? svg.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+              var x, y;
+              if (rect.width) {
+                x = Math.round((evt.clientX - rect.left) / rect.width * 400);
+                y = Math.round((evt.clientY - rect.top) / rect.height * 340);
+              } else {
+                x = evt.clientX || 0;
+                y = evt.clientY || 0;
+              }
+              var regionInput = body.querySelector('[data-field="painArea"]');
+              var xInput = body.querySelector('[data-field="painAreaX"]');
+              var yInput = body.querySelector('[data-field="painAreaY"]');
+              if (regionInput) regionInput.value = region;
+              if (xInput) xInput.value = String(x);
+              if (yInput) yInput.value = String(y);
+              svg.querySelectorAll("[data-region]").forEach(function (g) { g.classList.remove("selected"); });
+              regionEl.classList.add("selected");
+              var marker = body.querySelector("#pain-marker");
+              if (marker) {
+                marker.setAttribute("cx", String(x));
+                marker.setAttribute("cy", String(y));
+                marker.style.display = "";
+              }
+              var text = body.querySelector("#pain-selected-text");
+              if (text) text.textContent = "Selected: " + region;
+            });
+          }
+          body.querySelectorAll('input[type="range"][data-field]').forEach(function (el) {
+            el.addEventListener("input", function () {
+              el.setAttribute("data-touched", "1");
+              var out = body.querySelector('[data-range-val="' + el.getAttribute("data-field") + '"]');
+              if (out) out.textContent = el.value;
+            });
+          });
         }
 
         /* ---------- render cards ---------- */
@@ -692,6 +850,7 @@
               body.innerHTML = intakePagedHtml(o, key);
               $("intake-prev").addEventListener("click", function () { showIntakePage(intakePage - 1); });
               $("intake-next").addEventListener("click", function () { showIntakePage(intakePage + 1); });
+              wirePainFields_(body);
             } else {
               body.innerHTML = FORM_BUILDERS[key](o) + signatureBlockHtml(key);
             }
@@ -712,6 +871,11 @@
               prefillForm(key, saved.content);
               var sig = $("sig-" + key);
               if (sig && saved.signature) sig.value = saved.signature;
+            }
+            /* v129：滑杆数字显示与身体图选中态按回填值同步（无回填时滑杆显示 —）。 */
+            if (key === "intake") {
+              syncRangeDisplays_(body);
+              restorePainSelection_(body);
             }
           }
           if (key === "intake") showIntakePage(1);
