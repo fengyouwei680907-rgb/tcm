@@ -207,8 +207,6 @@
       .cal-closed { position: absolute; left: 54px; right: 0; background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(0,0,0,.06) 6px 12px); }
       /* v44：已封时段黑色块（日历版与周视图一致，白字显示“已封 · 原因”） */
       .cal-blocked { position: absolute; left: 54px; right: 0; background: #111; color: #fff; font-size: 11px; font-weight: 700; padding: 4px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; z-index: 1; }
-      .week-cell.cal-closed { background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(0,0,0,.06) 6px 12px); }
-      .week-cell.cal-closed:hover { background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(0,0,0,.10) 6px 12px); }
       .cal-rowline { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
       .cal-time { position: absolute; left: 0; width: 48px; padding-right: 6px; text-align: right; font-size: 11px; color: var(--ink-soft); transform: translateY(-50%); white-space: nowrap; }
       .cal-colsep { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); }
@@ -620,8 +618,6 @@
       .week-cell { border-top-color: #e3ddd0; }
       .week-cell:hover { background: #f2efe8; }
       .cal-closed { background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(0,0,0,.14) 6px 12px); }
-      .week-cell.cal-closed { background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(0,0,0,.14) 6px 12px); }
-      .week-cell.cal-closed:hover { background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(0,0,0,.20) 6px 12px); }
       /* v30：病历编辑器横屏双栏（宽屏 ≥900px 时 .note-wide 由 JS 按窗口宽挂上） */
       .note-modal.note-wide { max-width: 960px; }
       .note-cols { display: block; }
@@ -1746,7 +1742,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v140";
+        var APP_VERSION = "v141";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -4027,16 +4023,13 @@
             var body = document.createElement("div");
             body.className = "week-daybody";
             body.style.height = gridH + "px";
-            /* v109：这天的开放时段（按日优先；按当前诊所/医生筛选；“全部”取并集），供斜线底纹用 */
-            var daySegs = hoursSegmentsForDate(clinicF, doctorF, iso);
+            /* v141：周视图不再画不营业斜线底纹（隔壁天的不营业格贴着共用边框，看着像串到邻居列里；营业时间仍显示在每天表头，日历单日视图保留斜线） */
             /* v37：空白格：每 30 分钟一格，点格先弹二选一（预约 / 封时间）；
                已封格子（.blocked-cell）仍不可点；医生点空白格只看到“预约”（封时间限管理者+前台） */
             for (var m = WEEK_GRID_START_MIN; m < WEEK_GRID_END_MIN; m += 30) {
               (function (startMin) {
                 var cell = document.createElement("div");
                 cell.className = "week-cell";
-                /* v38：关闭时段画斜线底纹（只作视觉提示，仍可点、仍弹 v37 二选一） */
-                if (!isOpenMin(startMin, daySegs)) cell.classList.add("cal-closed");
                 cell.dataset.date = iso;
                 cell.dataset.start = toHHMM(startMin);
                 cell.addEventListener("click", function () {
