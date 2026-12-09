@@ -1730,7 +1730,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v134";
+        var APP_VERSION = "v135";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -3240,7 +3240,8 @@
           h.textContent = "发票 / 收据";
           el.appendChild(h);
           var billed = ppRound2((Number(b.finalPrice) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
-          var paid = ppRound2((Number(b.paidTotal) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
+          /* v135：已付 = paidTotal（AC 实收，主流已含中药+HST），不再另加中药+HST（旧口径重复计入）。 */
+          var paid = ppRound2(Number(b.paidTotal) || 0);
           var sum = document.createElement("div");
           sum.className = "pp-totals";
           sum.textContent = "应付 " + fmtMoney(billed) +
@@ -4646,7 +4647,9 @@
             var billed = ppRound2((Number(b.finalPrice) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
             t.totalBilled = ppRound2(t.totalBilled + billed);
             if (b.payStatus === "已付") {
-              t.totalPaid = ppRound2(t.totalPaid + (Number(b.paidTotal) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
+              /* v135：已付合计只计 paidTotal（AC 实收，主流已含中药+HST），与后端 patientSpending_ 同口径；
+                 旧口径另加 herbAmount/herbHst，含中药的单重复计入。totalBilled（应付口径）不动。 */
+              t.totalPaid = ppRound2(t.totalPaid + (Number(b.paidTotal) || 0));
             } else {
               t.outstanding = ppRound2(t.outstanding + billed);
             }
@@ -5095,7 +5098,8 @@
           if (!cancelled && !noshow) {
             parts.push("应付 " + fmtMoney(billed));
             if (b.payStatus === "已付") {
-              var paid = ppRound2((Number(b.paidTotal) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
+              /* v135：实收 = paidTotal（AC 实收，主流已含中药+HST），不再另加中药+HST。 */
+              var paid = ppRound2(Number(b.paidTotal) || 0);
               parts.push("实收 " + fmtMoney(paid) + (b.payMethod ? "（" + b.payMethod + "）" : ""));
             } else {
               parts.push("未付");
@@ -6472,8 +6476,9 @@
             var tr = document.createElement("tr");
             var cancelled = (b.status || "") === "已取消" || (b.status || "") === "未到诊";
             var billed = cancelled ? 0 : ppRound2((Number(b.finalPrice) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
+            /* v135：实收列 = paidTotal（AC 实收，主流已含中药+HST），不再另加中药+HST。 */
             var paid = (!cancelled && b.payStatus === "已付")
-              ? ppRound2((Number(b.paidTotal) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0))
+              ? ppRound2(Number(b.paidTotal) || 0)
               : ((cancelled && b.cancelFeeStatus === "已收") ? ppRound2(Number(b.cancelFee) || 0) : 0);
             var note = cancelled
               ? ("取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收"))
@@ -6560,8 +6565,9 @@
           rows.forEach(function (b) {
             var cancelled = (b.status || "") === "已取消" || (b.status || "") === "未到诊";
             var billed = cancelled ? 0 : ppRound2((Number(b.finalPrice) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0));
+            /* v135：实收列 = paidTotal（AC 实收，主流已含中药+HST），不再另加中药+HST。 */
             var paid = (!cancelled && b.payStatus === "已付")
-              ? ppRound2((Number(b.paidTotal) || 0) + (Number(b.herbAmount) || 0) + (Number(b.herbHst) || 0))
+              ? ppRound2(Number(b.paidTotal) || 0)
               : ((cancelled && b.cancelFeeStatus === "已收") ? ppRound2(Number(b.cancelFee) || 0) : 0);
             var note = cancelled
               ? ("Cancel fee " + fmtMoney(b.cancelFee) + " " + (b.cancelFeeStatus === "已收" ? "paid" : "unpaid"))
