@@ -507,6 +507,7 @@
         border: 1.5px solid var(--line); background: var(--surface);
         color: var(--ink-soft); font: inherit;
       }
+      button.form-tag { cursor: pointer; } /* v136：未提交项也是按钮时同样显示可点手型 */
       button.form-tag.done { border-color: var(--accent); color: var(--accent); cursor: pointer; font-weight: 700; }
       .note-btn {
         padding: 7px 16px; border-radius: 999px; border: 1.5px solid var(--accent);
@@ -1420,7 +1421,7 @@
         <div id="form-view-lang-wrap" style="display:none;text-align:right;margin:2px 0 8px;">
           <button type="button" class="day-btn" id="form-view-lang" style="padding:5px 12px;font-size:13px;">EN | 中文</button>
         </div>
-        <!-- v117：问诊表与保险授权原地直接改（管理者/医生改问诊表，管理者/前台改保险授权；
+        <!-- v117：问诊表与保险授权原地直接改（管理者/医生改问诊表，管理者/医生/前台改保险授权；v136 医生也可改保险授权）
              打开表单就直接是可改的表单，改完点保存；不用编辑按钮。底部另有一组保存按钮，翻到底也能存。
              没权限的角色看到的是只读表格。说明文字与保存按钮文字按表单类型动态切换。 -->
         <div id="form-view-edit-bar" style="display:none;margin:2px 0 8px;">
@@ -1730,7 +1731,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v135";
+        var APP_VERSION = "v136";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -1838,7 +1839,7 @@
           if (perm === "patientList") return r === "医生" || r === "前台"; /* v57：客户资料库三角色都能看 */
           if (perm === "pay" || perm === "block" || perm === "waitlist" || perm === "reschedule" || perm === "emailLog" || perm === "smsLog") return r === "前台"; /* v30：改时间也是管理者+前台，医生只能看；v49：邮件记录也是管理者+前台；v121：短信记录同口径 */
           if (perm === "hours") return r === "管理者" || r === "医生" || r === "前台"; /* v26：营业时间三个角色都能改 */
-          if (perm === "insuranceEdit") return r === "前台"; /* v110：保险编辑是结算工作，管理者+前台；医生仅查看（管理者走上面第一行全 true） */
+          if (perm === "insuranceEdit") return r === "前台" || r === "医生"; /* v136：保险编辑是结算工作，管理者+医生+前台；v130 后端已放开医生，前端 v136 对齐（管理者走上面第一行全 true） */
           if (perm === "intakeEdit") return r === "医生"; /* v117：问诊表是临床资料，管理者+医生可改；前台不可（管理者走上面第一行全 true） */
           return false; /* services / reports / bulkmail / accounts：仅管理者 */
         }
@@ -3542,12 +3543,19 @@
           fs.className = "form-status";
           [["intake", "问诊表"], ["consent-treatment", "治疗同意"], ["consent-privacy", "隐私同意"], ["policies", "收费授权"], ["insurance", "保险授权"]].forEach(function (fl) {
             var st = (b.forms && b.forms[fl[0]]) || { done: false };
-            var tag = document.createElement(st.done && canDo("patients") ? "button" : "span");
-            if (st.done && canDo("patients")) tag.type = "button";
+            /* v136：未提交项也按角色渲染成按钮，点开与 FORMS 表同一个 openBlankForm；
+               问诊表/三同意书须 canDo("patients")（管理者/医生），保险授权
+               canDo("patients") || canDo("insuranceEdit")（管理者/医生/前台），其余仍为 span。
+               已提交项行为不变（canDo("patients") 时按钮点开 viewForm；前台仍为 span）。 */
+            var canOpenBlank = fl[0] === "insurance" ? (canDo("patients") || canDo("insuranceEdit")) : canDo("patients");
+            var tag = document.createElement((st.done && canDo("patients")) || (!st.done && canOpenBlank) ? "button" : "span");
+            if (tag.tagName === "BUTTON") tag.type = "button";
             tag.className = "form-tag" + (st.done ? " done" : "");
             tag.textContent = (st.done ? "✓ " : "○ ") + fl[1];
             if (st.done && st.formId && canDo("patients")) {
               tag.addEventListener("click", function () { viewForm(st.formId, fl[1]); });
+            } else if (!st.done && canOpenBlank) {
+              tag.addEventListener("click", function () { openBlankForm(fl[0], fl[1]); });
             }
             fs.appendChild(tag);
           });
@@ -5318,7 +5326,7 @@
           return el;
         }
         var PP_INS_ERR = {
-          invalid_email: "邮箱格式不对。",
+          invalid_email: "该病人没有邮箱，保存前请先在病人资料里补邮箱。", /* v136：与 openBlankForm 的 meta 提示同一句人话，不只显示英文 error 码 */
           missing_name: "病人姓名不对。",
           missing_insuranceCompany: "请填保险公司。",
           missing_memberNumber: "请填保险号。",
@@ -5523,7 +5531,7 @@
           var grid = document.createElement("div");
           grid.className = "pp-grid";
           /* v117：原地直接改（用户 2026-12-07 定：不用编辑按钮进弹窗）。保险行带第三个元素（字段键）；
-             管理者/前台看到的是输入框，改完点网格下的“保存保险信息”；医生看到只读文字。
+             管理者/医生/前台看到的是输入框，改完点网格下的“保存保险信息”（v136：医生也可改保险授权）；
              没邮箱或病人不在资料表里时不给改（后端 updateInsurance 本来就需要邮箱与病人行）。 */
           var insEditable = canDo("insuranceEdit") && !!patientPanel.email && !!pt;
           /* v130：姓名/电话/邮箱原地改（管理者+医生；前台只读）。只对资料表里已有的病人放开，
@@ -5633,8 +5641,9 @@
              五份后台表单派生八行（Contact / Reason For Visit / Health History / Health Conditions
              都来自问诊表；Sensitive Area Consent ← 治疗同意；Consent & Policies ← 隐私同意；
              Consent & Policies 2 ← 收费授权；TELUS E-Claims Consent ← 保险授权）。
-             日期取该病人在全部预约里该类表单最近一次提交时间；只管理者/医生可见（前台面板不变）。 */
-          if (pt && canDo("patients")) {
+             日期取该病人在全部预约里该类表单最近一次提交时间；管理者/医生见全部八行，
+             前台只见 TELUS E-Claims Consent（insurance）一行（v136：前台能补保险授权）。 */
+          if (pt && (canDo("patients") || canDo("insuranceEdit"))) {
             var formsFold = ppFoldSection("forms", "FORMS 表单", "");
             var latestForm = {};
             list.forEach(function (b) {
@@ -5650,6 +5659,8 @@
             ["表单", "最后更新"].forEach(function (hTxt) { var th = document.createElement("th"); th.textContent = hTxt; formsHead.appendChild(th); });
             formsTable.appendChild(formsHead);
             [["Reason For Visit", "intake"], ["TELUS E-Claims Consent", "insurance"], ["Sensitive Area Consent", "consent-treatment"], ["Consent & Policies 2", "policies"], ["Consent & Policies", "consent-privacy"], ["Health Conditions", "intake"], ["Health History", "intake"], ["Contact", "intake"]].forEach(function (fr) {
+              /* v136：前台只渲染 TELUS E-Claims Consent（insurance）一行，其余七行跳过 */
+              if (!canDo("patients") && fr[1] !== "insurance") return;
               var st = latestForm[fr[1]] || null;
               var tr = document.createElement("tr");
               var tdName = document.createElement("td");
@@ -5662,7 +5673,7 @@
                 tdName.appendChild(link);
               } else {
                 /* v130：没提交的行也是同款按钮，点开对应空白表单（保险授权开保险编辑表单，
-                   其余开对应空白表单）；整个 FORMS 区仍只管理者+医生可见（外层 canDo("patients") 门不变）。 */
+                   其余开对应空白表单）；v136：前台也见 FORMS 区，但只见保险授权一行。 */
                 var blankLink = document.createElement("button");
                 blankLink.type = "button";
                 blankLink.className = "pp-forms-link";
@@ -10961,8 +10972,8 @@
           $("form-view-lang-wrap").style.display = f.formType === "intake" ? "" : "none";
           renderIntakeLangBtn();
           /* v117：原地直接改，改的地方就是看的地方（2026-12-07 用户定）——问诊表 + 管理者/医生、
-             保险授权 + 管理者/前台，打开即是可改表单，不用点编辑按钮、不用去病人信息区改；
-             前台看问诊表、医生看保险授权时仍是只读展示。
+             保险授权 + 管理者/医生/前台，打开即是可改表单，不用点编辑按钮、不用去病人信息区改；
+             前台看问诊表时仍是只读展示。v136：医生也可改保险授权（canDo("insuranceEdit") 对齐后端 v130）。
              v131：已提交的治疗同意 / 隐私同意 / 收费授权 + 管理者/医生，打开即是 v130 空白同意书
              编辑器（用现有内容预填），改完点保存走 savePatientForm 原地更新；前台仍只读。 */
           if (f.formType === "intake" && canDo("intakeEdit")) renderIntakeEditForm(f);
@@ -11256,7 +11267,8 @@
           no_changes: "没有改动，不用保存。",
           verify_failed: "保存后核对不上，请刷新页面再试。",
           busy_retry: "系统正忙，请再试一次。",
-          forbidden: "没有权限改问诊表。"
+          forbidden: "没有权限改问诊表。",
+          invalid_email: "该病人没有邮箱，保存前请先在病人资料里补邮箱。" /* v136：无邮箱病人空白问诊表保存报 invalid_email 时显示人话 */
         };
         function saveIntakeEdit() {
           if (!currentViewForm || !intakeEditShown) return;
@@ -11463,6 +11475,9 @@
               $("form-view-edit-ok-bottom").classList.add("show");
             } else if (res && (isSessionError(res) || res.error === "forbidden")) {
               handleAdminError(res, "保存失败");
+            } else if (res && res.error === "invalid_email") {
+              /* v136：无邮箱病人空白同意书保存报 invalid_email 时显示人话，不只显示英文 error 码 */
+              fail("该病人没有邮箱，保存前请先在病人资料里补邮箱。");
             } else {
               fail("保存失败" + (res && res.error ? "：" + res.error : "，请再试一次。"));
             }
@@ -11475,14 +11490,17 @@
           });
         }
         function openBlankForm(formType, shortLabel) {
-          if (!canDo("patients")) return;
+          /* v136：前台仅开保险授权空白表单时放行（canDo("insuranceEdit")），其余类型仍拦 */
+          if (!canDo("patients") && !(formType === "insurance" && canDo("insuranceEdit"))) return;
           var f = { id: null, formType: formType, email: patientPanel.email, name: patientPanel.name, content: {}, isNew: true };
           currentViewForm = f;
           intakeEditShown = false;
           insuranceEditShown = false;
           blankFormShown = false;
           $("form-view-title").textContent = shortLabel || "病人表单";
-          $("form-view-meta").textContent = (f.name || "") + " · " + (f.email || "") + " · 未提交（新建）";
+          /* v136：无邮箱病人点开空白表单时在 meta 行明示补邮箱，不要等保存失败才让用户猜 */
+          $("form-view-meta").textContent = (f.name || "") + " · " + (f.email || "") + " · 未提交（新建）" +
+            (patientPanel.email ? "" : "；该病人没有邮箱，保存前请先在病人资料里补邮箱。");
           $("form-view-lang-wrap").style.display = "none";
           $("form-view-edit-bar").style.display = "none";
           $("form-view-edit-bar-bottom").style.display = "none";
@@ -11494,7 +11512,7 @@
           else renderFormViewBody(f);
         }
 
-        /* ---------- v117：保险授权原地直接改（管理者+前台；医生只看） ----------
+        /* ---------- v117：保险授权原地直接改（管理者+医生+前台） ----------
            点开保险授权表单即是可改表单（2026-12-07 用户定：改的地方就是看的地方，不用去病人信息区改）。
            字段与病人信息区保险字段一致，走同一个 updateInsurance 接口；保存后问卷 insurance 行与
            病人资料表一起更新，表单原地重渲染显示新值；病人面板也刷新。已有表单时可取消勾选撤销授权。 */
