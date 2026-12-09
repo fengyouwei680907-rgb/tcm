@@ -438,6 +438,9 @@
       /* v33：病人面板（日历/周视图点病人名） */
       .patient-panel { max-width: 880px; max-height: 88vh; overflow-y: auto; }
       .pp-section { margin: 0 0 18px; }
+      /* v150：共用邮箱/电话的关联病人切换条（面板顶部） */
+      .pp-related { margin: 0 0 14px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); font-size: 14px; }
+      .pp-related a { color: var(--accent); cursor: pointer; }
       .pp-section h3 { margin: 0 0 8px; font-size: 16px; }
       /* v35：病人整页——“今天要做的”区 + 六个折叠区（标题行带小结，点标题展开/收起） */
       .pp-today { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0 0 18px; }
@@ -1787,7 +1790,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v149";
+        var APP_VERSION = "v150";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -3333,7 +3336,7 @@
             nb.className = "pay-btn";
             nb.textContent = b.hasNote ? (cancelled ? "查看病历" : "编辑病历 ✓") : "写病历";
             nb.addEventListener("click", function () {
-              panelReturnTo = { email: patientPanel.email, name: patientPanel.name, bookingId: b.bookingId || b.id || "" };
+              panelReturnTo = { email: patientPanel.email, name: patientPanel.name, phone: patientPanel.phone, bookingId: b.bookingId || b.id || "" };
               openNoteEditor(b);
             });
             el.appendChild(nb);
@@ -4600,7 +4603,7 @@
           if (panelReturnTo) {
             var p = panelReturnTo;
             panelReturnTo = null;
-            openUnifiedPage(p.email, p.name, p.bookingId ? { bookingId: p.bookingId } : null);
+            openUnifiedPage(p.email, p.name, p.bookingId ? { bookingId: p.bookingId } : null, p.phone ? { phone: p.phone } : null);
           }
         }
         /* v32：代客预约姓名/电话自动补全——输老病人名字（≥2 字）或电话（≥3 位数字），
@@ -4766,7 +4769,7 @@
           t.totalPaid = ppRound2(t.totalPaid + t.cancelFeesPaid);
           return t;
         }
-        var patientPanel = { email: "", name: "", data: null, stmt: null, focusBookingId: "", expanded: {} };
+        var patientPanel = { email: "", name: "", phone: "", data: null, stmt: null, focusBookingId: "", expanded: {} };
         /* v36：从面板打开病历/代客预约时记下是哪个病人，弹窗关掉后回到面板（仍在日历视图） */
         var panelReturnTo = null;
         /* v74：病人面板缓存——patientDetail 按邮箱存一份 + 抓取时间，TTL 5 分钟；点病人名先渲染缓存秒开，再后台重拉更新。
@@ -4779,15 +4782,21 @@
            lastRulesRefreshAt：上次成功拉到营业规则（按周/按日）的时间戳，10 秒内不重复拉（登录时 init 已拉过一次）。 */
         var prefetchGen = 0;
         var lastRulesRefreshAt = 0;
-        function patientCacheKey(email) { return String(email || "").trim().toLowerCase(); }
-        function patientDetailCacheGet(email) {
-          var c = patientDetailCache[patientCacheKey(email)];
+        /* v150：缓存键——有邮箱用邮箱；无邮箱用电话后 10 位（同名无邮箱但电话不同不串号）。 */
+        function patientCacheKey(email, phone) {
+          var e = String(email || "").trim().toLowerCase();
+          if (e) return e;
+          var d = String(phone || "").replace(/\D/g, "");
+          return d ? "phone:" + d.slice(-10) : "";
+        }
+        function patientDetailCacheGet(email, phone) {
+          var c = patientDetailCache[patientCacheKey(email, phone)];
           if (!c) return null;
           if (Date.now() - c.at >= PATIENT_CACHE_TTL) return null;
           return c.data;
         }
-        function patientDetailCacheSet(email, data) {
-          patientDetailCache[patientCacheKey(email)] = { data: data, at: Date.now() };
+        function patientDetailCacheSet(email, data, phone) {
+          patientDetailCache[patientCacheKey(email, phone)] = { data: data, at: Date.now() };
         }
         /* v143：轻量摘要缓存——patientSummary 只回名字/电话/邮箱三字段，按邮箱存一份 + 抓取时间，
            TTL 与 patientDetailCache 一致 5 分钟。独立于全量缓存：摘要绝不写进 patientDetailCache，
@@ -4959,18 +4968,24 @@
         }
         /* v79：打开统一页面。booking 是整单对象（点预约进来）或只有 bookingId（从病历/代客预约弹窗回来），
            或没有（从客户资料库点病人名进来，只显示病人资料区）。有单时默认看预约区，没单默认看病人资料区。 */
-        function openUnifiedPage(email, name, booking) {
-          var samePatient = patientPanel.email === email;
-          var newFocus = booking ? (booking.bookingId || booking.id || "") : "";
+        /* v150：openUnifiedPage(email, name, booking, extra)——booking 可以是完整预约对象、
+           { bookingId }（经 findBookingById 解析）或 { phone }（病人列表点名时传电话）；
+           extra 是第 4 参数 { phone }。没邮箱的病人用电话当身份键，照样拉病人资料。 */
+        function openUnifiedPage(email, name, booking, extra) {
           var b = null;
           if (booking) {
             if (booking.date || booking.start) b = booking;
             else if (booking.bookingId || booking.id) b = findBookingById(booking.bookingId || booking.id);
           }
+          /* v150：电话取自解析后的预约行 b、传入的 booking 或第 4 参数；同名无邮箱病人靠电话区分。 */
+          var phone = (b && b.phone) || (booking && booking.phone) || (extra && extra.phone) || "";
+          var samePatient = patientPanel.email === email && patientPanel.phone === phone;
+          var newFocus = booking ? (booking.bookingId || booking.id || "") : "";
           /* 从病历/代客预约弹窗回来时（统一页面还开着），保留之前点开的那单与已展开的区 */
           var isReturn = samePatient && !$("unified-page").classList.contains("hidden");
           patientPanel.email = email;
           patientPanel.name = name || "";
+          patientPanel.phone = phone;
           patientPanel.data = null;
           patientPanel.stmt = null;
           unifiedEmailFor = ""; /* v120：每次打开统一页面，邮件记录重新拉 */
@@ -4983,20 +4998,20 @@
           /* v79：上面有本单详情时，病人资料区不再重复“今天要做的” */
           patientPanel.hideFocus = !!b;
           expandedBookingId = b ? (b.bookingId || b.id || "") : null;
-          $("pp-title").textContent = name || email;
+          $("pp-title").textContent = name || email || phone;
           $("pp-sub").textContent = "正在加载…";
           $("pp-body").innerHTML = "";
           renderUnifiedSections();
           setUnifiedSection(b ? "appt" : "patient");
           showUnifiedPage();
-          /* v79：没邮箱的预约只显示本单详情，不拉病人资料（后端没有可查的病人） */
-          if (!email) {
-            $("pp-sub").textContent = "该预约没有邮箱，无法显示病人资料。";
+          /* v150：没邮箱也没电话的预约只显示本单详情，不拉病人资料；有电话时按电话拉病人资料。 */
+          if (!email && !phone) {
+            $("pp-sub").textContent = "该预约没有邮箱和电话，无法显示病人资料。";
             $("pp-body").innerHTML = "";
           } else {
             /* v74：有缓存（新鲜或过期）都先直接渲染缓存秒开，再后台悄悄重拉一次、拉回来再渲染；
                没缓存才走现有流程。 */
-            var cacheEntry = patientDetailCache[patientCacheKey(email)];
+            var cacheEntry = patientDetailCache[patientCacheKey(email, phone)];
             var cached = cacheEntry ? cacheEntry.data : null;
             if (cached) {
               patientPanel.data = cached;
@@ -5066,12 +5081,18 @@
         }
         function refreshPatientPanel(opts) {
           var email = patientPanel.email;
-          if (!email) return;
+          var phone = patientPanel.phone;
+          if (!email && !phone) return;
           var silentOnError = !!(opts && opts.silentOnError); /* v74：后台重拉（SWR）失败时不打扰，保留已渲染的缓存 */
-          apiGet("patientDetail", { email: email, sessionToken: getSession() }).then(function (res) {
+          /* v150：没邮箱时传电话+姓名调 patientDetail；有邮箱时也传姓名，便于后端区分共用邮箱的家人。 */
+          var params = { sessionToken: getSession() };
+          if (email) params.email = email;
+          if (phone) params.phone = phone;
+          if (patientPanel.name) params.name = patientPanel.name;
+          apiGet("patientDetail", params).then(function (res) {
             /* v112：竞态守卫——连着点开两单时，先点的响应晚到不许盖掉后点的面板（线上 patientDetail 回来要 10–30 秒）；
                当前病人已换人（或已关页面）就直接丢弃，什么都不写、不渲染、不 patch。 */
-            if (patientPanel.email !== email) return;
+            if (patientPanel.email !== email || patientPanel.phone !== phone) return;
             if (!res || res.ok !== true) {
               if (silentOnError && patientPanel.data) return;
               $("pp-sub").textContent = "";
@@ -5082,13 +5103,13 @@
               $("pp-body").appendChild(err);
               return;
             }
-            patientDetailCacheSet(email, res); /* v74：拉回来顺带更新缓存 */
+            patientDetailCacheSet(email, res, phone); /* v74：拉回来顺带更新缓存 */
             patientPanel.data = res;
             renderPatientPanel(res);
             patchBookingsFromPanel(res.appointments || []);
             renderCurrentView();
           }).catch(function () {
-            if (patientPanel.email !== email) return; /* v112：竞态守卫——当前病人已换人时不写错误信息 */
+            if (patientPanel.email !== email || patientPanel.phone !== phone) return; /* v112：竞态守卫——当前病人已换人时不写错误信息 */
             if (silentOnError && patientPanel.data) return;
             $("pp-sub").textContent = "";
             var err = document.createElement("p");
@@ -5267,7 +5288,7 @@
             nb.textContent = b.hasNote ? "查看病历" : "写病历";
             nb.addEventListener("click", function () {
               /* v35：病人页留在原地（病历弹窗盖在上面），关掉弹窗后回到病人页 */
-              panelReturnTo = { email: patientPanel.email, name: patientPanel.name, bookingId: b.bookingId || b.id || "" };
+              panelReturnTo = { email: patientPanel.email, name: patientPanel.name, phone: patientPanel.phone, bookingId: b.bookingId || b.id || "" };
               openNoteEditor(b);
             });
             acts.appendChild(nb);
@@ -5510,7 +5531,15 @@
               var saved = (res && res.patient) || {};
               if (saved.name !== undefined) patientPanel.name = saved.name;
               if (saved.email !== undefined) patientPanel.email = saved.email;
-              $("pp-contact-ok").classList.add("show");
+              if (saved.phone !== undefined) patientPanel.phone = saved.phone;
+              /* v150：邮箱/电话与另一位病人共用时行内提示（不拦截，已存上）。 */
+              var okEl = $("pp-contact-ok");
+              if (res.sharedEmail || res.sharedPhone) {
+                okEl.textContent = "已保存 ✓（该" + (res.sharedEmail ? "邮箱" : "") + (res.sharedEmail && res.sharedPhone ? "、" : "") + (res.sharedPhone ? "电话" : "") + "已有另一位病人共用）";
+              } else {
+                okEl.textContent = "已保存 ✓";
+              }
+              okEl.classList.add("show");
               setTimeout(function () {
                 if (patientPanel.email) { refreshPatientPanel(); return; }
                 /* 没邮箱的病人 refreshPatientPanel 拉不到：就地改本地病人行再重渲染 */
@@ -5542,7 +5571,8 @@
            成功显示“已保存 ✓”，800ms 后重拉病人面板（保险区与保险授权表单都显示新值）。 */
         function savePatientInsurance() {
           var pt = (patientPanel.data && patientPanel.data.patient) || null;
-          if (!canDo("insuranceEdit") || !patientPanel.email || !pt) return;
+          /* v150：没邮箱但有电话的病人也能存保险（后端 updateInsurance 已支持按电话存）。 */
+          if (!canDo("insuranceEdit") || (!patientPanel.email && !patientPanel.phone) || !pt) return;
           var err = $("pp-ins-err");
           function fail(msg) { err.textContent = msg; err.classList.add("show"); }
           function val(key) {
@@ -5575,11 +5605,14 @@
           err.classList.remove("show");
           $("pp-ins-ok").classList.remove("show");
           var postBody = {
-            action: "updateInsurance", email: patientPanel.email, name: patientPanel.name,
+            action: "updateInsurance", name: patientPanel.name,
             insuranceCompany: company, memberNumber: member, groupNumber: group,
             policyholderName: holderName, policyholderRelationship: holderRel, policyholderDob: holderDob,
             authorized: authorized, sessionToken: getSession()
           };
+          /* v150：有邮箱传邮箱、没邮箱传电话；两者都有都传，后端按邮箱优先、电话兜底。 */
+          if (patientPanel.email) postBody.email = patientPanel.email;
+          if (patientPanel.phone) postBody.phone = patientPanel.phone;
           /* v128：新字段只在面板里有对应输入框时才发（前台面板没有两下拉/持有人姓/名输入框，
              不发空值，避免把已存值清空；与 saveInsuranceEdit 同口径）。 */
           if (document.querySelector('[data-pp-ins="hasInsurance"]')) postBody.hasInsurance = hasIns;
@@ -5609,11 +5642,38 @@
           var list = res.appointments || [];
           var totals = res.totals || sumPatientSpending(list);
           var hist = ppHistoryCounts(pt, list, totals);
-          $("pp-sub").textContent = (pt && pt.email ? pt.email : patientPanel.email) +
+          /* v150：没邮箱时副标题显示电话（不留空串开头的“ · N 个预约”）。 */
+          $("pp-sub").textContent = ((pt && pt.email) || patientPanel.email || (pt && pt.phone) || patientPanel.phone || "") +
             " · " + list.length + " 个预约" +
             (res.inPatientTable ? "" : " · 该病人不在病人资料表里（只显示预约与花费）");
           var body = $("pp-body");
           body.innerHTML = "";
+          /* v150：共用邮箱/电话的关联病人（夫妻/家人）——面板顶部显示其他关联名字，点名字切换到那人。 */
+          if (res.relatedPatients && res.relatedPatients.length > 1) {
+            var curName = ((pt && pt.name) || patientPanel.name || "").trim().toLowerCase();
+            var others = res.relatedPatients.filter(function (rp) {
+              return String(rp.name || "").trim().toLowerCase() !== curName;
+            });
+            if (others.length) {
+              var relBar = document.createElement("div");
+              relBar.className = "pp-related";
+              var relLabel = document.createElement("span");
+              relLabel.textContent = "共用此邮箱/电话的还有：";
+              relBar.appendChild(relLabel);
+              others.forEach(function (rp, idx) {
+                if (idx) relBar.appendChild(document.createTextNode("、"));
+                var a = document.createElement("a");
+                a.href = "javascript:void(0)";
+                a.textContent = rp.name || "";
+                a.addEventListener("click", function () {
+                  openUnifiedPage(rp.email || "", rp.name, rp.phone ? { phone: rp.phone } : null);
+                });
+                relBar.appendChild(a);
+              });
+              relBar.appendChild(document.createTextNode("（点名字切换）"));
+              body.appendChild(relBar);
+            }
+          }
           /* ---- 今天要做的（点开的那单；不是今天的单就写明是哪一天） ----
              v79：从预约进来、上面已有本单详情时，不再重复显示这区 */
           var focus = patientPanel.hideFocus ? null : ppFindFocus(list);
@@ -5635,8 +5695,8 @@
           grid.className = "pp-grid";
           /* v117：原地直接改（用户 2026-12-07 定：不用编辑按钮进弹窗）。保险行带第三个元素（字段键）；
              管理者/医生/前台看到的是输入框，改完点网格下的“保存保险信息”（v136：医生也可改保险授权）；
-             没邮箱或病人不在资料表里时不给改（后端 updateInsurance 本来就需要邮箱与病人行）。 */
-          var insEditable = canDo("insuranceEdit") && !!patientPanel.email && !!pt;
+             没邮箱也没电话、或病人不在资料表里时不给改（后端 updateInsurance 需要邮箱或电话与病人行）。 */
+          var insEditable = canDo("insuranceEdit") && !!(patientPanel.email || patientPanel.phone) && !!pt;
           /* v130：姓名/电话/邮箱原地改（管理者+医生；前台只读）。只对资料表里已有的病人放开，
              没进资料表（pt 为空）的不给改——身份（邮箱/姓名）对不上时后端无法定位病人行。 */
           var contactEditable = canDo("patients") && !!pt;
@@ -6116,7 +6176,7 @@
           newBtn.textContent = "给TA新建预约";
           newBtn.addEventListener("click", function () {
             /* v35：病人页留在原地（代客预约弹窗盖在上面），关掉弹窗后回到病人页 */
-            panelReturnTo = { email: patientPanel.email, name: patientPanel.name, bookingId: patientPanel.focusBookingId };
+            panelReturnTo = { email: patientPanel.email, name: patientPanel.name, phone: patientPanel.phone, bookingId: patientPanel.focusBookingId };
             openAdminBook({ name: (pt && pt.name) || patientPanel.name, phone: (pt && pt.phone) || "", email: patientPanel.email });
           });
           newRow.appendChild(newBtn);
@@ -7286,7 +7346,8 @@
           });
           return out;
         }
-        /* v118：某病人的全部预约（与 mostRecentComplaint 同口径收集、去重）。 */
+        /* v118：某病人的全部预约（与 mostRecentComplaint 同口径收集、去重）。
+           v150：没邮箱时也从面板数据取预约（面板是按电话拉的，patientPanel.data.appointments 就是该人的单）。 */
         function patientAppointmentsAll_(email) {
           var emailKey = String(email || (typeof patientPanel !== "undefined" && patientPanel.email) || "").trim().toLowerCase();
           var seen = {};
@@ -7297,6 +7358,10 @@
               if (id) { if (seen[id]) return; seen[id] = 1; }
               appts.push(a);
             });
+          }
+          if (!emailKey && typeof patientPanel !== "undefined" && patientPanel.data && patientPanel.data.appointments) {
+            collect(patientPanel.data.appointments);
+            return appts;
           }
           if (emailKey && typeof patientPanel !== "undefined" && emailKey === String(patientPanel.email || "").trim().toLowerCase()) {
             collect((patientPanel.data && patientPanel.data.appointments) || []);
@@ -8130,7 +8195,10 @@
                     savePm.disabled = false;
                     if (res && res.ok === true) {
                       refreshAdminData();
-                      if (patientPanel.email && (b.email || "") && patientPanel.email === (b.email || "").trim().toLowerCase() && !$("unified-page").classList.contains("hidden")) {
+                      /* v150：没邮箱的病人按电话匹配（同上，电话后 10 位比对）。 */
+                      var panelMatch = (patientPanel.email && (b.email || "") && patientPanel.email === (b.email || "").trim().toLowerCase()) ||
+                        (patientPanel.phone && (b.phone || "") && String(patientPanel.phone).replace(/\D/g, "").slice(-10) === String(b.phone || "").replace(/\D/g, "").slice(-10));
+                      if (panelMatch && !$("unified-page").classList.contains("hidden")) {
                         refreshPanelAndCalendar();
                       }
                     }
@@ -9498,7 +9566,7 @@
             nameBtn.type = "button";
             nameBtn.className = "link-btn";
             nameBtn.textContent = pt.name || "(无姓名)";
-            nameBtn.addEventListener("click", function () { openUnifiedPage(pt.email, pt.name); });
+            nameBtn.addEventListener("click", function () { openUnifiedPage(pt.email, pt.name, pt.phone ? { phone: pt.phone } : null); });
             nameTd.appendChild(nameBtn);
             tr.appendChild(nameTd);
             var phoneTd = document.createElement("td");
@@ -10211,7 +10279,7 @@
           if (panelReturnTo) {
             var p = panelReturnTo;
             panelReturnTo = null;
-            openUnifiedPage(p.email, p.name, p.bookingId ? { bookingId: p.bookingId } : null);
+            openUnifiedPage(p.email, p.name, p.bookingId ? { bookingId: p.bookingId } : null, p.phone ? { phone: p.phone } : null);
           }
         }
         $("note-close").addEventListener("click", function () { closeNoteEditor(); });
