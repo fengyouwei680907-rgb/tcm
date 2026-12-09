@@ -1742,7 +1742,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v141";
+        var APP_VERSION = "v142";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -6848,6 +6848,7 @@
               date: c.visitDate || "", clinic: c.clinic || "", service: c.service || "",
               complaint: "", parsed: { reasons: (c.reasons || []).slice(), hpi: c.hpi || {} },
               prefill: c.prefill || null,
+              generalInfo: c.generalInfo || null, carriedFrom: c.carriedFrom || null, // v142：一般信息与回落来源透传
               stored: true, formId: s.formId || "",
               booking: byId[bid] || null
             });
@@ -6885,6 +6886,44 @@
           });
           return lines;
         }
+        /* v142：一般信息 → 展示用的行（只留填了的；地址与紧急联系人、家庭医生各合成一行；姓名不展示，本区已是该病人）。
+           labels 不传用中文（就诊记录区），合并文档传英文。 */
+        function generalInfoLines_(g, labels) {
+          var L = labels || { demo: "性别/年龄/职业：", contact: "电话/邮箱：", address: "地址：", marital: "婚姻状况：", emergency: "紧急联系人：", doctor: "家庭医生：", referrer: "介绍人：", source: "来源：" };
+          var lines = [];
+          if (!g) return lines;
+          function s(v) { return String(v || "").trim(); }
+          var demo = [s(g.gender), s(g.age), s(g.occupation)].filter(function (x) { return x; }).join(" · ");
+          if (demo) lines.push(L.demo + demo);
+          var contact = [s(g.phone), s(g.email)].filter(function (x) { return x; }).join(" · ");
+          if (contact) lines.push(L.contact + contact);
+          var addr = [s(g.address), s(g.city), s(g.province), s(g.country), s(g.postalCode)].filter(function (x) { return x; }).join(", ");
+          if (addr) lines.push(L.address + addr);
+          if (s(g.maritalStatus)) lines.push(L.marital + s(g.maritalStatus));
+          var ec = [s(g.emergencyContact), s(g.emergencyPhone), s(g.emergencyRelation)].filter(function (x) { return x; }).join(" · ");
+          if (ec) lines.push(L.emergency + ec);
+          var fd = [s(g.familyDoctor), s(g.physicianPhone)].filter(function (x) { return x; }).join(" · ");
+          if (fd) lines.push(L.doctor + fd);
+          if (s(g.referrer)) lines.push(L.referrer + s(g.referrer));
+          if (s(g.source)) lines.push(L.source + s(g.source));
+          return lines;
+        }
+        /* v142：prefill 字段 → 中文名（就诊记录区）与英文名（合并文档）。 */
+        var PREFILL_LABELS_FRONT = { chiefComplaint: "主诉", reasonForVisit: "就诊原因", treatedBefore: "是否同因治过", painOnset: "发病时间", painCause: "致痛原因", aggravatingFactors: "加重因素", relievingFactors: "缓解因素", medications: "用药", painSeverity: "疼痛程度", painNature: "疼痛性质", surgeries: "手术/事故史", otherProviders: "其他医疗人员" };
+        var PREFILL_LABELS_EN = { chiefComplaint: "Chief complaint", reasonForVisit: "Reason for visit", treatedBefore: "Treated before", painOnset: "Pain onset", painCause: "Pain cause", aggravatingFactors: "Aggravating factors", relievingFactors: "Relieving factors", medications: "Medications", painSeverity: "Pain severity", painNature: "Pain nature", surgeries: "Surgeries / accidents", otherProviders: "Other providers" };
+        /* v142：回落字段 → 来源标注一行。中文：“沿用：疼痛程度（2026-12-02 就诊）、用药（问诊表）”；
+           英文：“Carried from: Pain severity (2026-12-02 visit), Medications (intake form)”。 */
+        function carriedFromLine_(carriedFrom, en) {
+          var parts = [];
+          Object.keys(carriedFrom || {}).forEach(function (k) {
+            var label = en ? (PREFILL_LABELS_EN[k] || k) : (PREFILL_LABELS_FRONT[k] || k);
+            var src = String(carriedFrom[k] || "");
+            var open = en ? " (" : "（";
+            var close = en ? ")" : "）";
+            parts.push(label + open + (src === "intake" ? (en ? "intake form" : "问诊表") : src + (en ? " visit" : " 就诊")) + close);
+          });
+          return parts.length ? (en ? "Carried from: " : "沿用：") + parts.join(en ? ", " : "、") : "";
+        }
         /* v118：问诊表里的就诊子文件区——每单一个子文件，表头标日期与次数（首次 / 第2次…），点“查看预约”打开那次预约。 */
         var lastFollowupEntries = [];
         function followupSubfilesHtml_(entries) {
@@ -6896,6 +6935,13 @@
             /* v123：已存储行自带解析好的 reasons/hpi，直接用；派生条目仍从主诉串现算 */
             var lines = complaintDisplayLines_(e.parsed || parseComplaintStringFront_(e.complaint));
             var body = lines.length ? lines.map(function (ln) { return escHtml(ln); }).join("<br>") : "（本次预约没有填主诉）";
+            /* v142：已存储行带一般信息块（只有有内容时显示）与回落来源标注；派生条目没有这两项，保持原样 */
+            if (e.stored) {
+              var giLines = generalInfoLines_(e.generalInfo);
+              if (giLines.length) body += '<div class="fu-general" style="margin-top:6px;border-top:1px dashed var(--line);padding-top:6px;"><b>一般信息</b><br>' + giLines.map(function (ln) { return escHtml(ln); }).join("<br>") + '</div>';
+              var cfLine = carriedFromLine_(e.carriedFrom);
+              if (cfLine) body += '<div class="fu-carried" style="margin-top:6px;color:var(--ink-soft);font-size:13px;">' + escHtml(cfLine) + '</div>';
+            }
             var openBtn = e.booking ? ' <button type="button" class="fu-open-btn" data-fu-booking="' + escAttr(e.bookingId || "") + '">查看预约 ›</button>' : "";
             h += '<details' + (idx === 0 ? ' open' : '') + ' class="fu-subfile">' +
               '<summary><b>' + escHtml(e.label) + ' · ' + escHtml(e.date || "") + '</b> · ' + escHtml(e.clinic || "") + ' · ' + escHtml(e.service || "") + (e.stored ? ' · 已存' : "") + openBtn + '</summary>' +
@@ -10091,7 +10137,13 @@
           /* v118：选中预约里的新单，自动带入按次编号的 follow-up note（旧单维持原样，只留治疗记录） */
           (followups || []).forEach(function (fu) {
             var title = "Follow-up Note — " + (fu.date || "") + " " + (fu.service || "") + " (" + (fu.label || "") + ")";
-            addSection(right, title, fu.text || "(No complaint recorded)");
+            /* v142：已存储行带上一般信息与回落来源标注（英文版合并文档）；无存储行时这两项为空，不变 */
+            var fuText = fu.text || "(No complaint recorded)";
+            var giLines = generalInfoLines_(fu.generalInfo, { demo: "Gender / Age / Occupation: ", contact: "Phone / Email: ", address: "Address: ", marital: "Marital status: ", emergency: "Emergency contact: ", doctor: "Family doctor: ", referrer: "Referred by: ", source: "Source: " });
+            if (giLines.length) fuText += "\nGeneral info: " + giLines.join("; ");
+            var cfLine = carriedFromLine_(fu.carriedFrom, true);
+            if (cfLine) fuText += "\n" + cfLine;
+            addSection(right, title, fuText);
           });
           return doc.body.innerHTML;
         }
@@ -10180,15 +10232,19 @@
               });
             });
             selected.sort(function (x, y) { return (x.date < y.date) ? 1 : -1; });
-            /* v118：选中预约里的新单，自动带入按次编号的 follow-up note（旧单维持原样，只留治疗记录） */
-            var allEntries = visitEntriesFor_(appts);
+            /* v118：选中预约里的新单，自动带入按次编号的 follow-up note（旧单维持原样，只留治疗记录）
+               v142：用 mergedVisitEntries_（已存储行带 generalInfo/carriedFrom），派生兜底不变 */
+            var allEntries = mergedVisitEntries_(patientPanel.email);
             var entryById = {};
             allEntries.forEach(function (e) { entryById[e.bookingId] = e; });
             var followups = [];
             combinedState.selectedIds.forEach(function (id) {
               var e = entryById[id];
               if (!e) return;
-              followups.push({ date: e.date, service: e.service, label: e.label, text: e.complaint });
+              /* v142：已存储行的主诉串是空的，文本从已存解析内容取；同时带上一般信息与回落来源 */
+              var fuText = e.complaint || "";
+              if (!fuText && e.parsed) fuText = complaintDisplayLines_(e.parsed).join("; ");
+              followups.push({ date: e.date, service: e.service, label: e.label, text: fuText, generalInfo: e.generalInfo || null, carriedFrom: e.carriedFrom || null });
             });
             followups.sort(function (x, y) { return (x.date < y.date) ? 1 : -1; });
             var noteHtml = buildNoteRecordHtml("en");
