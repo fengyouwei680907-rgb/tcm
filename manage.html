@@ -257,12 +257,28 @@
           return fetch(BACKEND_URL + "?action=" + action + (q ? "&" + q : ""))
             .then(function (r) { return r.json(); });
         }
-        function apiPost(body) {
+        /* v134：busy_retry 自动重试——与 admin.html 同口径（BUSY_RETRY_DELAYS_MS，见该文件 v108/v115）：
+           后端写操作共用一把锁，锁被占时 tryLock(10000) 失败即报 busy_retry；前端自动重试，
+           最多 5 次、间隔 2/4/6/10/15 秒。只对后端明确回 busy_retry 的才重试（此时后端还没
+           动过数据，重发安全）；其他错误与网络异常不重试，原样返回/抛出。
+           重试时调 onRetry（可选回调），调用方据此把按钮文案改成英文 "System busy, retrying…"；
+           apiPost 本身不碰 DOM。本页的确认/改期/改服务/取消本身已幂等（后端重复调用返回 ok），不另加幂等键。 */
+        var BUSY_RETRY_DELAYS_MS = [2000, 4000, 6000, 10000, 15000];
+        function apiPost(body, attempt, onRetry) {
+          attempt = attempt || 0;
           return fetch(BACKEND_URL, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
             body: JSON.stringify(body)
-          }).then(function (r) { return r.json(); });
+          }).then(function (r) { return r.json(); }).then(function (res) {
+            if (res && res.error === "busy_retry" && attempt < BUSY_RETRY_DELAYS_MS.length) {
+              if (onRetry) onRetry(attempt + 1);
+              return new Promise(function (resolve) {
+                setTimeout(function () { resolve(apiPost(body, attempt + 1, onRetry)); }, BUSY_RETRY_DELAYS_MS[attempt]);
+              });
+            }
+            return res;
+          });
         }
         /* 服务名直接按表里存的英文原样显示，不做映射 */
         function typeLabel(t) { return t || ""; }
@@ -370,6 +386,8 @@
           if (cancelled) badge.classList.add("cancelled");
           $("detail-title").textContent = (b.name || "") + "'s booking";
           var rows = [
+            /* v134：详情显示预约号（后端 publicBooking_ 已返回 bookingId），方便病人凭号查询。 */
+            ["Booking ID", b.bookingId || ""],
             ["Practitioner", b.doctor || ""],
             ["Location", info.label],
             ["Address", info.addr],
@@ -420,7 +438,8 @@
           hideError();
           btn.disabled = true;
           btn.textContent = "Confirming…";
-          apiPost({ action: "confirm", token: token }).then(function (res) {
+          /* v134：busy_retry 重试时按钮显示 "System busy, retrying…"；失败时文案恢复。 */
+          apiPost({ action: "confirm", token: token }, 0, function () { btn.textContent = "System busy, retrying…"; }).then(function (res) {
             if (!res || res.ok !== true) {
               btn.disabled = false;
               btn.textContent = "Confirm appointment";
@@ -564,7 +583,8 @@
           hideError();
           rescheduleBtn.disabled = true;
           rescheduleBtn.textContent = "Rescheduling…";
-          apiPost({ action: "reschedule", token: token, date: state.dateISO, start: state.slot })
+          /* v134：busy_retry 重试时按钮显示 "System busy, retrying…"；失败时文案恢复。 */
+          apiPost({ action: "reschedule", token: token, date: state.dateISO, start: state.slot }, 0, function () { rescheduleBtn.textContent = "System busy, retrying…"; })
             .then(function (res) {
               rescheduleBtn.disabled = false;
               rescheduleBtn.textContent = "Confirm reschedule";
@@ -700,7 +720,8 @@
           hideError();
           btn.disabled = true;
           btn.textContent = "Changing service…";
-          apiPost({ action: "changeService", token: token, service: changeServiceId })
+          /* v134：busy_retry 重试时按钮显示 "System busy, retrying…"；失败时文案恢复。 */
+          apiPost({ action: "changeService", token: token, service: changeServiceId }, 0, function () { btn.textContent = "System busy, retrying…"; })
             .then(function (res) {
               btn.disabled = false;
               btn.textContent = "Confirm change of service";
@@ -757,9 +778,11 @@
           btn.textContent = "Cancel this booking";
           hideError();
           btn.disabled = true;
-          apiPost({ action: "cancel", token: token }).then(function (res) {
+          /* v134：busy_retry 重试时按钮显示 "System busy, retrying…"；失败时文案恢复。 */
+          apiPost({ action: "cancel", token: token }, 0, function () { btn.textContent = "System busy, retrying…"; }).then(function (res) {
             if (!res || res.ok !== true) {
               btn.disabled = false;
+              btn.textContent = "Cancel this booking"; /* v134：重试中改过文案，失败时恢复（之前失败分支不复位） */
               var err = res && res.error ? res.error : "";
               if (err === "too_late" || err === "already_started") {
                 showError("This appointment starts within 24 hours, so it cannot be cancelled online. Please contact the clinic.");
@@ -778,6 +801,7 @@
             window.scrollTo({ top: 0, behavior: "smooth" });
           }).catch(function () {
             btn.disabled = false;
+            btn.textContent = "Cancel this booking"; /* v134：同上，重试中改过文案时恢复 */
             showError("Network error. Your cancellation was not submitted. Please try again.");
           });
         });

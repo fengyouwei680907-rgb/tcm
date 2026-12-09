@@ -1730,7 +1730,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v132";
+        var APP_VERSION = "v134";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -1789,6 +1789,13 @@
            v115：重试时调 onRetry（可选回调），调用方据此把按钮文案改成“重试中”，让用户知道
            点一次就够了；apiPost 本身不碰 DOM。 */
         var BUSY_RETRY_DELAYS_MS = [2000, 4000, 6000, 10000, 15000];
+        /* v134：建单幂等键——每次提交生成一个 UUID，随请求发 idempotencyKey；遇 busy_retry
+           重试时同一提交带同一个 key（apiPost 原样重发同一 body），后端凭 key 去重、不重复建单。
+           crypto.randomUUID 不可用时回落为时间戳 + 随机数组合（仍保证同一次提交内唯一）。 */
+        function newIdempotencyKey() {
+          if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
+          return "k-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10) + "-" + Math.random().toString(36).slice(2, 10);
+        }
         function apiPost(body, attempt, onRetry) {
           attempt = attempt || 0;
           return fetch(BACKEND_URL, {
@@ -2618,6 +2625,9 @@
               return;
             }
             applyAdminResponse(res);
+            /* v134（I4）：统一页面收款后，admin 回包里的最新付款状态同步进 patientPanel.data
+               （病人资料/合计区只读它），再重渲染面板；回包前乐观更新已先改过这里，两处口径一致。 */
+            syncPanelPayFromAdmin_();
           }).catch(function () {
             showError("网络异常，预约列表没能加载出来，请刷新重试。");
           });
@@ -4583,6 +4593,8 @@
           if (abOverride && !/^\d{2}:\d{2}$/.test(abStart)) return fail("请填写开始时间（任意分钟，如 10:07）。");
           apiPost({
             action: "adminBook", sessionToken: getSession(),
+            /* v134：后台代约建单幂等键（同病人端 book 口径；重试时同一提交带同一个 key，后端凭 key 去重）。 */
+            idempotencyKey: newIdempotencyKey(),
             clinic: $("ab-clinic").value, doctor: $("ab-doctor").value,
             date: $("ab-date").value, start: abStart,
             service: $("ab-service").value, name: name, phone: phone,
@@ -4663,6 +4675,97 @@
         }
         function patientDetailCacheSet(email, data) {
           patientDetailCache[patientCacheKey(email)] = { data: data, at: Date.now() };
+        }
+        /* v134（I4）：markPaid 成功后的乐观更新——把各处本地副本里该单的付款状态就地改成已付，
+           不等 patientDetail / admin 的慢回包（10–30 秒），回包前不再显示“未付”。
+           付款字段优先取 markPaid 回包（后端 handleMarkPaid_ 已算好 payStatus/payMethod/paidTotal/
+           herbAmount/herbHst，见 Code.gs 返回），回包缺字段时调用方用提交值兜底。
+           只改付款字段与随之重算的合计金额（totals.totalBilled/totalPaid/outstanding 等），
+           不动缓存结构（ADMIN_CACHE_VERSION 不动，仍为 v131）。
+           返回回滚函数：恢复改动前的旧值。markPaid 失败时不调用本函数（仍显示“未付”并报错）；
+           后续刷新拿到服务端最新状态时以服务端为准覆盖（见 refreshAdminData 里的同步合并）。 */
+        var OPTIMISTIC_PAID_FIELDS = ["payStatus", "paidTotal", "payMethod", "herbAmount", "herbHst", "herbName", "receiptNote", "payments"];
+        function optimisticMarkPaid_(bookingId, pay) {
+          var id = String(bookingId || "");
+          if (!id || !pay) return function () {};
+          var targets = [];
+          var dataObjs = [];
+          function collect(arr, dataObj) {
+            var hit = false;
+            (arr || []).forEach(function (b) {
+              if ((b.bookingId || b.id || "") === id) { targets.push(b); hit = true; }
+            });
+            if (hit && dataObj && dataObjs.indexOf(dataObj) < 0) dataObjs.push(dataObj);
+          }
+          collect(state.bookings);
+          collect(state.weekBookings);
+          if (patientPanel.data && patientPanel.data.appointments) collect(patientPanel.data.appointments, patientPanel.data);
+          Object.keys(patientDetailCache).forEach(function (k) {
+            var d = patientDetailCache[k] && patientDetailCache[k].data;
+            if (d && d.appointments) collect(d.appointments, d);
+          });
+          var snap = targets.map(function (b) {
+            var old = {};
+            OPTIMISTIC_PAID_FIELDS.forEach(function (f) { old[f] = b[f]; });
+            return { b: b, old: old };
+          });
+          /* 合计区（病人资料/合计区）读的是 data.totals（后端算好），不是现算的——改了付款状态就得
+             跟着重算合计，否则面板仍显示旧的“未付 $100”。只改金额/计数字段，historyVisits 等
+             后端字段原样保留；回滚时一并恢复。 */
+          var totalsSnap = dataObjs.map(function (d) {
+            return { d: d, old: d.totals ? { totalBilled: d.totals.totalBilled, totalPaid: d.totals.totalPaid, outstanding: d.totals.outstanding, appointments: d.totals.appointments, attended: d.totals.attended, cancelled: d.totals.cancelled, cancelFees: d.totals.cancelFees, cancelFeesPaid: d.totals.cancelFeesPaid } : null };
+          });
+          targets.forEach(function (b) {
+            OPTIMISTIC_PAID_FIELDS.forEach(function (f) {
+              if (pay[f] !== undefined) b[f] = pay[f];
+            });
+            if (pay.payStatus) b.payStatus = pay.payStatus;
+          });
+          dataObjs.forEach(function (d) {
+            if (!d.totals) return;
+            var t = sumPatientSpending(d.appointments || []);
+            ["totalBilled", "totalPaid", "outstanding", "appointments", "attended", "cancelled", "cancelFees", "cancelFeesPaid"].forEach(function (k) {
+              d.totals[k] = t[k];
+            });
+          });
+          return function rollbackOptimisticPaid_() {
+            snap.forEach(function (s) {
+              OPTIMISTIC_PAID_FIELDS.forEach(function (f) {
+                if (s.old[f] === undefined) delete s.b[f];
+                else s.b[f] = s.old[f];
+              });
+            });
+            totalsSnap.forEach(function (s) {
+              if (!s.old || !s.d.totals) return;
+              Object.keys(s.old).forEach(function (k) { s.d.totals[k] = s.old[k]; });
+            });
+          };
+        }
+        /* v134（I4）：refreshAdminData 回包后，把 admin 列表里最新的付款状态按 bookingId 同步进
+           patientPanel.data（病人资料/合计区只读 patientPanel.data，不读 state.bookings），
+           再重渲染面板；只合并付款字段、不在回包里的单不动。统一页面收款后走的就是这条路。 */
+        function syncPanelPayFromAdmin_() {
+          if (!patientPanel.data || !patientPanel.data.appointments) return;
+          var fresh = {};
+          (state.weekBookings || []).concat(state.bookings || []).forEach(function (b) {
+            fresh[b.bookingId || b.id || ""] = b;
+          });
+          var changed = false;
+          patientPanel.data.appointments.forEach(function (a) {
+            var nb = fresh[a.bookingId || a.id || ""];
+            if (!nb) return;
+            ["payStatus", "paidTotal", "payMethod", "herbAmount", "herbHst", "herbName", "receiptNote", "payments", "receiptNo", "receiptEmailed", "finalPrice"].forEach(function (k) {
+              if (nb[k] !== undefined && a[k] !== nb[k]) { a[k] = nb[k]; changed = true; }
+            });
+          });
+          /* 付款状态变了合计也得跟着变（同 optimisticMarkPaid_ 口径；只改金额/计数字段）。 */
+          if (changed && patientPanel.data.totals) {
+            var t = sumPatientSpending(patientPanel.data.appointments || []);
+            ["totalBilled", "totalPaid", "outstanding", "appointments", "attended", "cancelled", "cancelFees", "cancelFeesPaid"].forEach(function (k) {
+              patientPanel.data.totals[k] = t[k];
+            });
+          }
+          if (changed && !$("unified-page").classList.contains("hidden")) renderPatientPanel(patientPanel.data);
         }
         function prefetchPatientDetails() {
           if (!getSession() || prefetchPatientRunning) return;
@@ -6132,7 +6235,23 @@
             if (note) payBody.receiptNote = note;
             /* v115：busy_retry 重试时按钮显示“系统正忙，重试中…”，让用户知道点一次就够了，不用手动连点；失败时文案恢复。 */
             apiPost(payBody, 0, function () { saveBtn.textContent = "系统正忙，重试中…"; }).then(function (r) {
-              if (r && r.ok === true) { refreshPanelAndCalendar(); }
+              if (r && r.ok === true) {
+                /* v134（I4）：乐观更新——先按回包把本地付款状态改成已付并重渲染（面板 + 日历/统一页面），
+                   回包前不再显示“未付”；再走原有刷新（patientDetail 慢回包回来后以服务端为准）。 */
+                optimisticMarkPaid_(b.bookingId, {
+                  payStatus: "已付",
+                  paidTotal: (r.paidTotal != null ? r.paidTotal : ppRound2(amount)),
+                  payMethod: (r.payMethod != null && r.payMethod !== "" ? r.payMethod : methodSel.value),
+                  herbAmount: (r.herbAmount != null ? r.herbAmount : ppRound2(herb)),
+                  herbHst: (r.herbHst != null ? r.herbHst : ppRound2(herb * 0.13)),
+                  herbName: (r.herbName != null ? r.herbName : herbName),
+                  receiptNote: (r.receiptNote != null ? r.receiptNote : (note || undefined)),
+                  payments: r.payments || payBody.payments
+                });
+                if (patientPanel.data) renderPatientPanel(patientPanel.data);
+                renderCurrentView();
+                refreshPanelAndCalendar();
+              }
               else { saveBtn.disabled = false; saveBtn.textContent = "确认已付"; handleAdminError(r, "标记已付失败"); }
             }).catch(function () { saveBtn.disabled = false; saveBtn.textContent = "确认已付"; showError("网络异常，标记没有成功，请再试一次。"); });
           });
@@ -6839,6 +6958,8 @@
           var meta = [];
           if (b.phone) meta.push("电话 " + b.phone);
           if (b.email) meta.push("邮箱 " + b.email);
+          /* v134：详情显示预约号（后端 publicBooking_ 已返回 bookingId；搜索框按号搜的功能不动）。 */
+          if (b.bookingId || b.id) meta.push("预约号 " + (b.bookingId || b.id));
           /* v100-fix2：页眉主诉口径与问诊表统一——本单 K 列为空时取最近一次非空预约主诉；
              若仍为空且有问诊表，下方异步拉问诊表 chiefComplaint 补上，不再显示“未填”与问诊表有内容打架。 */
           var effComplaint = String(b.complaint || "").trim();
@@ -7095,7 +7216,26 @@
                 var markText = mark.textContent;
                 apiPost(payBody, 0, function () { mark.textContent = "系统正忙，重试中…"; })
                   .then(function (res) {
-                    if (res && res.ok === true) { refreshAdminData(); }
+                    if (res && res.ok === true) {
+                      /* v134（I4）：乐观更新（同病人面板收款表单口径）——先按回包把本地付款状态改成已付
+                         并重渲染统一页面（详情/发票收据区/病人面板），回包前不再显示“未付”；
+                         再走原有刷新（admin 回包回来后 refreshAdminData 同步 patientPanel.data）。 */
+                      var paidSum = 0;
+                      payments.forEach(function (p) { paidSum += Number(p.amount) || 0; });
+                      optimisticMarkPaid_(b.bookingId, {
+                        payStatus: "已付",
+                        paidTotal: (res.paidTotal != null ? res.paidTotal : ppRound2(paidSum)),
+                        payMethod: (res.payMethod != null && res.payMethod !== "" ? res.payMethod : (payments[0] ? payments[0].method : "")),
+                        herbAmount: (res.herbAmount != null ? res.herbAmount : ppRound2(herbAmt)),
+                        herbHst: (res.herbHst != null ? res.herbHst : ppRound2(herbAmt * 0.13)),
+                        herbName: (res.herbName != null ? res.herbName : herbName),
+                        receiptNote: (res.receiptNote != null ? res.receiptNote : (note || undefined)),
+                        payments: res.payments || payments
+                      });
+                      if (patientPanel.data) renderPatientPanel(patientPanel.data);
+                      renderCurrentView();
+                      refreshAdminData();
+                    }
                     else { mark.disabled = false; mark.textContent = markText; handleAdminError(res, "标记已付失败"); }
                   })
                   .catch(function () {

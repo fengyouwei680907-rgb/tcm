@@ -498,13 +498,34 @@
           return fetch(BACKEND_URL + "?action=" + action + (q ? "&" + q : ""))
             .then(function (r) { return r.json(); });
         }
-        function apiPost(body) {
+        /* v134：busy_retry 自动重试——与 admin.html 同口径（BUSY_RETRY_DELAYS_MS，见该文件 v108/v115）：
+           后端写操作共用一把锁，锁被占时 tryLock(10000) 失败即报 busy_retry；前端自动重试，
+           最多 5 次、间隔 2/4/6/10/15 秒。只对后端明确回 busy_retry 的才重试（此时后端还没
+           动过数据，重发安全）；其他错误与网络异常不重试，原样返回/抛出。
+           重试时调 onRetry（可选回调），调用方据此把按钮文案改成英文 "System busy, retrying…"；
+           apiPost 本身不碰 DOM。建单重试带同一 idempotencyKey（提交点生成，见 submit 处理），
+           后端凭 key 去重、不重复建单。 */
+        var BUSY_RETRY_DELAYS_MS = [2000, 4000, 6000, 10000, 15000];
+        function newIdempotencyKey() {
+          if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
+          return "k-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10) + "-" + Math.random().toString(36).slice(2, 10);
+        }
+        function apiPost(body, attempt, onRetry) {
+          attempt = attempt || 0;
           /* text/plain 避免 Apps Script Web app 的 CORS 预检 */
           return fetch(BACKEND_URL, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
             body: JSON.stringify(body)
-          }).then(function (r) { return r.json(); });
+          }).then(function (r) { return r.json(); }).then(function (res) {
+            if (res && res.error === "busy_retry" && attempt < BUSY_RETRY_DELAYS_MS.length) {
+              if (onRetry) onRetry(attempt + 1);
+              return new Promise(function (resolve) {
+                setTimeout(function () { resolve(apiPost(body, attempt + 1, onRetry)); }, BUSY_RETRY_DELAYS_MS[attempt]);
+              });
+            }
+            return res;
+          });
         }
 
         /* 步骤号：按可见的卡片顺序重排（医生一步隐藏时后面的号自动前移） */
@@ -1224,6 +1245,9 @@
             name: name, phone: phone, email: email, complaint: complaint,
             consentAgreed: true, consentSignature: consentSignature
           };
+          /* v134：建单幂等键——每次提交生成一个 UUID，随请求发 idempotencyKey；遇 busy_retry
+             重试时同一提交带同一个 key（apiPost 原样重发同一 body），后端凭 key 去重、不重复建单。 */
+          bookBody.idempotencyKey = newIdempotencyKey();
           /* 只有验证通过的优惠码才随单提交；没码、没验证、验证失败都不传。 */
           if (state.promo) bookBody.promoCode = state.promo.code;
           /* v54：推荐信息只随新病人的单提交；来源不是朋友/家人时不传姓名。 */
@@ -1233,7 +1257,8 @@
             if (referralSource) bookBody.referralSource = referralSource;
             if (referrer) bookBody.referrer = referrer;
           }
-          apiPost(bookBody).then(function (res) {
+          /* v134：busy_retry 重试时按钮显示 "System busy, retrying…"，让病人知道点一次就够了，不用手动连点；失败/成功时文案按原有分支恢复。 */
+          apiPost(bookBody, 0, function () { submitBtn.textContent = "System busy, retrying…"; }).then(function (res) {
             submitBtn.disabled = false;
             submitBtn.textContent = "Confirm booking";
             if (!res || res.ok !== true) {
@@ -1318,6 +1343,8 @@
             /* v126：没留邮箱时不发确认邮件，改写提醒方式（短信提醒照常发）。 */
             patient.email ? ["Confirmation sent to", patient.email] : ["Reminders", "By text to " + patient.phone]
           ];
+          /* v134：确认页显示预约号（后端 handleBook_ 已返回 bookingId），方便病人凭号查询/改期。 */
+          if (res.bookingId) rows.unshift(["Booking ID", res.bookingId]);
           if (res.promoCode) rows.push(["Promo code", res.promoCode]);
           rows.push(["Amount to pay", "$" + payPrice + (res.promoCode ? " (10% off)" : "")]);
           var tbody = $("confirm-rows");
