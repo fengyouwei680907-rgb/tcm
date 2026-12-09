@@ -1175,6 +1175,7 @@
           if (!flipped) updateDateNote();
           if (!prevSelected) maybeAutoSwitchClinic();
           prefetchSlots();
+          warmupSelectedSlots();
         }
         /* 缓存路径的自动切店：只有两店缓存齐全时才凭缓存切；另一家没缓存就等 fresh 探测。 */
         function maybeAutoSwitchClinicFromCache() {
@@ -1330,6 +1331,36 @@
           i = firstJobs.length;
           firstJobs.forEach(runJob);
           setTimeout(next, 350);
+        }
+        /* v141 提速：dates 回来后，除 v76 预取（默认日 × 两个默认服务）之外，
+           再为“用户当前真正要约的那一组”预热一次 slots 缓存——用户在 dates 回来前
+           已选了非默认服务（或已选了日期），那组不在预取覆盖里，点默认日/已选日时
+           本要再等一次 slots（6–11 秒）。只写现有 slots 缓存（内存 + 5 分钟
+           localStorage 镜像），不改 state.dateISO、不选中日期芯片、不画时段格子；
+           已有新鲜缓存、或该组已被 prefetchSlots 覆盖（默认日 × 默认服务）时不重复发；
+           失败静默，点日期时走正常流程。 */
+        function warmupSelectedSlots() {
+          if (!state.service || !state.clinic || !state.doctor || !state.days.length) return;
+          var today = todayToronto();
+          var firstOpen = null;
+          state.days.forEach(function (d) {
+            if (!firstOpen && d.date >= today && !d.closed) firstOpen = d.date;
+          });
+          var targetDate = state.dateISO || firstOpen;
+          if (!targetDate) return;
+          var key = slotCacheKey(state.clinic, state.doctor, targetDate, state.service);
+          var cached = slotCache[key] || readSlotCacheEntry(key);
+          if (cached && Date.now() - cached.at <= SLOT_CACHE_TTL) return;
+          /* 默认日 × 默认服务已被 prefetchSlots 在同一时刻并行发出，不重复发 */
+          if (!state.dateISO && targetDate === firstOpen &&
+              defaultPrefetchServices().indexOf(state.service) >= 0) return;
+          apiGet("slots", { doctor: state.doctor, clinic: state.clinic, service: state.service, date: targetDate })
+            .then(function (res) {
+              if (res && res.ok === true) {
+                writeSlotCacheEntry(key, { at: Date.now(), res: res });
+              }
+            })
+            .catch(function () { /* 预热失败静默跳过 */ });
         }
         /* 把 slots 回包渲染成时间按钮与提示（loadSlots 与后台刷新共用；
            已选的时间档重渲染时保持选中态，避免后台刷新把已选的时段打掉）。 */
