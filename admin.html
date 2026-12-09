@@ -790,6 +790,9 @@
       <div class="view-toggle page-toggle" role="group" aria-label="页面切换">
         <button type="button" id="page-toggle-appt" class="active">预约表</button>
         <button type="button" id="page-toggle-settings">设置</button>
+        <!-- v146：月预约数（当月截至今天 + 本月全部，取消与改出本月的不算） -->
+        <button type="button" id="monthly-count-btn">月预约数</button>
+        <span id="monthly-count-result" style="font-size:13.5px;color:var(--ink-soft);"></span>
       </div>
 
       <!-- v79：统一页面——点预约后只进这一个页面（ClinicSense 式：左侧五区导航 预约/病人资料/病历/预约记录/发票收据 + 右侧表单状态与冲突提示），不再两级跳转；放在预约表上方，预约表仍在下面可见；v100：新增“预约记录”区（该病人全部预约 + 统计次数） -->
@@ -1763,7 +1766,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v145";
+        var APP_VERSION = "v147";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -1951,6 +1954,21 @@
         }
         $("page-toggle-appt").addEventListener("click", function () { setPage("appt"); });
         $("page-toggle-settings").addEventListener("click", function () { setPage("settings"); });
+        /* v146：月预约数——点一下调 monthlyCount（当月，取消与改出本月的不算），结果直接显示在按钮旁；
+           截至今天与本月全部两数 + 分诊所拆分；失败只在按钮旁显示“查询失败，请重试”，不弹窗。 */
+        function fetchMonthlyCount() {
+          var result = $("monthly-count-result");
+          if (result) result.textContent = "查询中…";
+          if (!getSession()) { if (result) result.textContent = "查询失败，请重试"; askLogin(); return; }
+          apiGet("monthlyCount", { sessionToken: getSession() }).then(function (res) {
+            if (!res || !res.ok) { if (result) result.textContent = "查询失败，请重试"; return; }
+            var byClinic = res.byClinic || {};
+            if (result) result.textContent = res.monthLabel + "：截至今天" + res.today + " " + res.monthToDate + " 单 · 本月全部 " + res.total + " 单（London " + (byClinic.London || 0) + " / Goderich " + (byClinic.Goderich || 0) + "）";
+          }).catch(function () {
+            if (result) result.textContent = "查询失败，请重试";
+          });
+        }
+        $("monthly-count-btn").addEventListener("click", fetchMonthlyCount);
         /* v48：设置导航点选——点一个分类只显示该板块 */
         document.querySelectorAll("#settings-nav .settings-nav-item").forEach(function (b) {
           b.addEventListener("click", function () { setSettingsSection(b.dataset.section); });
@@ -3130,12 +3148,13 @@
         }
         /* 日历块颜色：按价格分（用户 2026-12-07 定：价低浅冷色、价高浓暖色；同价同色）。
            $80 淡蓝、$100 浅青、$120 淡黄、$150 暖橙、$180 深橙红。
+           例外（用户 2026-12-09 定）：针灸电拔罐 $150 改正红 #dc2626 白字，与初诊暖橙区分；“同价同色”规则在此处破例。
            改颜色只改这里。文字颜色按底色选，保证可读（浅底深字、深底白字）。 */
         var SERVICE_COLORS = {
           "TCM Assessment": { bg: "#dbeafe", fg: "#1e40af" },
           "Assessment & Acupuncture Treatment": { bg: "#fdba74", fg: "#7c2d12" },
           "Acupuncture Follow-up": { bg: "#ccfbf1", fg: "#115e59" },
-          "Acupuncture & Electric Cupping": { bg: "#fdba74", fg: "#7c2d12" },
+          "Acupuncture & Electric Cupping": { bg: "#dc2626", fg: "#ffffff" },
           "Acupuncture & Electric Moxibustion": { bg: "#fef9c3", fg: "#854d0e" },
           "Electro-acupuncture": { bg: "#fef9c3", fg: "#854d0e" },
           "Extended Acupuncture Treatment": { bg: "#ea580c", fg: "#ffffff" }
