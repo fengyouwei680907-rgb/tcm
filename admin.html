@@ -600,6 +600,10 @@
       .fu-open-btn { margin-left: 8px; }
       /* v30：周视图（横屏：一周 7 天作列、时间作行，每 30 分钟一档 8:00–20:00，v45 起；v38 是 24 小时） */
       .page-toggle { margin-bottom: 14px; }
+      /* v148：月预约数下拉面板——挂在切换栏下方、盖在下方内容上面，不占切换栏位置、不推动页面；
+         容器 .page-toggle-wrap 相对定位、宽度跟切换栏走；面板绝对定位、left/right 贴齐切换栏，手机上不溢出屏幕 */
+      .page-toggle-wrap { position: relative; display: inline-block; }
+      .monthly-count-panel { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 40; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 10px 14px; font-size: 13.5px; color: var(--ink-soft); line-height: 1.5; max-width: calc(100vw - 24px); }
       .week-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
       .week-nav .week-label { font-size: 15px; font-weight: 700; margin: 0 4px; }
       .week-nav .view-toggle { margin-bottom: 0; margin-left: auto; }
@@ -787,12 +791,15 @@
       </header>
 
       <!-- v30：页面切换——默认预约表全页显示，其他板块（报表、封时段、营业时间、病人管理、服务项目、后台账号、群发等）收进「设置」 -->
-      <div class="view-toggle page-toggle" role="group" aria-label="页面切换">
-        <button type="button" id="page-toggle-appt" class="active">预约表</button>
-        <button type="button" id="page-toggle-settings">设置</button>
-        <!-- v146：月预约数（当月截至今天 + 本月全部，取消与改出本月的不算） -->
-        <button type="button" id="monthly-count-btn">月预约数</button>
-        <span id="monthly-count-result" style="font-size:13.5px;color:var(--ink-soft);"></span>
+      <div class="page-toggle-wrap">
+        <div class="view-toggle page-toggle" role="group" aria-label="页面切换">
+          <button type="button" id="page-toggle-appt" class="active">预约表</button>
+          <button type="button" id="page-toggle-settings">设置</button>
+          <!-- v146：月预约数（当月截至今天 + 本月全部，取消与改出本月的不算） -->
+          <button type="button" id="monthly-count-btn">月预约数</button>
+        </div>
+        <!-- v148：月预约数结果改下拉面板（原 inline span 挤占切换栏、把切换栏撑变形；面板绝对定位在切换栏下方，不占位、不推页面） -->
+        <div id="monthly-count-result" class="monthly-count-panel hidden" role="status"></div>
       </div>
 
       <!-- v79：统一页面——点预约后只进这一个页面（ClinicSense 式：左侧五区导航 预约/病人资料/病历/预约记录/发票收据 + 右侧表单状态与冲突提示），不再两级跳转；放在预约表上方，预约表仍在下面可见；v100：新增“预约记录”区（该病人全部预约 + 统计次数） -->
@@ -1766,7 +1773,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v147";
+        var APP_VERSION = "v148";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -1950,14 +1957,17 @@
           $("page-toggle-settings").classList.toggle("active", p === "settings");
           $("appointments-card").classList.toggle("hidden", p !== "appt");
           $("settings-page").classList.toggle("hidden", p !== "settings");
+          var mcPanel = $("monthly-count-result");
+          if (mcPanel) mcPanel.classList.add("hidden"); /* v148：切到预约表/设置时收起月预约数下拉面板 */
           if (p === "settings") setSettingsSection(settingsSection); /* v48：进设置页时确保落在可见分类上 */
         }
         $("page-toggle-appt").addEventListener("click", function () { setPage("appt"); });
         $("page-toggle-settings").addEventListener("click", function () { setPage("settings"); });
-        /* v146：月预约数——点一下调 monthlyCount（当月，取消与改出本月的不算），结果直接显示在按钮旁；
-           截至今天与本月全部两数 + 分诊所拆分；失败只在按钮旁显示“查询失败，请重试”，不弹窗。 */
+        /* v148：月预约数下拉面板——点按钮弹出（再点收起；切页面也收起），面板绝对定位在切换栏下方，不占位、不推页面；
+           fetch 逻辑（调 monthlyCount、带 sessionToken、成功/失败文案）与 v146 一字不动，只改结果写到下拉面板里。 */
         function fetchMonthlyCount() {
           var result = $("monthly-count-result");
+          if (result) result.classList.remove("hidden");
           if (result) result.textContent = "查询中…";
           if (!getSession()) { if (result) result.textContent = "查询失败，请重试"; askLogin(); return; }
           apiGet("monthlyCount", { sessionToken: getSession() }).then(function (res) {
@@ -1968,7 +1978,12 @@
             if (result) result.textContent = "查询失败，请重试";
           });
         }
-        $("monthly-count-btn").addEventListener("click", fetchMonthlyCount);
+        function toggleMonthlyCount() {
+          var panel = $("monthly-count-result");
+          if (panel && !panel.classList.contains("hidden")) { panel.classList.add("hidden"); return; }
+          fetchMonthlyCount();
+        }
+        $("monthly-count-btn").addEventListener("click", toggleMonthlyCount);
         /* v48：设置导航点选——点一个分类只显示该板块 */
         document.querySelectorAll("#settings-nav .settings-nav-item").forEach(function (b) {
           b.addEventListener("click", function () { setSettingsSection(b.dataset.section); });
