@@ -1763,7 +1763,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v144";
+        var APP_VERSION = "v145";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -5484,22 +5484,11 @@
             fail("网络异常，病人信息没有保存，请再试一次。");
           });
         }
-        /* v132：老病人判定——病人面板的预约里有一单日期早于今天、且既未取消也未爽约（来过诊所）。
-           老病人只填保险公司名即可（会员号在理赔平台上有记录）；新病人仍须填会员号。
-           面板数据拿不到时按新病人处理（仍要求填会员号），宁严勿松。 */
-        function patientHasPastVisit() {
-          var appts = (patientPanel.data && patientPanel.data.appointments) || [];
-          var now = new Date();
-          var today = now.getFullYear() + "-" + ("0" + (now.getMonth() + 1)).slice(-2) + "-" + ("0" + now.getDate()).slice(-2);
-          for (var i = 0; i < appts.length; i++) {
-            var a = appts[i] || {};
-            var d = String(a.date || "");
-            if (/^\d{4}-\d{2}-\d{2}/.test(d) && d < today && a.status !== "已取消" && a.status !== "未到诊") return true;
-          }
-          return false;
-        }
+        /* v145：管理端保险授权不再按新老病人卡会员号——后台权限最高，只填公司名就能存；
+           新老之分只约束病人端（病人自己交表仍须按规矩填号，由后端 handleSaveForm_ 卡）。
+           v132 的 patientHasPastVisit 已无调用方，随本次删掉。 */
         /* v117：原地改保险信息的保存——读病人信息区六个输入框 + 授权勾选，走 updateInsurance
-           （校验与 v110 弹窗流程相同：公司必填；保险号老病人可不填、新病人必填；
+           （校验：公司必填；保险号管理端不卡——v145 起只填公司名就能存，新老病人同口径；
            已有表单可取消勾选撤销授权，无表单时新建仍须勾选）。
            成功显示“已保存 ✓”，800ms 后重拉病人面板（保险区与保险授权表单都显示新值）。 */
         function savePatientInsurance() {
@@ -5528,8 +5517,7 @@
           var authorized = authEl ? authEl.checked : true;
           if (!/^no/i.test(hasIns || "")) {
             if (!company) return fail("请填保险公司。");
-            /* v132：老病人只填公司名即可；新病人仍须填会员号。 */
-            if (!member && !patientHasPastVisit()) return fail("请填保险号。");
+            /* v145：管理端不卡会员号——只填公司名就能存，新老病人同口径；病人端仍须按规矩填号，由后端卡。 */
           }
           if (!authorized && !pt.hasInsuranceForm) return fail("新建保险授权须勾选直接理赔授权。");
           var btn = $("pp-ins-save");
@@ -6330,7 +6318,7 @@
           saveBtn.textContent = "确认已付";
           saveBtn.addEventListener("click", function () {
             var amount = Number(amtInput.value);
-            if (isNaN(amount) || amount < 0) { showError("实收金额不能是负数（0 表示免费结清）。"); return; }
+            if (isNaN(amount) || amount < 0) { showError("实收金额不能是负数。"); return; }
             var herb = Math.max(0, Number(herbInput.value) || 0);
             saveBtn.disabled = true;
             var herbName = herbNameInput.value.trim();
@@ -7637,7 +7625,8 @@
               if (b.payMethod !== "预付") payRow.appendChild(undo);
               /* v79：收据按钮移到统一页面发票收据区（v18 功能保留，位置换了） */
             } else {
-              /* v19：多方式付款——每种方式可勾选并填金额（可随意填；合计可小于应付，差额即打折） */
+              /* v19：多方式付款——每种方式可勾选并填金额（可随意填；v145：合计小于应付不再是打折，
+                 差额是还剩未付——v144 部分付费下少付不结清，折扣只由打折区改 finalPrice 给）。 */
               var payForm = document.createElement("div");
               payForm.className = "pay-form";
               var price = Number(b.finalPrice) || 0;
@@ -7719,20 +7708,19 @@
                   if (payInputs[mm].cb.checked) total += Number(payInputs[mm].amt.value) || 0;
                 });
                 total = Math.round(total * 100) / 100;
-                var disc = Math.round((price - total) * 100) / 100;
                 var herb = Math.max(0, Number(herbInput.value) || 0);
                 var hst = Math.round(herb * 13) / 100;
-                /* v100-fix：还没收钱（实收 $0）时差额是“待付”不是“折扣”；只有已收一部分、
-                   差额才按 v19 口径算折扣。未收款被计为折扣会误导。 */
-                var discTxt = "";
-                if (disc > 0) discTxt = total > 0 ? " · 折扣 $" + disc.toFixed(2) : " · 待付 $" + disc.toFixed(2);
+                /* v145：删“折扣/待付”段——v19“少付即打折”在 v144 部分付费下已失效：付一部分、还剩
+                   一部分时，差额是还欠的钱不是折扣（同一笔钱既标折扣又标还剩会重复算）；真正的折扣
+                   只来自打折区改 finalPrice，不在这里按“应付 − 本次实收”算。 */
                 /* v144：剩余行（totalDue − 已付累计 − 本次已勾金额；<= 0 显示“已付清”）；改金额/中药时实时更新。 */
                 var remaining = ppRound2(detTotalDue_() - paidSoFar - total);
-                sumLine.textContent = "应付 $" + price.toFixed(2) + " · 实收 $" + total.toFixed(2) + discTxt +
+                sumLine.textContent = "应付 $" + price.toFixed(2) + " · 实收 $" + total.toFixed(2) +
                   (herb > 0 ? " · 中药 $" + herb.toFixed(2) + " · HST $" + hst.toFixed(2) : "") +
                   " · " + (remaining <= 0 ? "已付清" : "还剩 $" + remaining.toFixed(2) + " 未付");
-                /* v84：实收 $0 时按钮文案改为 $0 结清（mark 在下面创建，首次调用时还不存在，先判空） */
-                if (typeof mark !== "undefined" && mark) mark.textContent = total === 0 ? "标记已付 · $0 结清" : "标记已付";
+                /* v84：实收 $0 时按钮文案改为 $0 结清（mark 在下面创建，首次调用时还不存在，先判空）。
+                   v145：只有账单本身就是 $0 时 $0 付款才算结清（v144 起 $0 付非零账单不再标已付），非零账单仍只显示“标记已付”。 */
+                if (typeof mark !== "undefined" && mark) mark.textContent = (total === 0 && ppRound2(detTotalDue_() - paidSoFar) <= 0) ? "标记已付 · $0 结清" : "标记已付";
               }
               /* v144：已付情况（累计已付金额与已有付款明细；无已付时不显示）。 */
               var detPayList = Array.isArray(b.payments) ? b.payments : [];
@@ -7753,7 +7741,7 @@
                 var payments = [];
                 PAY_METHODS.forEach(function (mm) {
                   if (payInputs[mm].cb.checked) {
-                    /* v84：金额可为 0（$0 收款即结清）；勾选了方式、金额留空按 0 算 */
+                    /* v84：金额可为 0（$0 付款只结清 $0 账单——v144 起 $0 付非零账单不再标已付）；勾选了方式、金额留空按 0 算 */
                     var a = Number(payInputs[mm].amt.value) || 0;
                     payments.push({ method: mm, amount: Math.round(a * 100) / 100 });
                   }
@@ -12207,7 +12195,8 @@
           if (!Object.keys(diff).length) return fail("没有改动，不用保存。");
           /* v128：持有人姓/名改了就重算 policyholderName（与后端 saveForm 同口径）；选了“没有保险”时
              公司/保险号不必填（与后端 updateInsurance 同口径）；新字段只在改动过或有值时才发，
-             不给旧表单 JSON 添空键。v132：老病人只填公司名即可（会员号可空），新病人仍须填会员号。 */
+             不给旧表单 JSON 添空键。v145：管理端不卡会员号——只填公司名就能存，新老病人同口径；
+             病人端仍须按规矩填号，由后端 handleSaveForm_ 卡。 */
           var merged = Object.assign({}, currentViewForm.content || {}, diff);
           var pmFirst = String(merged.planMemberFirstName || "").trim();
           var pmLast = String(merged.planMemberLastName || "").trim();
@@ -12216,7 +12205,6 @@
           }
           if (!/^no/i.test(String(merged.hasInsurance || ""))) {
             if (!String(merged.insuranceCompany || "").trim()) return fail("请填保险公司。");
-            if (!String(merged.memberNumber || "").trim() && !patientHasPastVisit()) return fail("请填保险号。");
           }
           var btn = $("form-view-edit-save");
           var btnB = $("form-view-edit-save-bottom");
