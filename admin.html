@@ -486,10 +486,14 @@
         body.printing-note > #note-print-area { display: block !important; position: static; width: auto; padding: 12mm; }
         body.printing-combined > #combined-print-area { display: block !important; position: static; width: auto; padding: 12mm; }
         body.printing-receipt > #receipt-modal { display: block !important; position: static; background: none; padding: 0; }
-        body.printing-receipt > #receipt-modal .modal { box-shadow: none; max-width: none; padding: 12mm; }
+        /* v139：弹窗滚动容器打印时必须放开——.modal / .receipt-modal 屏幕上是 max-height:88vh + overflow-y:auto，
+           打印时不重置会把收据裁剪到 88vh（只印可见部分）；同时 #receipt-close（✕ 关闭）打印时也要藏起来（原来只藏了
+           标题/按钮行/状态/备注行，关闭按钮会印在纸上）。F1 证伪后收据改走弹窗内 window.print()，这些是主路径的必要修复。 */
+        body.printing-receipt > #receipt-modal .modal { box-shadow: none; max-width: none; max-height: none; overflow: visible; padding: 12mm; }
         body.printing-receipt #receipt-title { display: none !important; }
-        body.printing-receipt #receipt-actions, body.printing-receipt #receipt-status, body.printing-receipt #receipt-note-row { display: none !important; }
+        body.printing-receipt #receipt-actions, body.printing-receipt #receipt-status, body.printing-receipt #receipt-note-row, body.printing-receipt #receipt-close { display: none !important; }
         body.printing-receipt #receipt-body { border: none; padding: 0; }
+        body.printing-statement > #statement-print-area { display: block !important; position: static; width: auto; padding: 12mm; }
         /* 病历打印分页：标题不落单、段落可断、长段不断在栏内 */
         #note-print-area h3 { break-after: avoid; }
         #note-print-area p { overflow-wrap: break-word; }
@@ -498,6 +502,10 @@
         #combined-print-area h3 { break-after: avoid; }
         #combined-print-area p { overflow-wrap: break-word; }
         #combined-print-area .np-col { break-inside: auto; }
+        /* v139：对账单打印分页（与病历同口径） */
+        #statement-print-area h1 { break-after: avoid; }
+        #statement-print-area p { overflow-wrap: break-word; }
+        #statement-print-area table { break-inside: auto; }
       }
 
       /* v7：病历与问卷 */
@@ -732,6 +740,14 @@
       #combined-print-area .meta { font-size: 13px; color: #555; line-height: 1.6; margin-bottom: 12px; }
       #combined-print-area .np-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
       #combined-print-area .np-col { min-width: 0; }
+      /* v139：对账单打印区（平时隐藏，打印时只印这里；与 #note-print-area 同口径） */
+      #statement-print-area { display: none; font-family: Arial, Helvetica, sans-serif; color: #222; }
+      #statement-print-area h1 { font-size: 19px; margin: 0 0 8px; }
+      #statement-print-area p { font-size: 14px; line-height: 1.6; margin: 0 0 10px; }
+      #statement-print-area table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+      #statement-print-area th, #statement-print-area td { padding: 6px 8px; border-bottom: 1px solid #ccc; text-align: left; }
+      #statement-print-area th { background: #f3f3f3; }
+      #statement-print-area tr.total td { font-weight: 700; border-top: 2px solid #666; }
       /* v91：v23 的 @media print 块已删（与 v18 块冲突，见上方统一打印入口）。 */
     </style>
   </head>
@@ -1384,6 +1400,9 @@
     <!-- v23：病历打印区（平时隐藏，打印时只印这里） -->
     <div id="note-print-area"></div>
 
+    <!-- v139：对账单打印区（平时隐藏，打印时只印这里；与 #note-print-area 同口径） -->
+    <div id="statement-print-area"></div>
+
     <!-- v100：合并文档预览（病历 + 问诊表 + 治疗同意 + 隐私同意 + 选中预约的治疗记录；英文；可打印/下载/发邮件） -->
     <div class="modal-backdrop" id="combined-modal">
       <div class="modal note-modal" role="dialog" aria-modal="true" aria-labelledby="combined-title">
@@ -1456,7 +1475,7 @@
         </div>
         <div id="receipt-actions">
           <button type="button" class="day-btn" id="receipt-print" style="padding:12px 18px;">打印</button>
-          <button type="button" class="day-btn" id="receipt-open-new" style="padding:12px 18px;">新窗口打开</button>
+          <button type="button" class="day-btn" id="receipt-open-new" style="padding:12px 18px;">新窗口查看</button>
           <button type="button" class="day-btn" id="receipt-email" style="padding:12px 18px;">发邮件给病人</button>
         </div>
         <div id="receipt-status"></div>
@@ -1731,7 +1750,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v137";
+        var APP_VERSION = "v139";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -6629,20 +6648,20 @@
             "</tbody></table><p>Harmony TCM Wellness (Youwei Feng Acupuncture &amp; TCM Clinic) · (226) 503-7258</p>" +
             "</body></html>";
         }
-        /* v137：对账单打印预览改走 Blob URL——与收据同根因，about:blank + document.write 的文档在 iOS 上分享→打印预览空白。
-           buildStatementHtml 是同步生成的，先建 Blob URL 再在点击手势内直接开新窗口。Blob URL 导航后立即 print 可能赶在文档加载完之前，
-           所以 load 后印一次，另加 1500 毫秒兜底（load 没触发时也印），printed 标志保证只印一次；w.closed 守卫防用户先关窗口。
-           不 revoke：理由与收据同款（新标签页加载完之前 revoke 会打不开；Blob 随后台页签关闭回收）。 */
+        /* v139：对账单打印改走页面内打印区（与病历 #note-print-area / printing-note 同口径）——v137 的 Blob URL
+           新窗口在用户 iOS 27.2.1 真机上分享→打印仍空白（Mary #115195，2026-12-09），新窗口打印路径整体不可靠，
+           改回主页面弹窗内 window.print()。buildStatementHtml 返回的是完整文档字符串，注入打印区前剥掉
+           <!DOCTYPE>/<html>/<head> 包装、只保留 <style> 与 <body> 内容（innerHTML 注入完整文档时浏览器会丢弃外壳，
+           显式剥离更稳妥；<style> 留在区内，随区一起生效）。不再开新窗口、不再 Blob URL、不再 load/1500ms 兜底打印；
+           typeof window.open 前置检查随之去掉。CSV 下载（statementCsv）不受影响。 */
         function ppPrintStatement(pt, from, to, rows, totals) {
-          if (typeof window.open !== "function") { showError("当前浏览器不支持打印预览，请用下载 CSV。"); return; }
-          var url = URL.createObjectURL(new Blob([buildStatementHtml(pt, from, to, rows, totals)], { type: "text/html;charset=utf-8" }));
-          var w = window.open(url, "_blank");
-          if (!w) { showError("打印窗口被浏览器拦截了，请允许弹出窗口再试。"); return; }
-          w.focus();
-          var printed = false;
-          function doPrint() { if (printed || w.closed) return; printed = true; w.print(); }
-          if (w.addEventListener) w.addEventListener("load", doPrint);
-          setTimeout(doPrint, 1500);
+          var full = buildStatementHtml(pt, from, to, rows, totals);
+          var styleMatch = full.match(/<style>([\s\S]*?)<\/style>/i);
+          var bodyMatch = full.match(/<body>([\s\S]*?)<\/body>/i);
+          $("statement-print-area").innerHTML =
+            (styleMatch ? "<style>" + styleMatch[1] + "</style>" : "") +
+            (bodyMatch ? bodyMatch[1] : full);
+          printWithClass("printing-statement");
         }
         function downloadTextFile(filename, text, mime) {
           var blob = new Blob([text], { type: mime || "text/plain;charset=utf-8" });
@@ -11772,17 +11791,26 @@
             if (ok) $("receipt-status").textContent = "备注已保存。";
           });
         });
+        /* v139：收据/发票打印改走弹窗内 window.print()（主路径）——v137 的 Blob URL 新窗口在用户 iOS 27.2.1 真机上
+           分享→打印仍空白（Mary #115195，2026-12-09），F1 证伪，新窗口打印路径整体不可靠。
+           手势链：原来备注改过时 window.print() 藏在异步 saveReceiptNote().then() 回调里，不在点击手势内，
+           手势外的 window.print() 能否被放行无法从代码保证（iOS 27.2.1 的具体手势门槛未验证，以真机为准），且保存失败还会整单拦住不印。现改为点击处理内同步调
+           printWithClass("printing-receipt")（window.print()），备注改为后台并行保存、不等结果、不拦打印
+           （保存失败时 saveReceiptNote 自己报错）。取舍：刚改的备注要等保存回来才刷新收据正文，这次印出的
+           可能是改备注前的正文，备注行本身打印时是隐藏的；保存完的备注下次打印/发邮件即带上。 */
         $("receipt-print").addEventListener("click", function () {
           if ($("receipt-note").value !== receiptNoteLoaded) {
-            saveReceiptNote().then(function (ok) { if (ok) printWithClass("printing-receipt"); });
-          } else {
-            printWithClass("printing-receipt");
+            saveReceiptNote();
           }
+          printWithClass("printing-receipt");
         });
-        /* v137：新窗口打开收据/发票完整文档——iOS 上 window.print() 不可靠，改在新窗口用浏览器自带分享/打印菜单打印，不自动调 window.print()。
-           v94 的 about:blank + document.write 写法已被真机证伪：iOS 打印系统抓不到这种文档的内容，分享→打印预览空白（Mary #115195，2026-12-08）。
-           空窗口仍在点击手势内同步开（iOS 拦截异步 window.open）；接口回来后不再 document.write，改把完整文档做成 Blob URL、让已开的窗口导航过去（真实可导航的 blob: 地址，iOS 打印能抓到）。
-           不 revoke：新标签页要先加载完，revoke 太早会打不开；Blob 随后台页签关闭自动回收，收据 HTML 只有几十 KB。 */
+        /* v139：「新窗口查看」——只作备用查看，不再是打印路径。v137 的 Blob URL 新窗口在用户 iOS 27.2.1 真机上
+           分享→打印仍空白（Mary #115195，2026-12-09），F1 证伪；打印请走弹窗「打印」按钮（弹窗内 window.print()）。
+           但 Blob URL 新窗口本身显示内容是正常的（用户 12-08/12-09 两次实测都能看到完整收据），留着供放大查看/核对；
+           按钮文案已由「新窗口打开」改为「新窗口查看」，避免用户继续拿它去打印。
+           空窗口仍在点击手势内同步开（iOS 拦截异步 window.open）；接口回来后把完整文档做成 Blob URL、让已开的窗口导航过去，
+           不用 document.write（v94 的 about:blank + document.write 已被真机证伪）。不 revoke：新标签页要先加载完，
+           revoke 太早会打不开；Blob 随后台页签关闭自动回收，收据 HTML 只有几十 KB。 */
         $("receipt-open-new").addEventListener("click", function () {
           if (!receiptBookingId) return;
           var btn = $("receipt-open-new");
