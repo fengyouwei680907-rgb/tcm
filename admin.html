@@ -1790,7 +1790,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v150";
+        var APP_VERSION = "v151";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -6421,6 +6421,36 @@
           noteInput.placeholder = "如 Referral discount";
           noteInput.setAttribute("aria-label", "收据备注");
           form.appendChild(noteInput);
+          /* v151：备注（打折原因）独立保存——未付款时也能存，不记付款、不清备注、不刷新付款状态。 */
+          var noteSaveBtn = document.createElement("button");
+          noteSaveBtn.type = "button";
+          noteSaveBtn.className = "day-btn";
+          noteSaveBtn.textContent = "保存备注";
+          var noteSaveMsg = document.createElement("span");
+          noteSaveMsg.className = "ok-note";
+          noteSaveMsg.textContent = "备注已保存";
+          noteSaveBtn.addEventListener("click", function () {
+            var note = noteInput.value.trim();
+            noteSaveBtn.disabled = true;
+            noteSaveBtn.textContent = "保存中…";
+            noteSaveMsg.classList.remove("show");
+            apiPost({ action: "saveReceiptNote", bookingId: b.bookingId, receiptNote: note, sessionToken: getSession() }).then(function (r) {
+              noteSaveBtn.disabled = false;
+              noteSaveBtn.textContent = "保存备注";
+              if (r && r.ok === true) {
+                b.receiptNote = (r.receiptNote !== undefined ? r.receiptNote : note);
+                noteSaveMsg.classList.add("show");
+              } else {
+                handleAdminError(r, "备注保存失败");
+              }
+            }).catch(function () {
+              noteSaveBtn.disabled = false;
+              noteSaveBtn.textContent = "保存备注";
+              showError("网络异常，备注没有保存，请再试一次。");
+            });
+          });
+          form.appendChild(noteSaveBtn);
+          form.appendChild(noteSaveMsg);
           var saveBtn = document.createElement("button");
           saveBtn.type = "button";
           saveBtn.className = "pay-btn";
@@ -7822,6 +7852,36 @@
               noteRow.appendChild(document.createTextNode("备注（打折原因）"));
               noteRow.appendChild(noteInput);
               payForm.appendChild(noteRow);
+              /* v151：备注（打折原因）独立保存——未付款时也能存，不记付款、不清备注、不刷新付款状态。 */
+              var detNoteSaveBtn = document.createElement("button");
+              detNoteSaveBtn.type = "button";
+              detNoteSaveBtn.className = "day-btn";
+              detNoteSaveBtn.textContent = "保存备注";
+              var detNoteSaveMsg = document.createElement("span");
+              detNoteSaveMsg.className = "ok-note";
+              detNoteSaveMsg.textContent = "备注已保存";
+              detNoteSaveBtn.addEventListener("click", function () {
+                var note = noteInput.value.trim();
+                detNoteSaveBtn.disabled = true;
+                detNoteSaveBtn.textContent = "保存中…";
+                detNoteSaveMsg.classList.remove("show");
+                apiPost({ action: "saveReceiptNote", bookingId: b.bookingId, receiptNote: note, sessionToken: getSession() }).then(function (r) {
+                  detNoteSaveBtn.disabled = false;
+                  detNoteSaveBtn.textContent = "保存备注";
+                  if (r && r.ok === true) {
+                    b.receiptNote = (r.receiptNote !== undefined ? r.receiptNote : note);
+                    detNoteSaveMsg.classList.add("show");
+                  } else {
+                    handleAdminError(r, "备注保存失败");
+                  }
+                }).catch(function () {
+                  detNoteSaveBtn.disabled = false;
+                  detNoteSaveBtn.textContent = "保存备注";
+                  showError("网络异常，备注没有保存，请再试一次。");
+                });
+              });
+              payForm.appendChild(detNoteSaveBtn);
+              payForm.appendChild(detNoteSaveMsg);
               var sumLine = document.createElement("div");
               sumLine.className = "pay-sum";
               function updatePaySummary() {
