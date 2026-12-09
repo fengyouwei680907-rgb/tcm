@@ -510,7 +510,7 @@
            标题/按钮行/状态/备注行，关闭按钮会印在纸上）。F1 证伪后收据改走弹窗内 window.print()，这些是主路径的必要修复。 */
         body.printing-receipt > #receipt-modal .modal { box-shadow: none; max-width: none; max-height: none; overflow: visible; padding: 12mm; }
         body.printing-receipt #receipt-title { display: none !important; }
-        body.printing-receipt #receipt-actions, body.printing-receipt #receipt-status, body.printing-receipt #receipt-note-row, body.printing-receipt #receipt-close { display: none !important; }
+        body.printing-receipt #receipt-actions, body.printing-receipt #receipt-status, body.printing-receipt #receipt-note-row, body.printing-receipt #receipt-close, body.printing-receipt #receipt-edit-row, body.printing-receipt #receipt-edit-form { display: none !important; }
         body.printing-receipt #receipt-body { border: none; padding: 0; }
         body.printing-statement > #statement-print-area { display: block !important; position: static; width: auto; padding: 12mm; }
         /* 病历打印分页：标题不落单、段落可断、长段不断在栏内 */
@@ -1501,6 +1501,20 @@
           <button type="button" class="day-btn" id="receipt-open-new" style="padding:12px 18px;">新窗口查看</button>
           <button type="button" class="day-btn" id="receipt-email" style="padding:12px 18px;">发邮件给病人</button>
         </div>
+        <!-- v149：收据改金额 / 付款方式（只对已出收据的单；发票不显示）。点“修改金额 / 付款方式”展开表单，
+             每笔付款改方式（下拉）与金额（数字），可增删笔数；保存调 updateReceiptPayments，收据号不动。 -->
+        <div id="receipt-edit-row" class="hidden" style="margin:12px 0;">
+          <button type="button" class="day-btn" id="receipt-edit-toggle">修改金额 / 付款方式</button>
+        </div>
+        <div id="receipt-edit-form" class="hidden" style="margin:12px 0;">
+          <div id="receipt-edit-rows"></div>
+          <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;">
+            <button type="button" class="day-btn" id="receipt-edit-add">+ 加一笔付款</button>
+            <button type="button" class="day-btn" id="receipt-edit-save">保存修改</button>
+            <button type="button" class="day-btn" id="receipt-edit-cancel">取消</button>
+          </div>
+          <div id="receipt-edit-error" class="err" style="display:none;margin-top:6px;"></div>
+        </div>
         <div id="receipt-status"></div>
       </div>
     </div>
@@ -1773,7 +1787,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v148";
+        var APP_VERSION = "v149";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -3619,8 +3633,9 @@
               el.appendChild(row);
             });
           }
-          renderGroup("以前的预约", past);
+          /* v149（用户 2026-12-09 定）：未来预约放第一位、以前的预约放后面（组内排序不动）。 */
           renderGroup("未来预约", future);
+          renderGroup("以前的预约", past);
           if (!past.length && !future.length) {
             var empty = document.createElement("p");
             empty.className = "empty";
@@ -7657,7 +7672,15 @@
               });
               /* v13：预付预约的已付标记不能撤销（扣款已发生；要退钱请取消预约） */
               if (b.payMethod !== "预付") payRow.appendChild(undo);
-              /* v79：收据按钮移到统一页面发票收据区（v18 功能保留，位置换了） */
+              /* v149（用户 2026-12-09 定）：点开预约就能看收据——已付单在详情里加“收据 #…”按钮，
+                 与统一页面“发票收据”区的按钮开同一张收据（openReceipt 弹窗，查看/打印/发邮件全走现有逻辑）。
+                 v79 曾把按钮移到发票收据区，点开以前的预约看不到它的收据，现加回来，两处并存。 */
+              var rcBtn2 = document.createElement("button");
+              rcBtn2.type = "button";
+              rcBtn2.className = "pay-btn";
+              rcBtn2.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
+              rcBtn2.addEventListener("click", function () { openReceipt(b.bookingId); });
+              payRow.appendChild(rcBtn2);
             } else {
               /* v19：多方式付款——每种方式可勾选并填金额（可随意填；v145：合计小于应付不再是打折，
                  差额是还剩未付——v144 部分付费下少付不结清，折扣只由打折区改 finalPrice 给）。 */
@@ -7834,7 +7857,14 @@
               });
               payForm.appendChild(mark);
               payRow.appendChild(payForm);
-              /* v79：发票按钮移到统一页面发票收据区（v73 功能保留，位置换了） */
+              /* v149（用户 2026-12-09 定）：未付单在详情里加“发票”按钮，与统一页面“发票收据”区的
+                 按钮开同一张发票（openInvoice 弹窗）。v79 曾把按钮移到发票收据区，现加回来，两处并存。 */
+              var invBtn2 = document.createElement("button");
+              invBtn2.type = "button";
+              invBtn2.className = "pay-btn";
+              invBtn2.textContent = b.receiptNo ? "发票 #" + b.receiptNo : "发票";
+              invBtn2.addEventListener("click", function () { openInvoice(b.bookingId); });
+              payRow.appendChild(invBtn2);
             }
             detail.appendChild(payRow);
             /* v10：后台取消预约（病人端仍走自己的改期页）。取消成功且有人在等这个时段时，
@@ -12292,10 +12322,16 @@
         var receiptBookingId = null;
         var receiptNoteLoaded = "";
         var receiptDocKind = "receipt"; /* v73：弹窗当前是收据还是发票（receipt/invoice）；标题、取数、发邮件按它分流。 */
+        var receiptPaymentsLoaded = []; /* v149：收据弹窗当前单的付款明细（getReceipt 回包；改金额/付款方式预填用） */
+        var receiptPayMethodLoaded = ""; /* v149：同上，当前单的付款方式汇总（预付/坏账不显示改入口） */
         function openReceiptDoc(bookingId, kind) {
           receiptBookingId = bookingId;
           receiptDocKind = kind;
           receiptNoteLoaded = "";
+          receiptPaymentsLoaded = [];
+          receiptPayMethodLoaded = "";
+          closeReceiptEditForm_();
+          $("receipt-edit-row").classList.add("hidden");
           var isInvoice = kind === "invoice";
           $("receipt-title").textContent = isInvoice ? "发票" : "收据";
           $("receipt-body").innerHTML = isInvoice ? "正在生成发票…" : "正在生成收据…";
@@ -12311,6 +12347,15 @@
                 receiptNoteLoaded = res.receiptNote || "";
                 $("receipt-note").value = receiptNoteLoaded;
                 if (!isInvoice && res.receiptEmailed === "是") $("receipt-status").textContent = "这张收据已经发过邮件给病人了。";
+                /* v149：改入口只对已出收据的单（发票不显示；预付/坏账不显示）。付款明细优先取
+                   getReceipt 回包（Version 91 起有 payments/payMethod 字段）；后端未部署时回包无此字段，
+                   预填与守卫走本地副本兜底（receiptCurrentPayments_ / receiptCurrentPayMethod_）。 */
+                if (!isInvoice) {
+                  receiptPaymentsLoaded = Array.isArray(res.payments) ? res.payments : [];
+                  receiptPayMethodLoaded = String(res.payMethod || "");
+                  var pm = receiptCurrentPayMethod_();
+                  if (pm !== "预付" && pm !== "坏账") $("receipt-edit-row").classList.remove("hidden");
+                }
               } else {
                 $("receipt-modal").classList.remove("show");
                 handleAdminError(res, isInvoice ? "发票生成失败" : "收据生成失败");
@@ -12323,6 +12368,149 @@
         }
         function openReceipt(bookingId) { openReceiptDoc(bookingId, "receipt"); }
         function openInvoice(bookingId) { openReceiptDoc(bookingId, "invoice"); }
+        /* v149：收据改金额 / 付款方式——当前单的付款明细与方式（回包优先、本地副本兜底）。 */
+        function receiptCurrentPayments_() {
+          if (receiptPaymentsLoaded && receiptPaymentsLoaded.length) return receiptPaymentsLoaded;
+          var b = findBookingById(receiptBookingId);
+          if (b && b.payments && b.payments.length) return b.payments;
+          if (patientPanel.data && patientPanel.data.appointments) {
+            for (var i = 0; i < patientPanel.data.appointments.length; i++) {
+              var ap = patientPanel.data.appointments[i];
+              if ((ap.bookingId || ap.id || "") === receiptBookingId && ap.payments && ap.payments.length) return ap.payments;
+            }
+          }
+          return null;
+        }
+        function receiptCurrentPayMethod_() {
+          if (receiptPayMethodLoaded) return receiptPayMethodLoaded;
+          var b = findBookingById(receiptBookingId);
+          if (b && b.payMethod) return b.payMethod;
+          if (patientPanel.data && patientPanel.data.appointments) {
+            for (var i = 0; i < patientPanel.data.appointments.length; i++) {
+              var ap = patientPanel.data.appointments[i];
+              if ((ap.bookingId || ap.id || "") === receiptBookingId && ap.payMethod) return ap.payMethod;
+            }
+          }
+          return "";
+        }
+        /* v149：改表单方式下拉——只给 Interac Debit / e-Transfer / Cash / Credit Card；
+           现有方式若不在这四项里（如 Insurance、Cheque）也保留为一个选项，免得一打开就被改掉。 */
+        function receiptEditMethods_(cur) {
+          var list = ["Cash", "Interac Debit", "e-Transfer", "Credit Card"];
+          if (cur && list.indexOf(cur) < 0) list.push(cur);
+          return list;
+        }
+        function buildReceiptEditRow_(p) {
+          var row = document.createElement("div");
+          row.className = "pay-row receipt-edit-row";
+          row.style.alignItems = "center";
+          var sel = document.createElement("select");
+          sel.className = "receipt-edit-method";
+          receiptEditMethods_(p.method).forEach(function (m) {
+            var opt = document.createElement("option");
+            opt.value = m; opt.textContent = m;
+            if (m === p.method) opt.selected = true;
+            sel.appendChild(opt);
+          });
+          var amt = document.createElement("input");
+          amt.type = "number"; amt.min = "0"; amt.step = "0.01";
+          amt.className = "receipt-edit-amount";
+          amt.value = (Number(p.amount) || 0).toFixed(2);
+          amt.setAttribute("aria-label", "付款金额");
+          amt.style.width = "110px";
+          var rm = document.createElement("button");
+          rm.type = "button"; rm.className = "day-btn"; rm.textContent = "✕";
+          rm.setAttribute("aria-label", "删除这笔付款");
+          rm.addEventListener("click", function () {
+            if ($("receipt-edit-rows").children.length <= 1) return;
+            row.remove();
+            refreshReceiptEditRemove_();
+          });
+          row.appendChild(sel);
+          row.appendChild(document.createTextNode(" $"));
+          row.appendChild(amt);
+          row.appendChild(rm);
+          row._sel = sel; row._amt = amt;
+          return row;
+        }
+        function refreshReceiptEditRemove_() {
+          var rows = $("receipt-edit-rows").children;
+          for (var i = 0; i < rows.length; i++) {
+            var btn = rows[i].querySelector("button");
+            if (btn) btn.style.display = rows.length <= 1 ? "none" : "";
+          }
+        }
+        function openReceiptEditForm_() {
+          var wrap = $("receipt-edit-rows");
+          wrap.innerHTML = "";
+          var cur = receiptCurrentPayments_() || [{ method: "Cash", amount: 0 }];
+          cur.forEach(function (p) { wrap.appendChild(buildReceiptEditRow_(p)); });
+          refreshReceiptEditRemove_();
+          $("receipt-edit-error").style.display = "none";
+          $("receipt-edit-error").textContent = "";
+          $("receipt-edit-form").classList.remove("hidden");
+        }
+        function closeReceiptEditForm_() {
+          var f = $("receipt-edit-form");
+          if (f) f.classList.add("hidden");
+          var e = $("receipt-edit-error");
+          if (e) { e.style.display = "none"; e.textContent = ""; }
+        }
+        $("receipt-edit-toggle").addEventListener("click", function () {
+          if ($("receipt-edit-form").classList.contains("hidden")) openReceiptEditForm_();
+          else closeReceiptEditForm_();
+        });
+        $("receipt-edit-add").addEventListener("click", function () {
+          $("receipt-edit-rows").appendChild(buildReceiptEditRow_({ method: "Cash", amount: 0 }));
+          refreshReceiptEditRemove_();
+        });
+        $("receipt-edit-cancel").addEventListener("click", function () { closeReceiptEditForm_(); });
+        $("receipt-edit-save").addEventListener("click", function () {
+          var rows = $("receipt-edit-rows").children;
+          var payments = [];
+          var err = $("receipt-edit-error");
+          for (var i = 0; i < rows.length; i++) {
+            var sel = rows[i]._sel, amt = rows[i]._amt;
+            var a = Number(amt.value);
+            if (!sel.value) { err.textContent = "请选择付款方式。"; err.style.display = "block"; return; }
+            if (isNaN(a) || a < 0) { err.textContent = "金额不能是负数。"; err.style.display = "block"; return; }
+            payments.push({ method: sel.value, amount: Math.round(a * 100) / 100 });
+          }
+          if (!payments.length) { err.textContent = "至少保留一笔付款。"; err.style.display = "block"; return; }
+          err.style.display = "none";
+          var btn = $("receipt-edit-save");
+          btn.disabled = true;
+          apiPost({ action: "updateReceiptPayments", bookingId: receiptBookingId, payments: payments, sessionToken: getSession() })
+            .then(function (res) {
+              btn.disabled = false;
+              if (res && res.ok === true) {
+                closeReceiptEditForm_();
+                receiptPaymentsLoaded = res.payments || payments;
+                receiptPayMethodLoaded = res.payMethod || "";
+                /* v134 乐观更新：本地各处副本的付款字段就地改成回包值，再重渲染与刷新（同 markPaid 口径）。 */
+                optimisticMarkPaid_(receiptBookingId, {
+                  payStatus: res.payStatus, paidTotal: res.paidTotal, payMethod: res.payMethod,
+                  payments: res.payments || payments
+                });
+                renderCurrentView();
+                refreshAdminData();
+                if (res.payStatus === "已付") {
+                  /* 仍已付：重取收据，弹窗里显示改后的数与方式。 */
+                  openReceiptDoc(receiptBookingId, "receipt");
+                } else {
+                  /* 改成未付（部分付）：收据已失效，关弹窗；详情里现显示发票按钮。 */
+                  $("receipt-modal").classList.remove("show");
+                }
+              } else {
+                handleAdminError(res, "修改保存失败");
+              }
+            })
+            .catch(function () {
+              btn.disabled = false;
+              err.textContent = "网络异常，修改没有保存，请再试一次。";
+              err.style.display = "block";
+            });
+        });
         /* v66：保存收据备注；成功后刷新收据正文与已加载值，返回 true；失败返回 false。 */
         function saveReceiptNote() {
           if (!receiptBookingId) return Promise.resolve(false);
