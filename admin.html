@@ -847,17 +847,13 @@
         </div>
         <div id="appt-list" class="hidden"></div>
         <div id="appt-cal"></div>
-        <!-- v30：周视图（横屏：一周 7 天作列 / 一天 1 列，时间作行） -->
+        <!-- v30：周视图（横屏：一周 7 天作列，时间作行；v140 起去掉重复的“一天/一周”开关——看一天用“日历”，周视图永远显示整周） -->
         <div id="appt-week" class="hidden">
           <div class="week-nav">
             <button type="button" class="day-btn" id="week-prev" aria-label="上一个">‹</button>
             <span class="week-label" id="week-label"></span>
             <button type="button" class="day-btn" id="week-next" aria-label="下一个">›</button>
             <button type="button" class="day-btn" id="week-today">本周</button>
-            <div class="view-toggle" role="group" aria-label="周视图范围">
-              <button type="button" id="week-mode-day">一天</button>
-              <button type="button" id="week-mode-week" class="active">一周</button>
-            </div>
           </div>
           <div class="week-scroll"><div class="week-grid" id="week-grid"></div></div>
         </div>
@@ -1750,7 +1746,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v139";
+        var APP_VERSION = "v140";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -3890,13 +3886,12 @@
           }
         }
 
-        /* ---------- v30：周视图（横屏：一周 7 天作列 / 一天 1 列，时间作行） ---------- */
+        /* ---------- v30：周视图（横屏：一周 7 天作列，时间作行；v140 起只显示整周——看一天用“日历”视图，不再有一天模式） ---------- */
         var WEEK_START_MIN = 9 * 60; /* 9:00（只用于改时间框没营业时段时的兜底选项） */
         var WEEK_END_MIN = 19 * 60; /* 19:00（同上；封时间表单结束时间的上限另见 openWeekBlock） */
         var WEEK_GRID_START_MIN = CAL_GRID_START_MIN; /* v45：周视图网格从 8:00 开始，与日历视图一致 */
         var WEEK_GRID_END_MIN = CAL_GRID_END_MIN; /* v45：周视图网格到 20:00，共 24 行 */
         var WEEK_PX_MIN = 1.5; /* 与日历视图同高：30 分钟一行 = 45px */
-        var weekMode = "week"; /* week | day */
         /* v36 起周视图点色块不再跳回列表，weekJumpToBookingId 不再赋值；保留变量供列表渲染尾部兼容 */
         var weekJumpToBookingId = null;
         var WEEK_RESCHED_ERR = {
@@ -3920,7 +3915,7 @@
           missing_doctor: "请选择医生。",
           busy_retry: "系统正忙，请再试一次。"
         };
-        /* 周视图当前显示的几天：一天模式只显示所选那天，一周模式显示所选那天所在周一到周日 */
+        /* 周视图当前显示的几天：永远是所选那天所在周一到周日（v140 起去掉一天模式） */
         function weekSevenDays() {
           var mon = weekMonday($("admin-date").value || todayToronto());
           var days = [];
@@ -3928,14 +3923,7 @@
           return days;
         }
         function weekViewDays() {
-          if (weekMode === "day") return [$("admin-date").value || todayToronto()];
           return weekSevenDays();
-        }
-        function setWeekMode(m) {
-          weekMode = m;
-          $("week-mode-day").classList.toggle("active", m === "day");
-          $("week-mode-week").classList.toggle("active", m === "week");
-          renderWeek();
         }
         /* v113：分钟 → “9:30”（不补零，与 CS 周视图表头写法一致） */
         function fmtH_(min) {
@@ -3976,15 +3964,11 @@
           var sel = $("admin-date").value || todayToronto();
           var today = todayToronto();
           var limit = forwardLimit();
-          /* 导航：一天模式按天翻，一周模式按周翻；「本周/今天」回到今天 */
+          /* 导航：按周翻；「本周」回到今天（v140 起去掉一天模式） */
           $("week-prev").disabled = false;
-          $("week-next").disabled = weekMode === "day"
-            ? shiftDate(sel, 1) > limit
-            : shiftDate(sel, 7) > limit;
-          $("week-today").textContent = weekMode === "day" ? "今天" : "本周";
-          $("week-label").textContent = weekMode === "day"
-            ? weekDayLabel(sel) + " " + weekdayCn(sel)
-            : weekDayLabel(days[0]) + " – " + weekDayLabel(days[days.length - 1]);
+          $("week-next").disabled = shiftDate(sel, 7) > limit;
+          $("week-today").textContent = "本周";
+          $("week-label").textContent = weekDayLabel(days[0]) + " – " + weekDayLabel(days[days.length - 1]);
           var clinicF = $("admin-clinic").value;
           var doctorF = $("admin-doctor").value;
           var gridH = Math.round((WEEK_GRID_END_MIN - WEEK_GRID_START_MIN) * WEEK_PX_MIN);
@@ -4173,7 +4157,7 @@
           });
           /* v38：滚动定位——日期范围/诊所/医生变了，滑到这周最早的开放时段附近（留一行在上面）；
              同条件重渲染保持原滚动位置（.week-scroll 是静态容器，scrollTop 本来就不会丢） */
-          var weekKey = "week|" + weekMode + "|" + days.join(",") + "|" + clinicF + "|" + doctorF;
+          var weekKey = "week|" + days.join(",") + "|" + clinicF + "|" + doctorF;
           var weekScroller = grid.parentElement;
           if (weekScroller && weekKey !== weekScrollKey) {
             weekScrollKey = weekKey;
@@ -4195,17 +4179,15 @@
             if (firstOpen2 !== null) weekScroller.scrollTop = Math.max(0, Math.round((firstOpen2 - WEEK_GRID_START_MIN) * WEEK_PX_MIN) - 45);
           }
         }
-        /* 周视图导航：一天模式按天翻，一周模式按周翻；「本周/今天」回到今天 */
+        /* 周视图导航：按周翻；「本周」回到今天（v140 起去掉一天模式） */
         $("week-prev").addEventListener("click", function () {
-          setAdminDate(shiftDate($("admin-date").value, weekMode === "day" ? -1 : -7));
+          setAdminDate(shiftDate($("admin-date").value, -7));
         });
         $("week-next").addEventListener("click", function () {
-          var next = shiftDate($("admin-date").value, weekMode === "day" ? 1 : 7);
+          var next = shiftDate($("admin-date").value, 7);
           if (next <= forwardLimit()) setAdminDate(next);
         });
         $("week-today").addEventListener("click", function () { setAdminDate(todayToronto()); });
-        $("week-mode-day").addEventListener("click", function () { setWeekMode("day"); });
-        $("week-mode-week").addEventListener("click", function () { setWeekMode("week"); });
 
         /* ---------- v30：周视图改时间（点预约色块） ---------- */
         /* v55：London 按服务分档起步间隔（分钟）：初诊两项与针灸电拔罐 30，加长针灸 40，其余复诊 20；Goderich 仍 30。
