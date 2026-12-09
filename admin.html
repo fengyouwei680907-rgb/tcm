@@ -1731,7 +1731,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v136";
+        var APP_VERSION = "v137";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -6629,14 +6629,20 @@
             "</tbody></table><p>Harmony TCM Wellness (Youwei Feng Acupuncture &amp; TCM Clinic) · (226) 503-7258</p>" +
             "</body></html>";
         }
+        /* v137：对账单打印预览改走 Blob URL——与收据同根因，about:blank + document.write 的文档在 iOS 上分享→打印预览空白。
+           buildStatementHtml 是同步生成的，先建 Blob URL 再在点击手势内直接开新窗口。Blob URL 导航后立即 print 可能赶在文档加载完之前，
+           所以 load 后印一次，另加 1500 毫秒兜底（load 没触发时也印），printed 标志保证只印一次；w.closed 守卫防用户先关窗口。
+           不 revoke：理由与收据同款（新标签页加载完之前 revoke 会打不开；Blob 随后台页签关闭回收）。 */
         function ppPrintStatement(pt, from, to, rows, totals) {
           if (typeof window.open !== "function") { showError("当前浏览器不支持打印预览，请用下载 CSV。"); return; }
-          var w = window.open("", "_blank");
+          var url = URL.createObjectURL(new Blob([buildStatementHtml(pt, from, to, rows, totals)], { type: "text/html;charset=utf-8" }));
+          var w = window.open(url, "_blank");
           if (!w) { showError("打印窗口被浏览器拦截了，请允许弹出窗口再试。"); return; }
-          w.document.write(buildStatementHtml(pt, from, to, rows, totals));
-          w.document.close();
           w.focus();
-          w.print();
+          var printed = false;
+          function doPrint() { if (printed || w.closed) return; printed = true; w.print(); }
+          if (w.addEventListener) w.addEventListener("load", doPrint);
+          setTimeout(doPrint, 1500);
         }
         function downloadTextFile(filename, text, mime) {
           var blob = new Blob([text], { type: mime || "text/plain;charset=utf-8" });
@@ -11773,8 +11779,10 @@
             printWithClass("printing-receipt");
           }
         });
-        /* v94：新窗口打开收据/发票完整文档——iOS 上 window.print() 不可靠，改在新窗口用浏览器自带分享/打印菜单打印，不自动调 window.print()。
-           先在点击手势内同步开空窗口（iOS 拦截异步 window.open），接口回来再把完整文档写进去。 */
+        /* v137：新窗口打开收据/发票完整文档——iOS 上 window.print() 不可靠，改在新窗口用浏览器自带分享/打印菜单打印，不自动调 window.print()。
+           v94 的 about:blank + document.write 写法已被真机证伪：iOS 打印系统抓不到这种文档的内容，分享→打印预览空白（Mary #115195，2026-12-08）。
+           空窗口仍在点击手势内同步开（iOS 拦截异步 window.open）；接口回来后不再 document.write，改把完整文档做成 Blob URL、让已开的窗口导航过去（真实可导航的 blob: 地址，iOS 打印能抓到）。
+           不 revoke：新标签页要先加载完，revoke 太早会打不开；Blob 随后台页签关闭自动回收，收据 HTML 只有几十 KB。 */
         $("receipt-open-new").addEventListener("click", function () {
           if (!receiptBookingId) return;
           var btn = $("receipt-open-new");
@@ -11787,8 +11795,8 @@
           apiPost({ action: "getReceiptFull", kind: isInvoice ? "invoice" : "receipt", bookingId: receiptBookingId, sessionToken: getSession() })
             .then(function (res) {
               if (res && res.ok === true && res.html) {
-                w.document.write(res.html);
-                w.document.close();
+                var url = URL.createObjectURL(new Blob([res.html], { type: "text/html;charset=utf-8" }));
+                w.location.href = url;
               } else {
                 w.close();
                 handleAdminError(res, "打开失败");
