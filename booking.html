@@ -113,6 +113,16 @@
       .date-chip .mo { font-size: 11.5px; color: var(--ink-soft); display: block; }
       .date-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
       .date-chip:disabled { opacity: .38; cursor: not-allowed; }
+      /* v140：日历骨架（优先渲染）——开场不等网络先占位，无文字、不可点；
+         用 .date-skeleton 而不用 .date-chip，不占 chip 名、不影响 chip 计数；真 chip 一到就替换 */
+      .date-skeleton {
+        flex: none; width: 64px; min-height: 64px; padding: 8px 0 6px; text-align: center;
+        border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface-2);
+        color: var(--ink); cursor: default; font: inherit;
+      }
+      .date-skeleton .wd { font-size: 12px; display: block; }
+      .date-skeleton .dm { font-size: 18px; display: block; line-height: 1.25; }
+      .date-skeleton .mo { font-size: 11.5px; display: block; }
       .date-toggle {
         margin-top: 10px; padding: 8px 14px; border: 1.5px solid var(--accent);
         border-radius: 999px; background: transparent; color: var(--accent);
@@ -292,6 +302,22 @@
               <div class="err" id="e-contact">Please provide a phone number or an email address — at least one is needed for confirmations and reminders</div>
             </div>
             <p style="font-size:13px;color:var(--ink-soft);margin:-4px 0 12px;">Phone or email — please provide at least one so we can send your confirmation and reminders.</p>
+            <!-- v140：性别与年龄（选填；只填空写进病人资料表，问诊表是权威来源；不填也能约） -->
+            <div class="two-col">
+              <div class="field">
+                <label for="f-gender">Gender <span class="opt">(optional)</span></label>
+                <select id="f-gender">
+                  <option value="">Select one</option>
+                  <option>Male</option>
+                  <option>Female</option>
+                  <option>Other</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-age">Age <span class="opt">(optional)</span></label>
+                <input id="f-age" type="number" min="0" max="120" step="1" inputmode="numeric" placeholder="e.g. 34" />
+              </div>
+            </div>
             <div class="field">
               <label>What brings you in? <span class="opt">Select all that apply</span></label>
               <div class="check-list" id="complaint-list"></div>
@@ -553,9 +579,11 @@
             state.config = res;
             state.doctors = (res.doctors || []).filter(function (d) { return d.enabled !== false; });
             state.settings = res.settings || {};
+            /* v140 优先渲染：先走医生/诊所/日期链（loadDates 先发），服务与主诉选项随后渲染，
+               不让其他渲染挡住 dates 请求。 */
+            renderDoctors();
             renderServices();
             renderComplaintOptions();
-            renderDoctors();
           }).catch(function () {
             showError("Network error. Please check your connection and refresh to try again.");
           });
@@ -590,7 +618,8 @@
             b.addEventListener("click", function () {
               grid.querySelectorAll(".choice").forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
               b.setAttribute("aria-pressed", "true");
-              if (state.doctor !== d.name) {
+              /* v140：开场缓存已预置 state.doctor 时也要走下去（否则诊所链不触发，缓存永不校验）。 */
+              if (state.doctor !== d.name || state.datesFromCache) {
                 state.doctor = d.name;
                 state.clinic = null; state.dateISO = null; state.slot = null;
                 loadClinicsForDoctor();
@@ -613,6 +642,10 @@
           if (state.clinic !== clinic) {
             state.clinic = clinic;
             state.dateISO = null; state.slot = null;
+            loadDates();
+          } else if (state.datesFromCache) {
+            /* v140：开场缓存已画出这家店的日历（state.clinic 已预置），仍要走 loadDates
+               做 revalidate + 时段预取，否则缓存永不校验。 */
             loadDates();
           }
         }
@@ -914,10 +947,94 @@
 
         /* ---------- step: dates ---------- */
         var dateRow = $("date-row");
+        /* v140 日历缓存：两类数据两种 TTL——dates（哪天开门）localStorage 存 7 天，
+           slots（时段占用）内存 + localStorage 镜像只存 5 分钟（见 slots 段）。
+           键带版本号，格式一变旧缓存即丢弃；读写全包 try/catch，localStorage 不可用时
+           静默走网络（fail-open）。 */
+        var CACHE_VERSION = "v140";
+        var DATES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+        var DATES_CACHE_PREFIX = "hmtcm-booking-" + CACHE_VERSION + ":dates:";
+        var LAST_CLINIC_KEY = "hmtcm-booking-" + CACHE_VERSION + ":last-clinic";
+        function storeGet(k) { try { return (typeof localStorage === "undefined") ? null : localStorage.getItem(k); } catch (e) { return null; } }
+        function storeSet(k, v) { try { if (typeof localStorage !== "undefined") localStorage.setItem(k, v); } catch (e) { /* 隐私模式/满了：放弃持久化，内存与网络路径不受影响 */ } }
+        function storeRemove(k) { try { if (typeof localStorage !== "undefined") localStorage.removeItem(k); } catch (e) { /* 忽略 */ } }
+        function datesCacheKey(doctor, clinic) { return DATES_CACHE_PREFIX + doctor + "|" + clinic; }
+        function readDatesCache(doctor, clinic) {
+          if (!doctor || !clinic) return null;
+          var parsed;
+          try { parsed = JSON.parse(storeGet(datesCacheKey(doctor, clinic)) || "null"); } catch (e) { return null; }
+          if (!parsed || !Array.isArray(parsed.days) || !parsed.days.length) return null;
+          if (typeof parsed.at !== "number" || Date.now() - parsed.at > DATES_CACHE_TTL_MS) return null;
+          var today = todayToronto();
+          var days = parsed.days.filter(function (d) { return d && typeof d.date === "string" && d.date >= today; });
+          if (!days.length) return null;
+          return days;
+        }
+        function writeDatesCache(doctor, clinic, days) {
+          if (!doctor || !clinic || !days) return;
+          storeSet(datesCacheKey(doctor, clinic), JSON.stringify({ at: Date.now(), days: days }));
+        }
+        function readLastClinic() {
+          try { return JSON.parse(storeGet(LAST_CLINIC_KEY) || "null"); } catch (e) { return null; }
+        }
+        function writeLastClinic() {
+          if (!state.doctor || !state.clinic) return;
+          storeSet(LAST_CLINIC_KEY, JSON.stringify({ doctor: state.doctor, clinic: state.clinic, clinics: state.clinics || [] }));
+        }
+        /* v140 优先渲染：开场先画 7 个日历骨架（.date-skeleton，不占 .date-chip 名，
+           不影响现有测试的 chip 计数），不等任何网络请求；有缓存时立刻换成真 chip。 */
+        function renderDateSkeleton() {
+          dateRow.innerHTML = "";
+          for (var i = 0; i < DATES_COLLAPSED_COUNT; i++) {
+            var s = document.createElement("button");
+            s.type = "button";
+            s.className = "date-skeleton";
+            s.disabled = true;
+            s.setAttribute("aria-hidden", "true");
+            s.tabIndex = -1;
+            s.innerHTML = '<span class="wd">&nbsp;</span><span class="dm">&nbsp;</span><span class="mo">&nbsp;</span>';
+            dateRow.appendChild(s);
+          }
+          renderedDateCount = -1;
+        }
+        /* 开场缓存先行（init 之前跑）：上次诊所的 dates 缓存还在 7 天内、覆盖今天，就直接画出来。
+           只画，不自动切店——切店决定等 config 回来后的 loadDates 再做（见 loadDates 缓存路径）。 */
+        function renderCachedDatesEarly() {
+          var last = readLastClinic();
+          if (!last || !last.doctor || !last.clinic) return;
+          var days = readDatesCache(last.doctor, last.clinic);
+          if (!days) return;
+          var clinic = last.clinic;
+          var today = todayToronto();
+          var todayEntry = null;
+          days.forEach(function (d) { if (d.date === today) todayEntry = d; });
+          /* 两店缓存齐全且今天这家休息、另一家开门：开场就切过去看另一家（loadDates 还会再校验一次）。 */
+          if (todayEntry && todayEntry.closed && Array.isArray(last.clinics)) {
+            for (var i = 0; i < last.clinics.length; i++) {
+              var other = last.clinics[i];
+              if (other === clinic) continue;
+              var otherDays = readDatesCache(last.doctor, other);
+              if (!otherDays) continue;
+              var open = false;
+              otherDays.forEach(function (d) { if (d.date === today && !d.closed) open = true; });
+              if (open) { clinic = other; days = otherDays; break; }
+            }
+          }
+          state.doctor = last.doctor;
+          state.clinic = clinic;
+          state.days = days;
+          state.datesFromCache = true;
+          renderedDateCount = -1;
+          renderDateVisibility();
+          updateDateNote();
+        }
         /* 日期默认只显示一周，点开再展开全部（~60 天）：
            收起时若已选日期在第一周之外，显示包含已选日期的那一周，
-           保证已选日期始终可见、选中状态不丢。 */
+           保证已选日期始终可见、选中状态不丢。
+           v140 有限渲染：只创建可见周的 chip 节点（初始 7 个），其余数据只留在 state.days 里；
+           点开才追加下一周，不再一次建 60 个节点。 */
         var DATES_COLLAPSED_COUNT = 7;
+        var renderedDateCount = -1;
         function visibleDateCount() {
           if (state.datesExpanded) return state.days.length;
           if (state.dateISO) {
@@ -929,10 +1046,31 @@
           }
           return DATES_COLLAPSED_COUNT;
         }
+        function buildDateChip(day) {
+          var today = todayToronto();
+          var parts = day.date.split("-");
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "date-chip";
+          btn.setAttribute("aria-pressed", String(state.dateISO === day.date));
+          btn.dataset.iso = day.date;
+          btn.innerHTML = '<span class="wd">' + (day.date === today ? "Today" : wdShort(day.date)) + '</span>' +
+                          '<span class="dm">' + (+parts[2]) + '</span>' +
+                          '<span class="mo">' + moShort(day.date) + '</span>';
+          if (day.closed) { btn.disabled = true; btn.title = "Closed on this day"; }
+          btn.addEventListener("click", function () { selectDate(btn, day); });
+          return btn;
+        }
         function renderDateVisibility() {
+          if (!state.days.length) return; /* 还没数据：骨架留着 */
           var count = visibleDateCount();
-          dateRow.querySelectorAll(".date-chip").forEach(function (c, i) {
-            c.classList.toggle("hidden", i >= count);
+          if (count !== renderedDateCount) {
+            renderedDateCount = count;
+            dateRow.innerHTML = "";
+            state.days.slice(0, count).forEach(function (day) { dateRow.appendChild(buildDateChip(day)); });
+          }
+          dateRow.querySelectorAll(".date-chip").forEach(function (c) {
+            c.setAttribute("aria-pressed", String(c.dataset.iso === state.dateISO));
           });
           var toggle = $("date-toggle");
           if (state.days.length > DATES_COLLAPSED_COUNT) {
@@ -943,6 +1081,15 @@
             toggle.classList.add("hidden");
           }
         }
+        function updateDateNote() {
+          if (!state.days.length) return;
+          var first = dateRow.querySelector(".date-chip:not(:disabled)");
+          if (first) {
+            $("slot-note").textContent = "Choose a date above to see available times.";
+          } else {
+            $("slot-note").textContent = "This practitioner is not seeing patients at this location in the coming days. Please try another location or check back later.";
+          }
+        }
         $("date-toggle").addEventListener("click", function () {
           state.datesExpanded = !state.datesExpanded;
           renderDateVisibility();
@@ -951,51 +1098,103 @@
            否则切诊所时旧诊所的开/关状态会盖掉新诊所的——两店开门日正好相反，
            看起来像禁用状态整体翻转了一次；订满的日子在另一家店的回包里是
            closed，还会被标上 "Closed on this day"，让人误以为那天休息。
-           与 loadSlots 的 slotRequestSeq 同款（v47）。 */
+           与 loadSlots 的 slotRequestSeq 同款（v47）。
+           v140：有 7 天内缓存时先画缓存、再后台 revalidate；没缓存时骨架留着走网络。 */
         var dateRequestSeq = 0;
         function loadDates() {
           var seq = ++dateRequestSeq;
-          dateRow.innerHTML = "";
           $("slot-grid").innerHTML = "";
           $("slot-note").textContent = "";
           state.days = [];
           state.datesExpanded = false;
+          renderedDateCount = -1;
+          var cached = readDatesCache(state.doctor, state.clinic);
+          if (cached) {
+            state.days = cached;
+            state.datesFromCache = true;
+            renderDateVisibility();
+            updateDateNote();
+            writeLastClinic();
+            var clinicBefore = state.clinic;
+            maybeAutoSwitchClinicFromCache();
+            if (state.clinic !== clinicBefore) return; /* 切店了：新的 loadDates 接管 */
+            prefetchSlots(); /* v76：日期回来后后台预取未来 7 天两个默认服务的时段 */
+            revalidateDates(seq);
+            return;
+          }
+          dateRow.innerHTML = "";
+          renderDateSkeleton();
           apiGet("dates", { doctor: state.doctor, clinic: state.clinic }).then(function (res) {
             if (seq !== dateRequestSeq) return;
             if (!res || res.ok !== true) {
               showError("Failed to load dates: " + (res && res.error ? res.error : "please try again later."));
               return;
             }
-            state.days = res.days || [];
-            var today = todayToronto();
-            state.days.forEach(function (day) {
-              var parts = day.date.split("-");
-              var btn = document.createElement("button");
-              btn.type = "button";
-              btn.className = "date-chip";
-              btn.setAttribute("aria-pressed", "false");
-              btn.dataset.iso = day.date;
-              btn.innerHTML = '<span class="wd">' + (day.date === today ? "Today" : wdShort(day.date)) + '</span>' +
-                              '<span class="dm">' + (+parts[2]) + '</span>' +
-                              '<span class="mo">' + moShort(day.date) + '</span>';
-              if (day.closed) { btn.disabled = true; btn.title = "Closed on this day"; }
-              btn.addEventListener("click", function () { selectDate(btn, day); });
-              dateRow.appendChild(btn);
-            });
-            /* 时间档默认隐藏：病人点了日期才加载显示，避免一打开就满屏时间 */
-            renderDateVisibility();
-            maybeAutoSwitchClinic();
-            prefetchSlots(); /* v76：日期回来后后台预取未来 7 天两个默认服务的时段 */
-            var first = dateRow.querySelector(".date-chip:not(:disabled)");
-            if (first) {
-              $("slot-note").textContent = "Choose a date above to see available times.";
-            } else {
-              $("slot-note").textContent = "This practitioner is not seeing patients at this location in the coming days. Please try another location or check back later.";
-            }
+            applyFreshDates(res.days || [], seq);
           }).catch(function () {
             if (seq !== dateRequestSeq) return;
             showError("Network error. Dates could not be loaded. Please refresh and try again.");
           });
+        }
+        /* 后台 revalidate：缓存先顶着，fresh 回来再纠正；失败静默，下次打开再试。 */
+        function revalidateDates(seq) {
+          apiGet("dates", { doctor: state.doctor, clinic: state.clinic }).then(function (res) {
+            if (seq !== dateRequestSeq) return;
+            if (res && res.ok === true) applyFreshDates(res.days || [], seq);
+          }).catch(function () { /* 静默 */ });
+        }
+        /* fresh dates 应用：更新 chip、存缓存；已选日期若翻成休息，清选并提示，不留错的选中态。
+           没选过日期时才跑自动切店（已选过的用户不再被切走）。 */
+        function applyFreshDates(days, seq) {
+          if (seq !== undefined && seq !== dateRequestSeq) return;
+          var prevSelected = state.dateISO;
+          var prevClosed = null;
+          if (prevSelected) {
+            state.days.forEach(function (d) { if (d.date === prevSelected) prevClosed = d.closed; });
+          }
+          state.days = days || [];
+          state.datesFromCache = false;
+          renderedDateCount = -1;
+          renderDateVisibility();
+          writeDatesCache(state.doctor, state.clinic, state.days);
+          writeLastClinic();
+          var flipped = false;
+          if (prevSelected) {
+            var nowClosed = null;
+            state.days.forEach(function (d) { if (d.date === prevSelected) nowClosed = d.closed; });
+            if (prevClosed === false && nowClosed === true) {
+              flipped = true;
+              state.dateISO = null;
+              state.slot = null;
+              $("slot-grid").innerHTML = "";
+              $("slot-note").textContent = "That day is no longer available. Please choose another day.";
+              renderDateVisibility();
+              updateSummary();
+            }
+          }
+          if (!flipped) updateDateNote();
+          if (!prevSelected) maybeAutoSwitchClinic();
+          prefetchSlots();
+        }
+        /* 缓存路径的自动切店：只有两店缓存齐全时才凭缓存切；另一家没缓存就等 fresh 探测。 */
+        function maybeAutoSwitchClinicFromCache() {
+          if (state.clinicManual || state.clinicAutoPicked || state.dateISO) return;
+          var today = todayToronto();
+          var todayEntry = null;
+          state.days.forEach(function (d) { if (d.date === today) todayEntry = d; });
+          if (!todayEntry || !todayEntry.closed) return;
+          var others = (state.clinics || []).filter(function (c) { return c !== state.clinic; });
+          for (var i = 0; i < others.length; i++) {
+            var otherDays = readDatesCache(state.doctor, others[i]);
+            if (!otherDays) continue;
+            var open = false;
+            otherDays.forEach(function (d) { if (d.date === today && !d.closed) open = true; });
+            if (open) {
+              state.clinicAutoPicked = true;
+              selectClinic(others[i], true);
+              return;
+            }
+          }
         }
         /* 默认选今天开门的那家店：刚打开时若默认这家今天不开门、另一家开门，且病人还没手动选过诊所、没选过日期，就自动切过去。只尝试一次。 */
         function maybeAutoSwitchClinic() {
@@ -1038,11 +1237,45 @@
            5 分钟内的新鲜缓存直接渲染（秒出，不发请求）；缓存过期也先渲染旧的顶着、
            再后台悄悄重拉一次；没缓存走现有流程。config 拉回来、默认诊所/医生定下来后，
            后台逐个预取未来 7 天（今天起、不含休息日）两个默认服务
-           （初诊首项、复诊首项）的 slots，每次间隔一小会、不并发冲后端；
-           预取失败静默跳过。 */
+           （初诊首项、复诊首项）的 slots；v140：最近一天的 2 个服务并行先发，
+           其余每次间隔一小会、不并发冲后端；预取失败静默跳过。
+           v140：slots 缓存另有 localStorage 镜像（同 5 分钟 TTL），刷新/重开后 5 分钟内不用重拉。 */
         var SLOT_CACHE_TTL = 5 * 60 * 1000;
-        var slotCache = {}; /* key: clinic|doctor|date|service -> {at, res} */
+        var slotCache = {}; /* key: clinic|doctor|date|service -> {at, res}（内存是页面内的事实来源） */
         var slotPrefetchDone = {}; /* key: clinic|doctor -> true（每家店只预取一次） */
+        /* v140：slots 的 localStorage 镜像——只解决“刷新/重开后 5 分钟内不用重拉”，TTL 与内存一致
+           （5 分钟，绝不是 7 天：时段占用随时会变）。读写失败静默，内存缓存不受影响。 */
+        var SLOT_CACHE_PREFIX = "hmtcm-booking-" + CACHE_VERSION + ":slots:";
+        function writeSlotCacheEntry(key, entry) {
+          slotCache[key] = entry;
+          storeSet(SLOT_CACHE_PREFIX + key, JSON.stringify(entry));
+        }
+        function readSlotCacheEntry(key) {
+          var parsed;
+          try { parsed = JSON.parse(storeGet(SLOT_CACHE_PREFIX + key) || "null"); } catch (e) { return null; }
+          if (!parsed || !parsed.res || typeof parsed.at !== "number") return null;
+          if (Date.now() - parsed.at > SLOT_CACHE_TTL) return null;
+          return parsed;
+        }
+        /* 预约成功后失效：删掉该日期的全部时段缓存（内存 + 镜像，所有服务），
+           并删掉该店的 dates 缓存——下次打开强制拉 fresh dates。 */
+        function invalidateBookingCaches(clinic, doctor, dateISO) {
+          if (!clinic || !doctor || !dateISO) return;
+          Object.keys(slotCache).forEach(function (k) {
+            if (k.indexOf(clinic + "|" + doctor + "|" + dateISO + "|") === 0) delete slotCache[k];
+          });
+          try {
+            if (typeof localStorage === "undefined") return;
+            var slotPrefix = SLOT_CACHE_PREFIX + clinic + "|" + doctor + "|" + dateISO + "|";
+            var toRemove = [];
+            for (var i = 0; i < localStorage.length; i++) {
+              var k2 = localStorage.key(i);
+              if (k2 && k2.indexOf(slotPrefix) === 0) toRemove.push(k2);
+            }
+            toRemove.forEach(function (k) { localStorage.removeItem(k); });
+            localStorage.removeItem(datesCacheKey(doctor, clinic));
+          } catch (e) { /* 忽略 */ }
+        }
         function slotCacheKey(clinic, doctor, date, service) {
           return [clinic, doctor, date, service].join("|");
         }
@@ -1077,19 +1310,26 @@
             });
           });
           var i = 0;
-          function next() {
-            if (i >= jobs.length) return;
-            var job = jobs[i++];
+          function runJob(job) {
             apiGet("slots", { doctor: job.doctor, clinic: job.clinic, service: job.service, date: job.date })
               .then(function (res) {
                 if (res && res.ok === true) {
-                  slotCache[slotCacheKey(job.clinic, job.doctor, job.date, job.service)] = { at: Date.now(), res: res };
+                  writeSlotCacheEntry(slotCacheKey(job.clinic, job.doctor, job.date, job.service), { at: Date.now(), res: res });
                 }
               })
               .catch(function () { /* 预取失败静默跳过 */ });
+          }
+          function next() {
+            if (i >= jobs.length) return;
+            var job = jobs[i++];
+            runJob(job);
             setTimeout(next, 350);
           }
-          next();
+          /* v140 优先渲染：最近一天的 2 个服务并行先发（病人最可能点今天），其余仍 350ms 间隔。 */
+          var firstJobs = jobs.slice(0, 2);
+          i = firstJobs.length;
+          firstJobs.forEach(runJob);
+          setTimeout(next, 350);
         }
         /* 把 slots 回包渲染成时间按钮与提示（loadSlots 与后台刷新共用；
            已选的时间档重渲染时保持选中态，避免后台刷新把已选的时段打掉）。 */
@@ -1144,7 +1384,7 @@
           apiGet("slots", params).then(function (res) {
             if (seq !== slotRequestSeq) return;
             if (!res || res.ok !== true) return;
-            slotCache[key] = { at: Date.now(), res: res };
+            writeSlotCacheEntry(key, { at: Date.now(), res: res });
             if (params.clinic === state.clinic && params.doctor === state.doctor &&
                 params.date === state.dateISO && params.service === state.service) {
               renderSlots(res);
@@ -1164,6 +1404,11 @@
           var seq = ++slotRequestSeq;
           var key = slotCacheKey(state.clinic, state.doctor, state.dateISO, state.service);
           var cached = slotCache[key];
+          /* v140：内存未命中时再查 localStorage 镜像（5 分钟内才用，用后回填内存）。 */
+          if (!cached) {
+            cached = readSlotCacheEntry(key);
+            if (cached) slotCache[key] = cached;
+          }
           var params = { doctor: state.doctor, clinic: state.clinic, service: state.service, date: state.dateISO };
           if (cached && Date.now() - cached.at <= SLOT_CACHE_TTL) {
             /* 缓存新鲜（5 分钟内）：直接渲染，不发请求 */
@@ -1180,7 +1425,7 @@
           slotNote.textContent = "Checking available times…";
           apiGet("slots", params).then(function (res) {
             if (seq !== slotRequestSeq) return;
-            if (res && res.ok === true) slotCache[key] = { at: Date.now(), res: res };
+            if (res && res.ok === true) writeSlotCacheEntry(key, { at: Date.now(), res: res });
             renderSlots(res);
           }).catch(function () {
             if (seq !== slotRequestSeq) return;
@@ -1238,11 +1483,15 @@
           submitBtn.textContent = "Confirming…";
           /* v82：知情同意签名（可选项；没签传空字符串，后端存空、不挡预约）。 */
           var consentSignature = $("f-signature").value.trim();
+          /* v140：性别与年龄（选填；空着传空字符串，后端忽略式处理、不挡预约；非法值后端忽略）。 */
+          var gender = $("f-gender").value;
+          var age = $("f-age").value.trim();
           var bookBody = {
             action: "book",
             doctor: state.doctor, clinic: state.clinic, service: state.service,
             date: state.dateISO, start: state.slot,
             name: name, phone: phone, email: email, complaint: complaint,
+            gender: gender, age: age,
             consentAgreed: true, consentSignature: consentSignature
           };
           /* v134：建单幂等键——每次提交生成一个 UUID，随请求发 idempotencyKey；遇 busy_retry
@@ -1317,6 +1566,8 @@
             /* v81：约成了，之前留住的报错清掉，别让旧报错挂在确认页上方。 */
             state.submitErrorHeld = false;
             hideError();
+            /* v140：约成功后失效——该日时段缓存与该店日历缓存清掉，下次打开拉 fresh 数据。 */
+            invalidateBookingCaches(state.clinic, state.doctor, state.dateISO);
             showConfirmation(res, { name: name, phone: phone, email: email, complaint: complaint });
           }).catch(function () {
             submitBtn.disabled = false;
@@ -1417,6 +1668,10 @@
           window.scrollTo({ top: 0, behavior: "smooth" });
         });
 
+        /* v140 优先渲染：init 发 config 之前，先画日历骨架、再试缓存画真日历——
+           重复打开不等网络就能看到可约日期；无缓存时骨架留着等 fresh dates。 */
+        renderDateSkeleton();
+        renderCachedDatesEarly();
         renumberSteps();
         init();
       })();
