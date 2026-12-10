@@ -419,6 +419,9 @@
       .pay-done { font-size: 13.5px; color: var(--accent); font-weight: 700; }
       /* v57：客户资料库——表里点姓名开病人面板的链接式按钮 */
       .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; text-decoration: underline; }
+      /* v96 F4：骨架屏只消布局跳动——与真实行同高同列的灰条占位，数据回来即替换 */
+      .skel-bar { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--line) 25%, var(--surface-2) 50%, var(--line) 75%); background-size: 200% 100%; animation: skel-shimmer 1.2s infinite linear; }
+      @keyframes skel-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
       /* v19：多方式付款表单（每种方式勾选 + 金额） */
       .pay-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .pay-opt { display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px; white-space: nowrap; }
@@ -1943,6 +1946,7 @@
           { id: "help-card", label: "后台能做的事", perm: null }
         ];
         var settingsSection = null; /* 当前打开的设置分类；null 时默认第一个可见分类 */
+        var waitlistLoadedOnce = false, accountsLoadedOnce = false; /* v96 F3：候补名单/后台账号首次打开分类时才拉 */
         function settingsVisibleSections() {
           return SETTINGS_SECTIONS.filter(function (s) { return !s.perm || canDo(s.perm); });
         }
@@ -1973,8 +1977,13 @@
           });
           /* v49：切到邮件时拉一次邮件记录（设置页可见时才拉；登录时默认分类不是它，不会多请求） */
           if (id === "mail-card" && !$("settings-page").classList.contains("hidden")) loadEmailLog();
-          /* v57：切到客户资料库时拉一次数据（设置页可见时才拉） */
-          if (id === "patient-db-card" && !$("settings-page").classList.contains("hidden")) loadPatientDb();
+          /* v57：切到客户资料库时拉一次数据（设置页可见时才拉）；
+             v96 F2：首次打开时先从 URL hash 恢复分页与筛选，再拉数据 */
+          if (id === "patient-db-card" && !$("settings-page").classList.contains("hidden")) { patientDbRestoreFromHash(); loadPatientDb(); }
+          /* v96 F3：候补名单与后台账号只在首次打开对应分类时拉（首屏不发这两个请求）；
+             失败时不记已加载，下次打开再试 */
+          if (id === "waitlist-card" && !$("settings-page").classList.contains("hidden") && !waitlistLoadedOnce) loadWaitlist();
+          if (id === "accounts-card" && canDo("accounts") && !$("settings-page").classList.contains("hidden") && !accountsLoadedOnce) loadAccounts();
         }
         function applyRoleUI() {
           /* v48：设置分类的显隐由导航统一管——先按角色藏导航项，再按当前选中分类显示对应板块 */
@@ -2183,11 +2192,10 @@
               hideError();
               applyRoleUI();
               loadAdmin();
-              loadWaitlist();
+              /* v96 F3：候补名单与后台账号不在登录时拉，首次打开对应设置分类时再拉 */
               loadServices();
               loadHours(); /* v26：营业时间 */
               loadDayHours(); /* v109：按日营业时间 */
-              if (canDo("accounts")) loadAccounts();
             } else if (res && res.error === "bad_credentials") {
               fail("账号或密码不对，请重新输入。");
             } else if (res && res.error === "account_disabled") {
@@ -2253,11 +2261,10 @@
                 state.userAccount = res.account;
                 applyRoleUI();
                 if (state.adminLoaded) { renderCurrentView(); renderBlocks(); }
-                loadWaitlist();
+                /* v96 F3：候补名单与后台账号不在登录时拉，首次打开对应设置分类时再拉 */
                 loadServices();
                 loadHours(); /* v26：营业时间 */
                 loadDayHours(); /* v109：按日营业时间 */
-                if (canDo("accounts")) loadAccounts();
               } else {
                 clearSession();
                 askLogin();
@@ -3924,11 +3931,10 @@
           fBlock.appendChild(fh);
           var fs = document.createElement("div");
           fs.className = "form-status";
-          /* v155：新病人不显示“收费授权”标签（收费授权不在新病人待填表之列，预约前打勾已覆盖；
-             也不让从侧栏给新病人建收费授权表）；老病人照常显示。 */
-          var sideIsNew = ppIsNewPatient_((patientPanel.data && patientPanel.data.appointments) || []);
+          /* v96：新病人也显示“收费授权”标签（与 FORMS 区一致）——收费授权记录是存在的
+             （预约前打勾自动写入），管理者要能看到它核对自动写入是否成功；病人端
+             forms.html 仍不显示收费授权卡。 */
           [["intake", "问诊表"], ["consent-treatment", "治疗同意"], ["consent-privacy", "隐私同意"], ["policies", "收费授权"], ["insurance", "保险授权"]].forEach(function (fl) {
-            if (sideIsNew && fl[0] === "policies") return;
             var st = (b.forms && b.forms[fl[0]]) || { done: false };
             /* v136：未提交项也按角色渲染成按钮，点开与 FORMS 表同一个 openBlankForm；
                问诊表/三同意书须 canDo("patients")（管理者/医生），保险授权
@@ -6307,9 +6313,10 @@
              Sensitive Area Consent ← 治疗同意；Consent & Policies ← 隐私同意；
              Charge Authorization ← 收费授权；TELUS E-Claims Consent ← 保险授权），
              日期取该病人在全部预约里该类表单最近一次提交时间。
-             新病人（全部预约号 B 开头或无预约）：新标准——只显示新结构四张表（问诊表/
-             治疗授权/隐私授权/保险授权）；收费授权不在新病人待填表之列（预约前打勾同意
-             爽约取消政策已覆盖，v129），不列出；旧 intake form 的四行旧名（Reason For Visit /
+             新病人（全部预约号 B 开头或无预约）：新标准——显示新结构五张表（问诊表/
+             治疗授权/隐私授权/保险授权/收费授权）；收费授权不在新病人待填表之列（预约前打勾同意
+             爽约取消政策已覆盖，v129），病人不用填，但后台 FORMS 区列出该行供管理者核对
+             自动写入（v96 修：用户 2026-12-10 反馈看不到收费授权表）；旧 intake form 的四行旧名（Reason For Visit /
              Health History / Health Conditions / Contact）不再向新病人展示。数据只取
              B 预约号的新行。原始旧行不删（2026-12-10 改定），病历组装后端不动。
              管理者/医生见全部行，前台只见保险授权一行（v136：前台能补保险授权）。 */
@@ -6334,8 +6341,12 @@
             var formsHead = document.createElement("tr");
             ["表单", "最后更新"].forEach(function (hTxt) { var th = document.createElement("th"); th.textContent = hTxt; formsHead.appendChild(th); });
             formsTable.appendChild(formsHead);
+            /* v96：新病人 FORMS 区也显示“收费授权”行（共 5 行）——收费授权记录是存在的
+               （预约前打勾自动写入，formType='policies'），管理者要能看到它核对自动写入
+               是否成功；“病人不用填”不等于“后台看不到”。病人端 forms.html 仍不显示
+               收费授权卡（病人不用填），只改后台显示。 */
             var formRows = isNewPatient
-              ? [["问诊表", "intake"], ["治疗授权", "consent-treatment"], ["隐私授权", "consent-privacy"], ["保险授权", "insurance"]]
+              ? [["问诊表", "intake"], ["治疗授权", "consent-treatment"], ["隐私授权", "consent-privacy"], ["保险授权", "insurance"], ["收费授权", "policies"]]
               : [["Reason For Visit", "intake"], ["TELUS E-Claims Consent", "insurance"], ["Sensitive Area Consent", "consent-treatment"], ["Charge Authorization", "policies"], ["Consent & Policies", "consent-privacy"], ["Health Conditions", "intake"], ["Health History", "intake"], ["Contact", "intake"]];
             formRows.forEach(function (fr) {
               /* v136：前台只渲染保险授权一行，其余行跳过 */
@@ -6817,6 +6828,22 @@
             if (herbName) payBody.herbName = herbName;
             var note = noteInput.value.trim();
             if (note) payBody.receiptNote = note;
+            /* v96 F5：标记已付先按客户端估算乐观显示成功态（高成功率、低代价操作；v144 的
+               optimisticMarkPaid_ 本就返回回滚函数，此处才真正把它用在请求发出前；服务端
+               回包为准，失败时回滚 + 提示，用户需重新打开收款表单再记一次） */
+            var preHerbHst = ppRound2(herb * 0.13);
+            var preTotalDue = ppRound2((Number(b.finalPrice) || 0) + herb + preHerbHst);
+            var prePaidTotal = ppRound2(paidSoFar + amount + herb + preHerbHst);
+            var rollbackPaid = optimisticMarkPaid_(b.bookingId, {
+              payStatus: (prePaidTotal >= preTotalDue ? "已付" : "未付"),
+              paidTotal: prePaidTotal,
+              payMethod: methodSel.value,
+              herbAmount: ppRound2(herb), herbHst: preHerbHst, herbName: herbName,
+              receiptNote: (note || undefined),
+              payments: (b.payments || []).concat(payBody.payments)
+            });
+            if (patientPanel.data) renderPatientPanel(patientPanel.data);
+            renderCurrentView();
             /* v115：busy_retry 重试时按钮显示“系统正忙，重试中…”，让用户知道点一次就够了，不用手动连点；失败时文案恢复。 */
             apiPost(payBody, 0, function () { saveBtn.textContent = "系统正忙，重试中…"; }).then(function (r) {
               if (r && r.ok === true) {
@@ -6837,14 +6864,24 @@
                   herbHst: (r.herbHst != null ? r.herbHst : herbHst),
                   herbName: (r.herbName != null ? r.herbName : herbName),
                   receiptNote: (r.receiptNote != null ? r.receiptNote : (note || undefined)),
-                  payments: r.payments || (b.payments || []).concat(payBody.payments)
+                  payments: r.payments || b.payments /* v96 F5：回包缺 payments 时用已乐观写入的 b.payments（已含本次付款），不再 concat，否则会重复记一笔 */
                 });
                 if (patientPanel.data) renderPatientPanel(patientPanel.data);
                 renderCurrentView();
                 refreshPanelAndCalendar();
               }
-              else { saveBtn.disabled = false; saveBtn.textContent = "确认已付"; handleAdminError(r, "标记已付失败"); }
-            }).catch(function () { saveBtn.disabled = false; saveBtn.textContent = "确认已付"; showError("网络异常，标记没有成功，请再试一次。"); });
+              else {
+                rollbackPaid();
+                if (patientPanel.data) renderPatientPanel(patientPanel.data);
+                renderCurrentView();
+                handleAdminError(r, "标记已付失败，已恢复为未付状态，请重新打开收款表单再记一次");
+              }
+            }).catch(function () {
+              rollbackPaid();
+              if (patientPanel.data) renderPatientPanel(patientPanel.data);
+              renderCurrentView();
+              showError("网络异常，标记没有成功，已恢复为未付状态，请重新打开收款表单再记一次。");
+            });
           });
           form.appendChild(saveBtn);
           div.appendChild(form);
@@ -9183,6 +9220,7 @@
               return;
             }
             state.waitlist = res.items || [];
+            waitlistLoadedOnce = true; /* v96 F3：首次打开分类时已拉过，之后切分类不再重复拉 */
             renderWaitlist();
           }).catch(function () {
             showError("网络异常，候补名单没能加载出来，请刷新重试。");
@@ -9607,6 +9645,7 @@
               return;
             }
             list.innerHTML = "";
+            accountsLoadedOnce = true; /* v96 F3：首次打开分类时已拉过，之后切分类不再重复拉 */
             (res.accounts || []).forEach(function (a) {
               var div = document.createElement("div");
               div.className = "block-item";
@@ -9952,6 +9991,57 @@
         var patientDb = { q: "", page: 1, pageSize: 50, total: 0, loading: false,
           dateFrom: "", dateTo: "", clinic: "", doctor: "",
           minVisits: "", maxVisits: "", minNoShow: "", maxNoShow: "", minCancel: "", maxCancel: "" };
+        /* v96 F2：客户资料库分页与筛选状态同步到 URL hash（#pdb?q=..&page=..&...），
+           刷新或分享链接后恢复到同一页；只用 replaceState，不产生历史记录。 */
+        var PDB_HASH_FIELDS = ["q", "page", "pageSize", "dateFrom", "dateTo", "clinic", "doctor",
+          "minVisits", "maxVisits", "minNoShow", "maxNoShow", "minCancel", "maxCancel"];
+        var patientDbHashRestored = false;
+        function patientDbWriteHash() {
+          try {
+            var sp = new URLSearchParams();
+            PDB_HASH_FIELDS.forEach(function (k) {
+              var v = patientDb[k];
+              if (v === "" || v === null || v === undefined) return;
+              if (k === "page" && (+v || 1) <= 1) return;
+              if (k === "pageSize" && (+v || 50) === 50) return;
+              sp.set(k, String(v));
+            });
+            var base = location.pathname + location.search;
+            history.replaceState(null, "", sp.toString() ? base + "#pdb?" + sp.toString() : base);
+          } catch (e) { /* 无 history.replaceState 时静默跳过，列表本身不受影响 */ }
+        }
+        function patientDbRestoreFromHash() {
+          if (patientDbHashRestored) return;
+          patientDbHashRestored = true;
+          try {
+            var h = location.hash || "";
+            if (h.indexOf("#pdb?") !== 0) return;
+            var sp = new URLSearchParams(h.slice(5));
+            if (sp.get("q") !== null) $("pdb-q").value = sp.get("q");
+            if (sp.get("dateFrom") !== null) $("pdb-date-from").value = sp.get("dateFrom");
+            if (sp.get("dateTo") !== null) $("pdb-date-to").value = sp.get("dateTo");
+            if (sp.get("clinic") !== null) $("pdb-clinic").value = sp.get("clinic");
+            if (sp.get("doctor") !== null) $("pdb-doctor").value = sp.get("doctor");
+            if (sp.get("minVisits") !== null) $("pdb-min-visits").value = sp.get("minVisits");
+            if (sp.get("maxVisits") !== null) $("pdb-max-visits").value = sp.get("maxVisits");
+            if (sp.get("minNoShow") !== null) $("pdb-min-noshow").value = sp.get("minNoShow");
+            if (sp.get("maxNoShow") !== null) $("pdb-max-noshow").value = sp.get("maxNoShow");
+            if (sp.get("minCancel") !== null) $("pdb-min-cancel").value = sp.get("minCancel");
+            if (sp.get("maxCancel") !== null) $("pdb-max-cancel").value = sp.get("maxCancel");
+            patientDbReadFilters();
+            var pg = parseInt(sp.get("page") || "1", 10);
+            if (!isNaN(pg) && pg >= 1) patientDb.page = pg;
+            var ps = parseInt(sp.get("pageSize") || "50", 10);
+            if (!isNaN(ps) && ps >= 1 && ps <= 100) patientDb.pageSize = ps;
+          } catch (e) { /* hash 非法时忽略，用默认第 1 页 */ }
+        }
+        /* v96 F4：病人列表骨架行只消布局跳动——加载超 1 秒才显示，与真实行同高同列数，
+           数据回来即替换；不宣称“感觉更快”。 */
+        function clearPatientDbSkeleton() {
+          var body = $("patient-db-body");
+          if (!body) return;
+          body.querySelectorAll(".skel-row").forEach(function (tr) { tr.remove(); });
+        }
         function patientDbIsFront() { return state.role === "前台"; }
         /* v64：客户资料库时间段快捷选择——按月份 / 按年份（2021-01 起到 forwardLimit 所在月/年）；只填一次 */
         /* v102：抽成通用版（资料库与群发共用），调用方传各自的两个下拉 */
@@ -10005,6 +10095,21 @@
           if (!getSession()) { askLogin(); return; }
           if (patientDb.loading) return;
           patientDb.loading = true;
+          patientDbWriteHash(); /* v96 F2：分页与筛选写进 URL hash */
+          /* v96 F4：加载超 1 秒才显示骨架行（快回包不闪）；行数与列数与真实行同几何 */
+          var pdbSkelTimer = setTimeout(function () {
+            if (!patientDb.loading) return;
+            var body = $("patient-db-body");
+            if (!body || body.querySelector(".skel-row")) return;
+            var cols = patientDbIsFront() ? 3 : 9;
+            var html = "";
+            for (var i = 0; i < 10; i++) {
+              html += '<tr class="skel-row" aria-hidden="true">';
+              for (var c = 0; c < cols; c++) html += '<td><span class="skel-bar"></span></td>';
+              html += '</tr>';
+            }
+            body.innerHTML = html;
+          }, 1000);
           var errEl = $("pdb-err");
           errEl.classList.remove("show");
           errEl.textContent = "";
@@ -10016,6 +10121,8 @@
             minCancel: patientDb.minCancel, maxCancel: patientDb.maxCancel,
             sessionToken: getSession() }).then(function (res) {
             patientDb.loading = false;
+            clearTimeout(pdbSkelTimer);
+            clearPatientDbSkeleton();
             if (!res || res.ok !== true) {
               $("patient-db-count").textContent = "加载失败，请再试一次。";
               handleAdminError(res, "加载失败");
@@ -10027,6 +10134,8 @@
             renderPatientDb(res.patients || []);
           }).catch(function () {
             patientDb.loading = false;
+            clearTimeout(pdbSkelTimer);
+            clearPatientDbSkeleton();
             $("patient-db-count").textContent = "加载失败，请再试一次。";
             showError("网络异常，病人列表没有加载出来，请再试一次。");
           });
