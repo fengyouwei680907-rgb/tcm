@@ -1797,7 +1797,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v152";
+        var APP_VERSION = "v153";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -5445,18 +5445,18 @@
           var el;
           if (key === "policyholderRelationship") {
             el = document.createElement("select");
-            ["Self", "Spouse", "Parent", "Other"].forEach(function (r) {
+            ["Self", "Spouse", "Parent", "Child", "Other"].forEach(function (r) {
               var o = document.createElement("option");
               o.value = r; o.textContent = r;
               el.appendChild(o);
             });
-            if (val && ["Self", "Spouse", "Parent", "Other"].indexOf(val) < 0) {
+            if (val && ["Self", "Spouse", "Parent", "Child", "Other"].indexOf(val) < 0) {
               var extra = document.createElement("option");
               extra.value = val; extra.textContent = val;
               el.appendChild(extra);
             }
             el.value = val || "Self";
-          } else if (key === "hasInsurance" || key === "directBilling" || key === "insurer") {
+          } else if (key === "hasInsurance" || key === "directBilling" || key === "insuranceCompany") {
             /* v128：两下拉 + 保险公司下拉（ClinicSense INSURANCE 页式样；选项取 config 的
                formOptions，取不到用内置表；已存值不在选项里时保留原值选项，不丢值）。
                公司选 Other 时下面出现手写框（与病人端 forms.html 同口径），保存时用手写名。 */
@@ -5482,12 +5482,12 @@
             el.value = val || "";
             el.setAttribute("data-pp-ins", key);
             el.style.cssText = "width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:14px;";
-            if (key === "insurer") {
+            if (key === "insuranceCompany") {
               var wrap = document.createElement("span");
               wrap.appendChild(el);
               var other = document.createElement("input");
               other.type = "text";
-              other.setAttribute("data-pp-ins", "insurerOther");
+              other.setAttribute("data-pp-ins", "insuranceCompanyOther");
               other.placeholder = "请填写保险公司名称";
               other.style.cssText = "width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:14px;margin-top:6px;";
               other.style.display = el.value === "Other" ? "" : "none";
@@ -5515,12 +5515,46 @@
           not_found: "找不到这个病人。",
           busy_retry: "系统正忙，请再试一次。"
         };
-        /* v130：病人信息区姓名/电话/邮箱原地改用的输入框（data-pp-contact=字段键，供保存时取值）。 */
+        /* v130：病人信息区姓名/电话/邮箱原地改用的输入框（data-pp-contact=字段键，供保存时取值）。
+           v153：全部一般信息字段都可改——下拉（性别/婚姻/就业/提醒偏好/省/国家）与生日日期框；
+           下拉选项取 config 的 formOptions，取不到用内置表；已存值不在选项里时追加“原值”选项，不丢值。 */
         function ppContactInput(key, value) {
-          var el = document.createElement("input");
-          el.type = key === "email" ? "email" : (key === "phone" ? "tel" : "text");
+          var val = (value === undefined || value === null) ? "" : String(value);
+          var el;
+          var PP_CONTACT_SELECTS = {
+            gender: { optsKey: "gender", fallback: ["Male", "Female", "Other"] },
+            maritalStatus: { optsKey: "maritalStatus", fallback: ["Single", "Married", "Divorced", "Widowed"] },
+            employmentStatus: { optsKey: "employmentStatus", fallback: ["Employed", "Self-employed", "Unemployed", "Student", "Retired", "Other"] },
+            reminderPref: { optsKey: "reminderPrefs", fallback: ["Text message", "Email", "Phone call"] },
+            province: { optsKey: "provinces", fallback: ["Ontario", "Quebec", "British Columbia", "Alberta", "Manitoba", "Saskatchewan", "Nova Scotia", "New Brunswick", "Newfoundland and Labrador", "Prince Edward Island", "Northwest Territories", "Yukon", "Nunavut"] },
+            country: { optsKey: "countries", fallback: ["Canada", "United States", "Other"] }
+          };
+          if (PP_CONTACT_SELECTS[key]) {
+            var cfg = PP_CONTACT_SELECTS[key];
+            var opts = (state.formOptions && state.formOptions[cfg.optsKey]) || cfg.fallback;
+            el = document.createElement("select");
+            var blank = document.createElement("option");
+            blank.value = ""; blank.textContent = "— Select —";
+            el.appendChild(blank);
+            opts.forEach(function (r) {
+              var o = document.createElement("option");
+              o.value = r; o.textContent = r;
+              el.appendChild(o);
+            });
+            if (val && opts.indexOf(val) < 0) {
+              var extra = document.createElement("option");
+              extra.value = val; extra.textContent = val + "（原值）";
+              el.appendChild(extra);
+            }
+            el.value = val;
+          } else {
+            el = document.createElement("input");
+            el.type = key === "email" ? "email" : (key === "dob" ? "date" :
+              (key === "phone" || key === "homePhone" || key === "workPhone" ||
+               key === "emergencyPhone" || key === "physicianPhone") ? "tel" : "text");
+            el.value = val;
+          }
           el.setAttribute("data-pp-contact", key);
-          el.value = (value === undefined || value === null) ? "" : String(value);
           el.style.cssText = "width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:14px;";
           return el;
         }
@@ -5530,12 +5564,32 @@
           phone_conflict: "这个电话已是另一位病人的资料，请先核对，不要合并。",
           invalid_email: "邮箱格式不对，请检查。",
           invalid_phone: "电话格式不对，请检查。",
+          invalid_dob: "生日格式不对，请用 YYYY-MM-DD。",
           missing_name: "请填姓名。",
           busy_retry: "系统正忙，请再试一次。"
         };
         /* v130：原地改姓名/电话/邮箱的保存——只发改动过的字段，走 updatePatient（后端按
            当前身份邮箱+姓名+电话定位病人行）。撞号（email_conflict / phone_conflict）时只在
-           行内提示、不自动合并、不改任何行；改姓名不同步预约行（这里不调任何预约接口）。 */
+           行内提示、不自动合并、不改任何行；改姓名不同步预约行（这里不调任何预约接口）。
+           v153：扩展到全部一般信息字段（规范键：dob / physicianName / insuranceCompany 等，
+           后端 v95 起接受；旧后端会忽略多余字段，只认 newName/newPhone/newEmail）。
+           只读行（年龄、累计预约）不进保存；dob 为空或 YYYY-MM-DD 才发。 */
+        var PP_CONTACT_FIELDS = ["name", "firstName", "lastName", "phone", "homePhone", "workPhone",
+          "email", "dob", "gender", "maritalStatus", "occupation", "employmentStatus",
+          "address", "city", "province", "country", "postalCode",
+          "physicianName", "physicianPhone", "emergencyName", "emergencyPhone", "emergencyRelation",
+          "communications", "reminderPref", "referrer"];
+        /* 规范键 → 病人行旧显示键（后端 v95 回规范键时，面板按旧键读显示，须双写）。 */
+        var PP_CONTACT_LEGACY = { dob: "dateOfBirth", physicianName: "familyDoctor", emergencyName: "emergencyContact" };
+        function ppContactOldValue_(pt, key) {
+          if (key === "name") return String(pt.name || patientPanel.name || "").trim();
+          if (key === "phone") return String(pt.phone || "").trim();
+          if (key === "email") return String(pt.email || patientPanel.email || "").trim();
+          if (key === "dob") return String(pt.dob || pt.dateOfBirth || "").trim();
+          if (key === "physicianName") return String(pt.physicianName || pt.familyDoctor || "").trim();
+          if (key === "emergencyName") return String(pt.emergencyName || pt.emergencyContact || "").trim();
+          return String(pt[key] == null ? "" : pt[key]).trim();
+        }
         function savePatientContact() {
           var pt = (patientPanel.data && patientPanel.data.patient) || null;
           if (!canDo("patients") || !pt) return;
@@ -5543,30 +5597,47 @@
           function fail(msg) { err.textContent = msg; err.classList.add("show"); }
           function val(key) {
             var el = document.querySelector('[data-pp-contact="' + key + '"]');
-            return el ? el.value.trim() : "";
+            return el ? el.value.trim() : null;
           }
-          var newName = val("name");
-          var newPhone = val("phone");
-          var newEmail = val("email");
+          var newVals = {};
+          var changed = {};
+          var anyField = false;
+          PP_CONTACT_FIELDS.forEach(function (key) {
+            var v = val(key);
+            if (v === null) return; /* 面板里没这行（前台等），不发、不算改动 */
+            anyField = true;
+            newVals[key] = v;
+            if (v !== ppContactOldValue_(pt, key)) changed[key] = v;
+          });
+          if (!anyField) return;
+          var newName = newVals.name !== undefined ? newVals.name : ppContactOldValue_(pt, "name");
+          var newPhone = newVals.phone !== undefined ? newVals.phone : ppContactOldValue_(pt, "phone");
+          var newEmail = newVals.email !== undefined ? newVals.email : ppContactOldValue_(pt, "email");
           if (!newName) return fail("请填姓名。");
           if (newEmail && newEmail.indexOf("@") < 0) return fail("邮箱格式不对，请检查。");
           if (newPhone && String(newPhone).replace(/\D/g, "").length < 7) return fail("电话格式不对，请检查。");
-          var oldName = (pt.name || patientPanel.name || "").trim();
-          var oldPhone = String(pt.phone || "").trim();
-          var oldEmail = String(pt.email || patientPanel.email || "").trim();
-          if (newName === oldName && newPhone === oldPhone && newEmail === oldEmail) return fail("没有改动，不用保存。");
+          if (newVals.dob !== undefined && newVals.dob && !/^\d{4}-\d{2}-\d{2}$/.test(newVals.dob)) return fail("生日格式不对，请用 YYYY-MM-DD。");
+          if (!Object.keys(changed).length) return fail("没有改动，不用保存。");
           var btn = $("pp-contact-save");
           btn.disabled = true;
           btn.textContent = "保存中…";
           err.classList.remove("show");
           $("pp-contact-ok").classList.remove("show");
+          var oldName = ppContactOldValue_(pt, "name");
+          var oldPhone = ppContactOldValue_(pt, "phone");
+          var oldEmail = ppContactOldValue_(pt, "email");
           var postBody = {
             action: "updatePatient", email: oldEmail, name: oldName, phone: oldPhone,
             sessionToken: getSession()
           };
-          if (newName !== oldName) postBody.newName = newName;
-          if (newPhone !== oldPhone) postBody.newPhone = newPhone; /* 空字符串表示清空电话 */
-          if (newEmail !== oldEmail) postBody.newEmail = newEmail;
+          if (changed.name !== undefined) postBody.newName = changed.name;
+          if (changed.phone !== undefined) postBody.newPhone = changed.phone; /* 空字符串表示清空电话 */
+          if (changed.email !== undefined) postBody.newEmail = changed.email;
+          /* 其余一般信息字段按规范键发（后端 v95 起接受；旧后端忽略）。 */
+          Object.keys(changed).forEach(function (k) {
+            if (k === "name" || k === "phone" || k === "email") return;
+            postBody[k] = changed[k];
+          });
           apiPost(postBody).then(function (res) {
             btn.disabled = false;
             btn.textContent = "保存病人信息";
@@ -5576,6 +5647,14 @@
               if (saved.name !== undefined) patientPanel.name = saved.name;
               if (saved.email !== undefined) patientPanel.email = saved.email;
               if (saved.phone !== undefined) patientPanel.phone = saved.phone;
+              /* v153：后端回了规范键才写回本地行（双写规范键与旧显示键），没回的不猜。 */
+              if (patientPanel.data && patientPanel.data.patient) {
+                PP_CONTACT_FIELDS.forEach(function (k) {
+                  if (saved[k] === undefined) return;
+                  patientPanel.data.patient[k] = saved[k];
+                  if (PP_CONTACT_LEGACY[k]) patientPanel.data.patient[PP_CONTACT_LEGACY[k]] = saved[k];
+                });
+              }
               /* v150：邮箱/电话与另一位病人共用时行内提示（不拦截，已存上）。 */
               var okEl = $("pp-contact-ok");
               if (res.sharedEmail || res.sharedPhone) {
@@ -5623,8 +5702,8 @@
             var el = document.querySelector('[data-pp-ins="' + key + '"]');
             return el ? el.value.trim() : "";
           }
-          var company = val("insurer");
-          if (company === "Other") company = val("insurerOther"); /* v128：公司选 Other 时用手写名 */
+          var company = val("insuranceCompany");
+          if (company === "Other") company = val("insuranceCompanyOther"); /* v128：公司选 Other 时用手写名 */
           var member = val("memberNumber");
           var group = val("groupNumber");
           /* v128：两下拉 + 持有人姓/名；持有人姓名由姓/名合成（与后端 saveForm 同口径），
@@ -5742,33 +5821,37 @@
              没邮箱也没电话、或病人不在资料表里时不给改（后端 updateInsurance 需要邮箱或电话与病人行）。 */
           var insEditable = canDo("insuranceEdit") && !!(patientPanel.email || patientPanel.phone) && !!pt;
           /* v130：姓名/电话/邮箱原地改（管理者+医生；前台只读）。只对资料表里已有的病人放开，
-             没进资料表（pt 为空）的不给改——身份（邮箱/姓名）对不上时后端无法定位病人行。 */
+             没进资料表（pt 为空）的不给改——身份（邮箱/姓名）对不上时后端无法定位病人行。
+             v153：一般信息全部行都可改（姓名/生日/性别/婚姻/职业/就业/地址/城市/省/国家/邮编/
+             家庭医生/紧急联系人/联系方式偏好/提醒偏好/推荐人），年龄与累计预约仍只读。 */
           var contactEditable = canDo("patients") && !!pt;
           var rows;
           if (state.role === "前台") {
             /* v96：前台也能看保险信息（用户令：点开病人名显示保险公司/保险号/团体号）；
                v99：前台也看持有人姓名/关系/生日（报保险/直付时要用到）。 */
-            rows = [["姓名", pt && pt.name], ["电话", pt && pt.phone], ["邮箱", pt && pt.email], ["保险公司", pt && pt.insurer, "insurer"], ["保险号", pt && pt.memberNumber, "memberNumber"], ["团体号", pt && pt.groupNumber, "groupNumber"], ["持有人", pt && pt.policyholderName, "policyholderName"], ["与持有人关系", pt && pt.policyholderRelationship, "policyholderRelationship"], ["持有人生日", pt && pt.policyholderDob, "policyholderDob"], ["推荐人", pt && pt.referrer]];
+            rows = [["姓名", pt && pt.name], ["电话", pt && pt.phone], ["邮箱", pt && pt.email], ["保险公司", (pt && (pt.insuranceCompany || pt.insurer)), "insuranceCompany"], ["保险号", pt && pt.memberNumber, "memberNumber"], ["团体号", pt && pt.groupNumber, "groupNumber"], ["持有人", pt && pt.policyholderName, "policyholderName"], ["与持有人关系", pt && pt.policyholderRelationship, "policyholderRelationship"], ["持有人生日", pt && pt.policyholderDob, "policyholderDob"], ["推荐人", pt && pt.referrer]];
           } else if (pt) {
-            /* v128：管理者/医生行——按 ClinicSense CONTACT 顺序展开全部联系方式字段（只读展示，改在问诊表里）；
-               保险区加两下拉（有保险/直接理赔）与持有人姓/名，保险公司改为下拉。
+            /* v128：管理者/医生行——按 ClinicSense CONTACT 顺序展开全部联系方式字段；
+               v153：一般信息行全部可改（原地直接改，规范键；生日/家庭医生/紧急联系人姓名
+               按规范键读，旧键兜底；年龄与累计预约仍只读；保险区键名统一为 insuranceCompany）。
                旧病人没有姓/名拆分时，持有人姓/名按 policyholderName 第一个空格拆显示。 */
             var holderSplit = splitHolderName_(pt.policyholderName);
             rows = [
-              ["姓名", pt.name, null, "name"], ["名", pt.firstName], ["姓", pt.lastName],
-              ["电话", pt.phone, null, "phone"], ["住宅电话", pt.homePhone], ["工作电话", pt.workPhone], ["邮箱", pt.email, null, "email"],
-              ["年龄", pt.age], ["性别", pt.gender], ["婚姻状况", pt.maritalStatus],
-              ["生日", pt.dateOfBirth], ["职业", pt.occupation], ["就业状况", pt.employmentStatus],
-              ["地址", pt.address], ["城市", pt.city], ["省/州", pt.province], ["国家", pt.country], ["邮编", pt.postalCode],
-              ["家庭医生", pt.familyDoctor], ["家庭医生电话", pt.physicianPhone],
-              ["紧急联系人电话", pt.emergencyPhone], ["紧急联系人关系", pt.emergencyRelation],
-              ["联系方式偏好", pt.communications],
-              ["保险公司", pt.insurer, "insurer"], ["保险号", pt.memberNumber, "memberNumber"],
+              ["姓名", pt.name, null, "name"], ["名", pt.firstName, null, "firstName"], ["姓", pt.lastName, null, "lastName"],
+              ["电话", pt.phone, null, "phone"], ["住宅电话", pt.homePhone, null, "homePhone"], ["工作电话", pt.workPhone, null, "workPhone"], ["邮箱", pt.email, null, "email"],
+              ["年龄", pt.age], ["性别", pt.gender, null, "gender"], ["婚姻状况", pt.maritalStatus, null, "maritalStatus"],
+              ["生日", pt.dob || pt.dateOfBirth, null, "dob"], ["职业", pt.occupation, null, "occupation"], ["就业状况", pt.employmentStatus, null, "employmentStatus"],
+              ["地址", pt.address, null, "address"], ["城市", pt.city, null, "city"], ["省/州", pt.province, null, "province"], ["国家", pt.country, null, "country"], ["邮编", pt.postalCode, null, "postalCode"],
+              ["家庭医生", pt.physicianName || pt.familyDoctor, null, "physicianName"], ["家庭医生电话", pt.physicianPhone, null, "physicianPhone"],
+              ["紧急联系人姓名", pt.emergencyName || pt.emergencyContact, null, "emergencyName"],
+              ["紧急联系人电话", pt.emergencyPhone, null, "emergencyPhone"], ["紧急联系人关系", pt.emergencyRelation, null, "emergencyRelation"],
+              ["联系方式偏好", pt.communications, null, "communications"],
+              ["保险公司", pt.insuranceCompany || pt.insurer, "insuranceCompany"], ["保险号", pt.memberNumber, "memberNumber"],
               ["团体号", pt.groupNumber, "groupNumber"],
               ["有保险", pt.hasInsurance, "hasInsurance"], ["直接理赔", pt.directBilling, "directBilling"],
               ["持有人名", pt.planMemberFirstName || holderSplit.first, "planMemberFirstName"], ["持有人姓", pt.planMemberLastName || holderSplit.last, "planMemberLastName"],
               ["与持有人关系", pt.policyholderRelationship, "policyholderRelationship"], ["持有人生日", pt.policyholderDob, "policyholderDob"],
-              ["提醒偏好", pt.reminderPref], ["推荐人", pt.referrer], ["累计预约", pt.visitCount]
+              ["提醒偏好", pt.reminderPref, null, "reminderPref"], ["推荐人", pt.referrer, null, "referrer"], ["累计预约", pt.visitCount]
             ];
           } else {
             rows = [["姓名", patientPanel.name], ["电话", (list[0] && list[0].phone) || ""], ["邮箱", patientPanel.email], ["推荐人", ""]];
@@ -5781,7 +5864,7 @@
             if (insEditable && kv[2]) {
               grid.appendChild(ppInsInput(kv[2], kv[1]));
             } else if (contactEditable && kv[3]) {
-              /* v130：姓名/电话/邮箱是输入框（data-pp-contact=字段键，供保存时取值）；其余行仍是只读文字 */
+              /* v130：一般信息行是输入框（data-pp-contact=规范键，供保存时取值）；年龄、累计预约等无键的行仍是只读文字 */
               grid.appendChild(ppContactInput(kv[3], kv[1]));
             } else {
               var v = document.createElement("span");
@@ -5847,7 +5930,7 @@
           /* ---- v128：FORMS 表（ClinicSense FORMS 页式样：表名 + 最后更新日期，点开看内容） ----
              五份后台表单派生八行（Contact / Reason For Visit / Health History / Health Conditions
              都来自问诊表；Sensitive Area Consent ← 治疗同意；Consent & Policies ← 隐私同意；
-             Consent & Policies 2 ← 收费授权；TELUS E-Claims Consent ← 保险授权）。
+             Charge Authorization ← 收费授权；TELUS E-Claims Consent ← 保险授权）。
              日期取该病人在全部预约里该类表单最近一次提交时间；管理者/医生见全部八行，
              前台只见 TELUS E-Claims Consent（insurance）一行（v136：前台能补保险授权）。 */
           if (pt && (canDo("patients") || canDo("insuranceEdit"))) {
@@ -5865,7 +5948,7 @@
             var formsHead = document.createElement("tr");
             ["表单", "最后更新"].forEach(function (hTxt) { var th = document.createElement("th"); th.textContent = hTxt; formsHead.appendChild(th); });
             formsTable.appendChild(formsHead);
-            [["Reason For Visit", "intake"], ["TELUS E-Claims Consent", "insurance"], ["Sensitive Area Consent", "consent-treatment"], ["Consent & Policies 2", "policies"], ["Consent & Policies", "consent-privacy"], ["Health Conditions", "intake"], ["Health History", "intake"], ["Contact", "intake"]].forEach(function (fr) {
+            [["Reason For Visit", "intake"], ["TELUS E-Claims Consent", "insurance"], ["Sensitive Area Consent", "consent-treatment"], ["Charge Authorization", "policies"], ["Consent & Policies", "consent-privacy"], ["Health Conditions", "intake"], ["Health History", "intake"], ["Contact", "intake"]].forEach(function (fr) {
               /* v136：前台只渲染 TELUS E-Claims Consent（insurance）一行，其余七行跳过 */
               if (!canDo("patients") && fr[1] !== "insurance") return;
               var st = latestForm[fr[1]] || null;
@@ -7551,9 +7634,9 @@
           var addr = [s(g.address), s(g.city), s(g.province), s(g.country), s(g.postalCode)].filter(function (x) { return x; }).join(", ");
           if (addr) lines.push(L.address + addr);
           if (s(g.maritalStatus)) lines.push(L.marital + s(g.maritalStatus));
-          var ec = [s(g.emergencyContact), s(g.emergencyPhone), s(g.emergencyRelation)].filter(function (x) { return x; }).join(" · ");
+          var ec = [s(g.emergencyContact || g.emergencyName), s(g.emergencyPhone), s(g.emergencyRelation)].filter(function (x) { return x; }).join(" · ");
           if (ec) lines.push(L.emergency + ec);
-          var fd = [s(g.familyDoctor), s(g.physicianPhone)].filter(function (x) { return x; }).join(" · ");
+          var fd = [s(g.familyDoctor || g.physicianName), s(g.physicianPhone)].filter(function (x) { return x; }).join(" · ");
           if (fd) lines.push(L.doctor + fd);
           if (s(g.referrer)) lines.push(L.referrer + s(g.referrer));
           if (s(g.source)) lines.push(L.source + s(g.source));
@@ -10852,7 +10935,7 @@
         /* v100：拼合并文档 HTML——在病历 HTML（英文）基础上，左栏追加问诊表区、右栏追加治疗同意与
            隐私同意区、再追加选中预约的治疗记录（每单一段；无记录的注明“无治疗记录”）。
            结构与 buildNoteRecordHtml 一致（h1/h2/meta + .np-cols），可直接复用 PDF/Word/打印解析器。 */
-        function buildCombinedRecordHtml(noteHtml, intakeText, treatmentText, privacyText, selectedNotes, followups) {
+        function buildCombinedRecordHtml(noteHtml, intakeText, treatmentText, privacyText, insuranceText, chargeText, selectedNotes, followups) {
           var doc = new DOMParser().parseFromString(noteHtml, "text/html");
           var cols = doc.querySelectorAll(".np-cols > .np-col");
           var left = cols[0], right = cols[1];
@@ -10868,6 +10951,9 @@
           addSection(left, "Intake Form", intakeText);
           addSection(right, "Treatment Consent", treatmentText);
           addSection(right, "Privacy Consent", privacyText);
+          /* v153：合并文档拉取扩展为五表——授权按顺序 治疗 → 隐私 → 保险 → 收费。 */
+          addSection(right, "Insurance Authorization", insuranceText);
+          addSection(right, "Charge Authorization", chargeText);
           (selectedNotes || []).forEach(function (sn) {
             var title = "Treatment Notes — " + (sn.date || "") + " " + (sn.service || "");
             addSection(right, title, sn.text || "(No treatment notes recorded)");
@@ -10885,7 +10971,7 @@
           });
           return doc.body.innerHTML;
         }
-        /* 打开合并文档：拉病历（getNote + noteDraft 补草稿）与三份表单（getForm）与全部病历（listNotes 取选中预约的治疗记录），
+        /* 打开合并文档：拉病历（getNote + noteDraft 补草稿）与五份表单（getForm）与全部病历（listNotes 取选中预约的治疗记录），
            拼好后在弹窗里预览；打印/下载/发邮件都用同一份 HTML。 */
         function openCombinedRecord(b) {
           if (!canDo("note")) { showError("合并文档只有医生与管理者能看。"); return; }
@@ -10925,7 +11011,7 @@
               }
             }).catch(function () { /* 草稿失败不挡合并文档 */ });
           });
-          /* 2) 三份表单（有 formId 的才拉） */
+          /* 2) 五份表单（有 formId 的才拉） */
           var forms = (b.forms || {});
           function formP(key) {
             var st = forms[key];
@@ -10934,13 +11020,13 @@
               return (res && res.ok === true && res.form) ? res.form : null;
             }).catch(function () { return null; });
           }
-          var formsP = Promise.all([formP("intake"), formP("consent-treatment"), formP("consent-privacy")]);
+          var formsP = Promise.all([formP("intake"), formP("consent-treatment"), formP("consent-privacy"), formP("insurance"), formP("policies")]);
           /* 3) 全部病历（listNotes），取选中预约的治疗记录 */
           var notesP = apiGet("listNotes", { name: b.name || "", email: b.email || "", sessionToken: getSession() }).then(function (res) {
             return (res && res.ok === true && res.notes) ? res.notes : [];
           }).catch(function () { return []; });
           Promise.all([noteP, formsP, notesP]).then(function (results) {
-            var intakeF = results[1][0], treatF = results[1][1], privF = results[1][2];
+            var intakeF = results[1][0], treatF = results[1][1], privF = results[1][2], insF = results[1][3], chargeF = results[1][4];
             var allNotes = results[2];
             var notesById = {};
             allNotes.forEach(function (n) { notesById[n.bookingId] = n; });
@@ -10956,6 +11042,9 @@
             if (!intakeText.trim()) intakeText = "(No intake form submitted)";
             var treatText = treatF ? formContentText(treatF) : "";
             var privText = privF ? formContentText(privF) : "";
+            /* v153：保险授权与收费授权也进合并文档（授权顺序 治疗 → 隐私 → 保险 → 收费）。 */
+            var insText = insF ? formContentText(insF) : "";
+            var chargeText = chargeF ? formContentText(chargeF) : "";
             /* 选中预约的治疗记录（按日期倒序；只含选中的） */
             var selected = [];
             var apptById = {};
@@ -10986,7 +11075,7 @@
             });
             followups.sort(function (x, y) { return (x.date < y.date) ? 1 : -1; });
             var noteHtml = buildNoteRecordHtml("en");
-            var html = buildCombinedRecordHtml(noteHtml, intakeText, treatText, privText, selected, followups);
+            var html = buildCombinedRecordHtml(noteHtml, intakeText, treatText, privText, insText, chargeText, selected, followups);
             combinedState.html = html;
             $("combined-body").innerHTML = html;
           }).catch(function () {
@@ -11098,7 +11187,7 @@
         /* ---------- v7：病人表单查看 ---------- */
         var FORM_SHORT_LABEL = {
           intake: "问诊表", "consent-treatment": "治疗同意书",
-          "consent-privacy": "隐私同意书", policies: "收费授权"
+          "consent-privacy": "隐私同意书", policies: "收费授权", insurance: "保险授权"
         };
         var FIELD_LABELS = {
           fullName: "Full name", firstName: "First name", lastName: "Last name",
@@ -11140,6 +11229,7 @@
           planMemberFirstName: "Plan member first name", planMemberLastName: "Plan member last name",
           policyholderName: "Policyholder name", policyholderRelationship: "Relationship to plan member",
           policyholderDob: "Plan member date of birth",
+          authorization: "Direct billing authorization",
           cancellationUnderstood: "Cancellation policy understood"
         };
         /* v103：问诊表表格化渲染——表头一般信息 2 列；表身按区块分色小表：
@@ -11166,6 +11256,7 @@
           /* v129：Reason For Visit 新行标签中文（与 FIELD_LABELS 新增键同文案） */
           "Primary area of pain / tension": "主要疼痛 / 紧张部位",
           "Pain intensity now (0–10)": "疼痛强度——现在（0–10）", "Pain intensity at its worst (0–10)": "疼痛强度——最重时（0–10）", "Pain intensity at its best (0–10)": "疼痛强度——最轻时（0–10）",
+          "Pain severity": "疼痛程度", "Pain nature": "疼痛性质",
           "How does the pain feel?": "疼痛是什么感觉？", "Time pattern of pain": "疼痛时间模式",
           "Time of day pain is worst": "一天中疼痛最重的时间", "How often does the pain vary?": "疼痛变化频率",
           "Approximately when did the pain start?": "疼痛大约何时开始？", "Specific incident that caused this pain": "导致疼痛的具体事件",
@@ -11538,22 +11629,11 @@
           var t = intakeTextOf(value);
           return "<th>" + escHtml(intakeL(label)) + "</th><td" + (t.trim() ? "" : ' class="intake-empty"') + ">" + escHtml(t.trim() ? t : "—") + "</td>"; /* v104：表头字段名翻中文，值（姓名/地址/电话）原样不动 */
         }
+        /* v153：表头一般信息已删除——姓名、电话、地址、生日、紧急联系人、家庭医生、介绍来源
+           改由病人资料区显示（统一页病人信息区可改），问诊表里不再重复贴一份。
+           旧问诊表 content 里的一般信息键仍保留在 consumed 清单里，不会漏进“其他补充”。 */
         function intakeHeaderHtml(c) {
-          var pairs = [
-            ["Full name", c.fullName], ["Address", c.address],
-            ["City", c.city], ["Postal code", c.postalCode],
-            ["Cell phone", c.cellPhone], ["Email", c.email],
-            ["Emergency contact name", c.emergencyName], ["Emergency contact phone", c.emergencyPhone],
-            ["Family physician", c.physicianName], ["Physician phone", c.physicianPhone]
-          ];
-          var h = '<table class="intake-tbl intake-head-tbl"><thead><tr><th colspan="4" class="intake-sec-h">' + escHtml(intakeSectionTitle("General Information · 一般信息")) + '</th></tr></thead><tbody>'; /* v104：中文模式表头标题只显示中文 */
-          for (var i = 0; i < pairs.length; i += 2) {
-            h += "<tr>" + intakeHeadCell(pairs[i][0], pairs[i][1]) + intakeHeadCell(pairs[i + 1][0], pairs[i + 1][1]) + "</tr>";
-          }
-          var ref = intakeReferralText(c);
-          h += '<tr><th>' + escHtml(intakeL("How did you hear about us")) + '</th><td colspan="3"' + (ref.trim() ? "" : ' class="intake-empty"') + ">" +
-            escHtml(ref.trim() ? ref : "—") + "</td></tr>";
-          return h + "</tbody></table>";
+          return '<p class="intake-general-note" style="color:var(--ink-soft);font-size:13px;margin:0 0 10px;">一般信息（姓名、电话、地址、生日、紧急联系人、家庭医生、介绍来源）请见病人资料区。</p>';
         }
         function intakeGenderText(c) {
           var g = intakeV(c.gender); /* v104：性别固定值翻中文 */
@@ -11609,26 +11689,33 @@
           s1 += intakeChipsRow("Pain prevents participation in", c.painPrevents, "");
           s1 += intakeRow("Treatment goals", c.goals, "");
           h += intakeSection("Chief Complaint & Reason for Visit · 主诉与来诊原因", "intake-sec-green", "intake-t-green", s1);
-          /* ② 疼痛（红；分数在前，疼痛细节跟在后面） */
+          /* ② 疼痛（红；分数在前，疼痛细节跟在后面）
+             v153：§1/§2 疼痛两区合并去重——旧键行只在对应新键为空时显示（旧数据不丢，新数据不重复）：
+             painLocation↔painArea、painLeast↔painBest、painSensations↔painFeel、painOnset↔painStartDate、
+             painCause↔painIncident、otherProviders↔otherPractitioners、aggravatingFactors↔painAggravatedBy、
+             relievingFactors↔painRelievedBy。 */
           var s2 = "";
-          s2 += intakeRow("Pain location", c.painLocation, "intake-hl");
-          /* v129：now/worst 已在 §1 新行显示（与 §6 同键），§2 只保留旧键 painLeast 的最轻分，避免同一数字出现两次 */
-          var pParts = [];
-          if (intakeTextOf(c.painLeast).trim()) pParts.push(intakeL("best") + " " + intakeTextOf(c.painLeast));
-          if (pParts.length) s2 += intakeRow("Pain at its best (0–10)", pParts.join(" · "), "intake-hl");
+          if (!intakeTextOf(c.painArea).trim()) s2 += intakeRow("Pain location", c.painLocation, "intake-hl");
+          /* v129：now/worst 已在 §1 新行显示（与 §6 同键），§2 只保留旧键 painLeast 的最轻分，避免同一数字出现两次；
+             v153：新键 painBest 有值时旧行不显示（已合并为 painBest 一键）。 */
+          if (!intakeTextOf(c.painBest).trim()) {
+            var pParts = [];
+            if (intakeTextOf(c.painLeast).trim()) pParts.push(intakeL("best") + " " + intakeTextOf(c.painLeast));
+            if (pParts.length) s2 += intakeRow("Pain at its best (0–10)", pParts.join(" · "), "intake-hl");
+          }
           /* v131：主诉 Severity/Nature——只在 Pain 区有内容（其他疼痛键或两键本身有值）时才追加两行，
              缺键显示“—”，不报错；无任何疼痛键时 Pain 区整个缺席（v103-B1/C2 口径不变）。 */
           if (s2 || intakeTextOf(c.painSeverity).trim() || intakeTextOf(c.painNature).trim()) {
             s2 += intakeRow("Pain severity", c.painSeverity, "intake-hl", true);
             s2 += intakeRow("Pain nature", c.painNature, "intake-hl", true);
           }
-          s2 += intakeChipsRow("Pain sensations", c.painSensations, "intake-hl");
+          if (!intakeTextOf(c.painFeel).trim()) s2 += intakeChipsRow("Pain sensations", c.painSensations, "intake-hl");
           /* v129：painPattern 已在 §1“Time pattern of pain”行显示，此处去掉，避免重复 */
-          s2 += intakeRow("Pain began", c.painOnset, "");
-          s2 += intakeRow("Specific cause", c.painCause, "");
-          s2 += intakeChipsRow("Other providers seen", c.otherProviders, "");
-          s2 += intakeRow("What brings pain on", c.aggravatingFactors, "");
-          s2 += intakeRow("What makes it better", c.relievingFactors, "");
+          if (!intakeTextOf(c.painStartDate).trim()) s2 += intakeRow("Pain began", c.painOnset, "");
+          if (!intakeTextOf(c.painIncident).trim()) s2 += intakeRow("Specific cause", c.painCause, "");
+          if (!intakeTextOf(c.otherPractitioners).trim()) s2 += intakeChipsRow("Other providers seen", c.otherProviders, "");
+          if (!intakeTextOf(c.painAggravatedBy).trim()) s2 += intakeRow("What brings pain on", c.aggravatingFactors, "");
+          if (!intakeTextOf(c.painRelievedBy).trim()) s2 += intakeRow("What makes it better", c.relievingFactors, "");
           h += intakeSection("Pain · 疼痛", "intake-sec-red", "intake-t-red", s2);
           /* ③ 健康史（蓝；用药与过敏非空暖底最醒目、空则弱化显示“—”） */
           var s3 = "";
@@ -11810,65 +11897,44 @@
            （病人资料库同步值立即显示），表单原地重渲染显示新值（不用再拉一次）。 */
         var intakeEditShown = false;
         var intakeEditPrevKey = "previousAcupuncture";
+        /* v153：一般信息 28 项已删除（姓名/电话/地址/生日/紧急联系人/家庭医生/介绍来源改由
+           病人资料区带入与修改，见 renderPatientPanel；问诊表编辑器只留临床内容）。 */
         var INTAKE_EDIT_FIELDS = [
-          { sec: "Patient Information · 病人基本信息", fields: [
-            { key: "fullName", label: "Full name", type: "readonly" },
-            { key: "firstName", label: "First name", type: "readonly" },
-            { key: "lastName", label: "Last name", type: "readonly" },
-            { key: "email", label: "Email", type: "readonly" },
-            { key: "dob", label: "Date of birth", type: "date" },
-            { key: "cellPhone", label: "Phone (cell)", type: "text" },
-            { key: "homePhone", label: "Phone (home)", type: "text" },
-            /* v128：ClinicSense CONTACT 新字段（姓/名只读，与 fullName 同口径；其余可改，保存同步病人资料库） */
-            { key: "workPhone", label: "Work phone", type: "text" },
-            { key: "reminderPref", label: "Reminder preference", type: "select", opts: "reminderPrefs", fallback: ["Text message", "Email", "Phone call"] },
-            { key: "address", label: "Address", type: "text" },
-            { key: "city", label: "City", type: "text" },
-            { key: "province", label: "State / Province", type: "select", opts: "provinces", fallback: ["Ontario", "Quebec", "British Columbia", "Alberta", "Manitoba", "Saskatchewan", "Nova Scotia", "New Brunswick", "Newfoundland and Labrador", "Prince Edward Island", "Northwest Territories", "Yukon", "Nunavut"] },
-            { key: "country", label: "Country", type: "select", opts: "countries", fallback: ["Canada", "United States", "Other"] },
-            { key: "postalCode", label: "Postal code", type: "text" },
-            { key: "occupation", label: "Occupation", type: "text" },
-            { key: "gender", label: "Gender", type: "select", opts: "gender", fallback: ["Male", "Female", "Other"] },
-            { key: "genderOther", label: "Gender (other, if applicable)", type: "text" },
-            { key: "maritalStatus", label: "Marital status", type: "select", opts: "maritalStatus", fallback: ["Single", "Married", "Divorced", "Widowed"] },
-            { key: "employmentStatus", label: "Employment status", type: "select", opts: "employmentStatus", fallback: ["Employed", "Self-employed", "Unemployed", "Student", "Retired", "Other"] },
-            { key: "communications", label: "Communications", type: "checks", fallback: ["Reminders", "Wellness Check-Ins", "Email Newsletters", "Birthday Emails", "Availability Summary", "Client Referrals", "Google Review Emails"] }
-          ]},
-          { sec: "Emergency Contact · 紧急联系人", fields: [
-            { key: "emergencyName", label: "Name", type: "text" },
-            { key: "emergencyRelation", label: "Relationship", type: "text" },
-            { key: "emergencyPhone", label: "Phone", type: "text" }
-          ]},
-          { sec: "Family Physician · 家庭医生", fields: [
-            { key: "physicianName", label: "Name", type: "text" },
-            { key: "physicianPhone", label: "Phone", type: "text" }
-          ]},
-          { sec: "How Did You Hear About Us? · 介绍来源", fields: [
-            { key: "referralSource", label: "Referral source", type: "select", opts: "referralSources", fallback: ["Physician", "Other healthcare practitioner", "Friend / family member", "Internet / social media", "Advertisement", "Other"] },
-            { key: "referralOther", label: "Other (please specify)", type: "text" },
-            { key: "referredBy", label: "Referred by (name, if anyone referred you)", type: "text" }
-          ]},
           { sec: "Chief Complaint & Reason for Visit · 主诉与来诊原因", fields: [
             { key: "chiefComplaint", label: "Chief complaint (main problem today)", type: "text" },
             { key: "reasonForVisit", label: "Reason for visit (select all that apply)", type: "checks", opts: "reasonForVisit", fallback: ["Relieve pain", "Relieve tension", "Relieve stress", "Relieve anxiety", "Improve mobility", "Improve quality of life (sleep, mood, etc.)", "Relaxation", "Other"] },
             { key: "treatedBefore", label: "Have you been treated for this reason before?", type: "select", fallback: ["Yes", "No", "Unsure"] },
-            { key: "goals", label: "Treatment goals (what would you like to improve?)", type: "text" }
+            { key: "goals", label: "Treatment goals (what would you like to improve?)", type: "text" },
+            /* v153：v129 12 键（与病人端 forms.html 同源；painArea 下拉 17 项；
+               painNow/painWorst/painBest 为滑杆，未触碰不提交）。 */
+            { key: "painArea", label: "Primary area of pain / tension", type: "select", fallback: ["Head", "Neck", "Left shoulder", "Right shoulder", "Upper back", "Lower back", "Hip", "Left elbow", "Right elbow", "Left wrist", "Right wrist", "Left knee", "Right knee", "Left ankle", "Right ankle", "Left foot", "Right foot"] },
+            { key: "painNow", label: "Pain intensity now (0–10)", type: "range" },
+            { key: "painWorst", label: "Pain intensity at its worst (0–10)", type: "range" },
+            { key: "painBest", label: "Pain intensity at its best (0–10)", type: "range" },
+            { key: "painFeel", label: "How does the pain feel? (select all that apply)", type: "checks", fallback: ["Aching", "Numb", "Throbbing", "Shooting", "Burning", "Sharp", "Dull", "Tingling", "Stabbing", "Cramping", "Other"] },
+            { key: "painPattern", label: "Time pattern of pain", type: "select", fallback: ["Intermittent (pain comes and goes)", "Variable (pain changes in intensity)", "Constant (pain is always there)"] },
+            { key: "painWorstTime", label: "Time of day pain is worst", type: "select", fallback: ["Morning", "Afternoon", "Evening", "Overnight", "Unsure"] },
+            { key: "painVaryFreq", label: "How often does the pain vary?", type: "select", fallback: ["Hourly", "Daily", "Weekly", "Monthly", "Unsure"] },
+            { key: "painStartDate", label: "Approximately when did the pain start?", type: "date" },
+            { key: "painIncident", label: "Specific incident that caused this pain", type: "select", fallback: ["Fall", "Work related (manual labor)", "Work related (sitting/typing)", "Sports/exercise injury", "Slept funny", "Motor vehicle accident", "Other"] },
+            { key: "painOnsetType", label: "Onset of pain", type: "select", fallback: ["Sudden", "Gradual", "Unsure"] },
+            { key: "otherPractitioners", label: "Other healthcare practitioners seen (select all that apply)", type: "checks", fallback: ["Physician", "Massage therapist", "Physical therapist", "Chiropractor", "Acupuncturist", "Other"] },
+            { key: "painAggravatedBy", label: "Pain brought on or made worse by (select all that apply)", type: "checks", fallback: ["Lifting", "Sitting/computer work", "Exercise", "Walking", "Running", "Standing", "Bending", "Squatting", "Going up stairs", "General movement", "Stress", "Other"] },
+            { key: "painRelievedBy", label: "Pain feels better with (select all that apply)", type: "checks", fallback: ["Rest", "Ice", "Heat", "Stretching/movement", "Anti-inflammatory medication", "Other"] },
+            { key: "painPrevents", label: "Pain prevents participation in (select all that apply)", type: "checks", fallback: ["Work", "Leisure activities", "Sports/exercise", "Sleep", "Other"] }
           ]},
-          { sec: "Pain · 疼痛", fields: [
-            { key: "painLocation", label: "Pain location", type: "text" },
-            { key: "painNow", label: "Pain now (0–10)", type: "text" },
-            { key: "painWorst", label: "Pain worst (0–10)", type: "text" },
-            { key: "painLeast", label: "Pain least (0–10)", type: "text" },
+          { sec: "Pain (old fields, read-only) · 疼痛旧字段（只读）", fields: [
+            /* v153：旧疼痛键只读展示（不写回）；painLeast 已合并进 painBest，不再单列。 */
+            { key: "painLocation", label: "Pain location", type: "readonly" },
             /* v131：主诉 Severity/Nature 进问诊表（后端从预约主诉补写） */
             { key: "painSeverity", label: "Pain severity", type: "text" },
             { key: "painNature", label: "Pain nature", type: "text" },
-            { key: "painSensations", label: "Pain sensations (comma-separated)", type: "csv" },
-            { key: "painPattern", label: "Time pattern", type: "text" },
-            { key: "painOnset", label: "Pain began", type: "text" },
-            { key: "painCause", label: "Specific cause", type: "text" },
-            { key: "otherProviders", label: "Other providers seen (comma-separated)", type: "csv" },
-            { key: "aggravatingFactors", label: "What brings pain on (comma-separated)", type: "csv" },
-            { key: "relievingFactors", label: "What makes it better (comma-separated)", type: "csv" }
+            { key: "painSensations", label: "Pain sensations", type: "readonly" },
+            { key: "painOnset", label: "Pain began", type: "readonly" },
+            { key: "painCause", label: "Specific cause", type: "readonly" },
+            { key: "otherProviders", label: "Other providers seen", type: "readonly" },
+            { key: "aggravatingFactors", label: "What brings pain on", type: "readonly" },
+            { key: "relievingFactors", label: "What makes it better", type: "readonly" }
           ]},
           { sec: "Health History · 健康史", fields: [
             { key: "generalHealth", label: "How would you rate your general health?", type: "select", opts: "generalHealth", fallback: ["Excellent", "Good", "Fair", "Poor"] },
@@ -11937,22 +12003,23 @@
         }
         function buildIntakeEditHtml(c) {
           var h = '';
-          /* v128：旧问诊表只有 fullName（无姓/名拆分）时，姓/名只读栏按第一个空格拆显示（只读，不进 diff）。 */
+          /* v153：一般信息字段已从编辑器删除，不再拆 fullName 显示姓/名。 */
           var c2 = Object.assign({}, c);
-          if (!String(c2.firstName || "").trim() && !String(c2.lastName || "").trim() && String(c2.fullName || "").trim()) {
-            var sp2 = splitHolderName_(c2.fullName);
-            c2.firstName = sp2.first;
-            c2.lastName = sp2.last;
-          }
           INTAKE_EDIT_FIELDS.forEach(function (sec) {
             h += '<h3 style="margin:16px 0 8px;font-size:15px;">' + escHtml(sec.sec) + '</h3>';
             sec.fields.forEach(function (f) {
               var val = c2[f.key];
               h += '<div class="field"><label>' + escHtml(f.label) + '</label>';
               if (f.type === 'readonly') {
-                h += '<input type="text" value="' + escAttr(val == null ? '' : String(val)) + '" disabled />';
+                h += '<input type="text" value="' + escAttr(val == null ? '' : (Array.isArray(val) ? val.join(", ") : String(val))) + '" disabled />';
               } else if (f.type === 'date') {
                 h += '<input type="date" data-ie-key="' + f.key + '" value="' + escAttr(val || '') + '" />';
+              } else if (f.type === 'range') {
+                /* v153：疼痛滑杆 0–10（与病人端 forms.html 同口径：未触碰不提交，空值不写回 0） */
+                var rv = (val === "" || val == null) ? "0" : String(val);
+                var touched = (val !== "" && val != null) ? ' data-touched="1"' : "";
+                h += '<span class="range-wrap"><input type="range" min="0" max="10" step="1" value="' + escAttr(rv) + '" data-ie-key="' + f.key + '"' + touched + ' aria-label="' + escAttr(f.label) + '" />' +
+                  '<span class="range-val" data-range-val="' + f.key + '">' + (touched ? escHtml(rv) : "—") + '</span></span>';
               } else if (f.type === 'area') {
                 h += '<textarea rows="2" data-ie-key="' + f.key + '" style="width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;">' + escHtml(val == null ? '' : String(val)) + '</textarea>';
               } else if (f.type === 'select') {
@@ -11968,7 +12035,8 @@
               } else if (f.type === 'csv') {
                 h += '<input type="text" data-ie-key="' + f.key + '" data-ie-csv="1" value="' + escAttr(Array.isArray(val) ? val.join(', ') : String(val || '')) + '" placeholder="多个用逗号分隔" />';
               } else if (f.type === 'prevAcup') {
-                h += '<input type="text" data-ie-key="previousAcupuncture" data-ie-prev="1" value="' + escAttr(intakeFirst(c2, INTAKE_PREV_ACUPUNCTURE_KEYS) || '') + '" />';
+                /* v153：以前针灸经历只读展示（病人端无此题，不新增输入；值取第一个非空的旧键，不进 diff） */
+                h += '<input type="text" value="' + escAttr(intakeFirst(c2, INTAKE_PREV_ACUPUNCTURE_KEYS) || '') + '" disabled />';
               } else {
                 h += '<input type="text" data-ie-key="' + f.key + '" value="' + escAttr(val == null ? '' : String(val)) + '" />';
               }
@@ -11984,6 +12052,8 @@
           var inputs = body.querySelectorAll("[data-ie-key]");
           inputs.forEach(function (el) {
             var key = el.getAttribute("data-ie-key");
+            /* v153：滑杆未拖动过（无 data-touched）不计入提交内容——空值不写回 0（与病人端同口径）。 */
+            if (el.type === "range" && !el.hasAttribute("data-touched")) return;
             if (el.type === "checkbox") {
               if (!out[key]) out[key] = [];
               if (el.checked && out[key].indexOf(el.value) < 0) out[key].push(el.value);
@@ -12021,6 +12091,16 @@
           });
           return diff;
         }
+        /* v153：问诊表编辑器里的疼痛滑杆——拖动后记 data-touched、同步数字显示（与病人端同口径）。 */
+        function wireIntakeEditRanges_(body) {
+          body.querySelectorAll('input[type="range"][data-ie-key]').forEach(function (el) {
+            el.addEventListener("input", function () {
+              el.setAttribute("data-touched", "1");
+              var out = body.querySelector('[data-range-val="' + el.getAttribute("data-ie-key") + '"]');
+              if (out) out.textContent = el.value;
+            });
+          });
+        }
         /* v117：原地直接改——把当前问诊表渲染成可改表单（上下保存条都显示，语言切换隐藏）。 */
         function renderIntakeEditForm(f) {
           if (!f || f.formType !== "intake" || !canDo("intakeEdit")) return;
@@ -12034,7 +12114,7 @@
           $("form-view-lang-wrap").style.display = "none";
           $("form-view-edit-bar").style.display = "";
           $("form-view-edit-bar-bottom").style.display = "";
-          $("form-view-edit-note").textContent = "问诊表可直接修改，改完点保存。改完同时更新病人资料库（电话、地址、紧急联系人等）。姓名、邮箱是身份信息，不能在这里改。";
+          $("form-view-edit-note").textContent = "问诊表可直接修改，改完点保存。姓名、电话、地址、生日等一般信息请在病人资料区改，这里只改临床内容。";
           $("form-view-edit-save").textContent = "保存问诊表";
           $("form-view-edit-save-bottom").textContent = "保存问诊表";
           $("form-view-edit-err").classList.remove("show");
@@ -12044,6 +12124,7 @@
           /* v100-fix2：编辑表单顶部同样显示主诉横幅（最近一次预约优先），与只读表一致 */
           /* v118：就诊子文件区（每次新预约一个子文件，首次 / 第2次…，表头标日期） */
           $("form-view-body").innerHTML = intakeTopComplaintHtml(intakeTopComplaint_(c)) + intakeFollowupSection_(f.email || "") + buildIntakeEditHtml(c);
+          wireIntakeEditRanges_($("form-view-body"));
           wireIntakeFollowupLinks_();
         }
         /* v117：问诊表保存成功后——清掉按邮箱缓存的主诉（v100-fix2），否则统一页面页眉还显示旧主诉；
@@ -12145,16 +12226,9 @@
             { key: "privacyConfirmations", label: "Please tick each box (select all that apply)", type: "checks", optsKey: "privacyConfirmations", fallback: ["I understand this form and have had a chance to ask questions.", "I understand I may withdraw my consent at any time.", "I understand that I am not required to sign this form, but without consent we may not be able to provide certain services."] }
           ],
           policies: [
+            /* v153：收费授权——8 个保险字段已删除（见保险授权表），只留付款方式与取消政策理解。 */
             { key: "paymentMethods", label: "How will you pay (select all that apply)", type: "checks", optsKey: "paymentMethods", fallback: ["Interac Debit", "E-transfer", "Cash"] },
-            { key: "cancellationUnderstood", label: "Cancellation policy", type: "checks", options: ["I understand the cancellation policy."] },
-            { key: "hasBenefits", label: "Do you have extended health benefits?", type: "select", options: ["Yes", "No"] },
-            { key: "directBilling", label: "Would you like us to bill your insurer directly?", type: "select", options: ["Yes", "No"] },
-            { key: "insuranceCompany", label: "Insurance company", type: "text" },
-            { key: "policyGroup", label: "Policy / group No.", type: "text" },
-            { key: "memberId", label: "Member ID", type: "text" },
-            { key: "planMemberName", label: "Plan member name", type: "text" },
-            { key: "planMemberDob", label: "Plan member date of birth", type: "date" },
-            { key: "relationshipToMember", label: "Your relationship to the plan member", type: "select", optsKey: "relationship", fallback: ["Self", "Spouse", "Child", "Other"] }
+            { key: "cancellationUnderstood", label: "Cancellation policy", type: "checks", options: ["I understand the cancellation policy."] }
           ]
         };
         /* v131：已提交表单复用本编辑器时用现有 content 预填（checks 按值勾选、text/select/date 按值填；
@@ -12193,7 +12267,8 @@
             }
             h += '</div>';
           });
-          h += '<div class="field"><label>签名 Signature（请填病人姓名） *</label><input type="text" data-bf-signature value="' + escAttr(String(signature || "")) + '" placeholder="病人姓名" /></div>';
+          /* v153（设计稿 §1.7）：签名自动填入病人姓名——只读，不要求手写/打字。 */
+          h += '<div class="field"><label>签名 Signature（自动填入病人姓名）</label><input type="text" data-bf-signature value="' + escAttr(String(signature || "")) + '" readonly /></div>';
           return h;
         }
         function collectBlankConsentForm() {
@@ -12219,15 +12294,16 @@
           $("form-view-edit-bar").style.display = "";
           $("form-view-edit-bar-bottom").style.display = "";
           $("form-view-edit-note").textContent = submitted
-            ? "已提交的表单，改完点保存。签名必填；收费授权须勾选“我理解取消政策”。"
-            : "这是空白表单，填完点保存。签名必填；收费授权须勾选“我理解取消政策”。";
+            ? "已提交的表单，改完点保存。签名已自动填入病人姓名；收费授权须勾选“我理解取消政策”。"
+            : "这是空白表单，填完点保存。签名已自动填入病人姓名；收费授权须勾选“我理解取消政策”。";
           $("form-view-edit-save").textContent = "保存表单";
           $("form-view-edit-save-bottom").textContent = "保存表单";
           $("form-view-edit-err").classList.remove("show");
           $("form-view-edit-ok").classList.remove("show");
           $("form-view-edit-err-bottom").classList.remove("show");
           $("form-view-edit-ok-bottom").classList.remove("show");
-          $("form-view-body").innerHTML = buildBlankConsentHtml(f.formType, submitted ? (f.content || {}) : {}, submitted ? (f.signature || "") : "");
+          /* v153：空白新建时签名栏自动填病人姓名（f.name）；已提交表单仍显示当时存的签名。 */
+          $("form-view-body").innerHTML = buildBlankConsentHtml(f.formType, submitted ? (f.content || {}) : {}, submitted ? (f.signature || "") : (f.name || ""));
         }
         function saveBlankConsentForm() {
           if (!currentViewForm || !blankFormShown) return;
@@ -12243,6 +12319,8 @@
              找不到才新建；isNew 的新建流程不变。 */
           var sigEl = document.querySelector('#form-view-body [data-bf-signature]');
           var signature = sigEl ? String(sigEl.value || "").trim() : "";
+          /* v153：签名自动填入病人姓名——栏位为空时取当前病人姓名兜底，仍无姓名才报错。 */
+          if (!signature) signature = (currentViewForm && currentViewForm.name) || "";
           if (!signature) return fail("请签名。");
           var content = collectBlankConsentForm();
           if (currentViewForm.formType === "policies") {
