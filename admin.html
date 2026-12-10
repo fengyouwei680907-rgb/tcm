@@ -3442,8 +3442,9 @@
                 feeRcBtn.textContent = (b.receiptNo ? "取消费收据 #" + b.receiptNo : "取消费收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
                 feeRcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
                 el.appendChild(feeRcBtn);
-                /* v98：取消费收据也能短信发（仅 fee 已收/豁免的收据档；fee 未收是发票，不显示短信按钮）。 */
-                if (bookingContact_(b.bookingId).phone) {
+                /* v98：取消费收据也能短信发（仅 fee 已收/豁免的收据档；fee 未收是发票，不显示短信按钮）。
+                   v99：只在“确实无电话”时不显示；行上空、面板未加载时都显示、以后端为准。 */
+                if (!bookingContact_(b.bookingId).definitelyNoPhone) {
                   var feeSmsBtn = document.createElement("button");
                   feeSmsBtn.type = "button";
                   feeSmsBtn.className = "pay-btn";
@@ -3472,8 +3473,9 @@
               rcBtn.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
               rcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
               el.appendChild(rcBtn);
-              /* v98：有手机号时加“短信发送收据”按钮（只对已付单；无电话不显示）。 */
-              if (bookingContact_(b.bookingId).phone) {
+              /* v98：有手机号时加“短信发送收据”按钮（只对已付单；无电话不显示）。
+                 v99：只在“确实无电话”时不显示；行上空、面板未加载时都显示、以后端为准。 */
+              if (!bookingContact_(b.bookingId).definitelyNoPhone) {
                 var rcSmsBtn = document.createElement("button");
                 rcSmsBtn.type = "button";
                 rcSmsBtn.className = "pay-btn";
@@ -5073,6 +5075,13 @@
               $("ab-ok").textContent = res.confirmChannel === "sms" ? "已预约 ✓（确认短信已发）" :
                 res.confirmChannel === "email" ? "已预约 ✓（确认邮件已发）" : "已预约 ✓";
               $("ab-ok").classList.add("show");
+              /* v99：建单后失效该病人的 patientDetailCache（新子问诊表已写进表里，旧缓存里没有，
+                 不失效则打开面板仍显示旧的单数）；统一页正为该病人开着时重拉一次，新单立即可见。 */
+              patientDetailCacheEvict(email, phone, name);
+              if (!$("unified-page").classList.contains("hidden") && patientPanel.data &&
+                String(patientPanel.name || "").trim().toLowerCase() === name.toLowerCase()) {
+                refreshPatientPanel();
+              }
               refreshAdminData();
               setTimeout(closeAdminBook, 800);
             } else if (res && (isSessionError(res) || res.error === "forbidden")) {
@@ -5149,6 +5158,16 @@
         }
         function patientDetailCacheSet(email, data, phone, name) {
           patientDetailCache[patientCacheKey(email, phone, name)] = { data: data, at: Date.now() };
+        }
+        /* v99：建单/补建后失效对应缓存——删掉该病人名下所有可能键的缓存条目（邮箱键/电话键/
+           名字键都删，因为存入时用的是当时手头的联系方式，键不一定与现在相同；删缓存只会
+           让下次打开多一次后端请求，不影响正确性）。根因：前端 patientDetailCache TTL 5 分钟，
+           后台代约建单后子问诊表已写进表里，但面板仍渲染缓存里的旧 patientDetail（第一次展开
+           只显示旧的 2 单，重开后才显示 3 单）；后端 patientDetail 读的是实时表、无滞后。 */
+        function patientDetailCacheEvict(email, phone, name) {
+          [patientCacheKey(email, phone, name), patientCacheKey("", phone, name), patientCacheKey("", "", name)].forEach(function (k) {
+            if (k && patientDetailCache[k]) delete patientDetailCache[k];
+          });
         }
         /* v143：轻量摘要缓存——patientSummary 只回名字/电话/邮箱三字段，按邮箱存一份 + 抓取时间，
            TTL 与 patientDetailCache 一致 5 分钟。独立于全量缓存：摘要绝不写进 patientDetailCache，
@@ -13042,7 +13061,11 @@
            如 v73：单只在病人面板里、不在 state.bookings）；②预约行姓名与病人姓名一致。
            姓名对不上时不用兜底，防串号。返回 { email, phone, known }：known 表示这单
            前端找得到（预约行或病人面板里有），找得到且确实无联系方式时才算“没有联系方式”；
-           找不到时不下结论（后端仍可能按姓名唯一匹配找到，如 v66 直接 openReceipt 的单）。 */
+           找不到时不下结论（后端仍可能按姓名唯一匹配找到，如 v66 直接 openReceipt 的单）。
+           v99：加 definitelyNoEmail / definitelyNoPhone——仅当「单找得到 且 同病人面板已加载
+           且 面板病人该联系方式也空」时才算确实没有。其它情况（行上空、面板未加载、面板是
+           另一病人）一律视为未知：按钮照常显示、以后端 no_email / no_phone 回包为准
+           （v98 冒烟：从日视图打开 Julia #115209 收据弹窗时面板未加载，旧逻辑把两个按钮都藏了）。 */
         function bookingContact_(bookingId) {
           var b = findBookingById(bookingId) || {};
           var d = patientPanel.data || null;
@@ -13054,10 +13077,14 @@
           }
           var samePatient = inPanel || (String(p.name || "").trim() && String(b.name || "").trim() &&
             String(p.name || "").trim().toLowerCase() === String(b.name || "").trim().toLowerCase());
+          var found = !!(b.bookingId || b.id) || inPanel;
+          var panelLoaded = !!(d && d.patient && String(p.name || "").trim());
           return {
             email: String(b.email || "").trim() || (samePatient ? String(p.email || "").trim() : ""),
             phone: String(b.phone || "").trim() || (samePatient ? String(p.phone || "").trim() : ""),
-            known: !!(b.bookingId || b.id) || inPanel
+            known: found,
+            definitelyNoEmail: found && panelLoaded && samePatient && !String(p.email || "").trim(),
+            definitelyNoPhone: found && panelLoaded && samePatient && !String(p.phone || "").trim()
           };
         }
         /* v98：短信发收据（共用：收据弹窗按钮与统一页发票收据区按钮）。成功时调 onOk(sentTo)。
@@ -13073,7 +13100,8 @@
         };
         function sendReceiptSms_(bookingId, onOk) {
           var rc = bookingContact_(bookingId);
-          if (!rc.phone) { showError(SMS_RECEIPT_ERRORS.no_phone); return; }
+          /* v99：只在“确实无电话”时拦；其它情况（行上空、面板未加载/另一病人）都发请求、以后端为准。 */
+          if (rc.definitelyNoPhone) { showError(SMS_RECEIPT_ERRORS.no_phone); return; }
           var body = { action: "smsReceipt", bookingId: bookingId, sessionToken: getSession() };
           if ($("receipt-modal") && $("receipt-modal").classList.contains("show") && $("receipt-note")) {
             body.receiptNote = $("receipt-note").value;
@@ -13108,13 +13136,15 @@
           $("receipt-open-new").disabled = false;
           /* v98：收据短信按钮——收据档且有手机号才显示；邮件按钮只在“这单找得到且确实无邮箱”
              时隐藏（找得到 = 预约行或病人面板里有；找不到时不下结论，按钮留着、以后端为准，
-             如 v66 直接 openReceipt 的单、v73 面板里的单）；两者都没有且找得到时状态行给文字提示。 */
+             如 v66 直接 openReceipt 的单、v73 面板里的单）；两者都没有且找得到时状态行给文字提示。
+             v99：改按“确实无联系方式”判定——行上空、面板未加载、面板是另一病人时都视为未知，
+             按钮照常显示（Julia #115209 从日视图打开时面板未加载，旧逻辑把两个按钮都藏了）。 */
           var rcOpen = bookingContact_(bookingId);
-          $("receipt-sms").style.display = (!isInvoice && rcOpen.phone) ? "" : "none";
+          $("receipt-sms").style.display = (!isInvoice && !rcOpen.definitelyNoPhone) ? "" : "none";
           $("receipt-sms").disabled = false;
           $("receipt-sms").textContent = "短信发送收据";
-          $("receipt-email").style.display = (rcOpen.known && !rcOpen.email) ? "none" : "";
-          if (rcOpen.known && !rcOpen.email && !rcOpen.phone) {
+          $("receipt-email").style.display = rcOpen.definitelyNoEmail ? "none" : "";
+          if (rcOpen.definitelyNoEmail && rcOpen.definitelyNoPhone) {
             $("receipt-status").textContent = "该病人没有邮箱和电话，无法发送收据。";
           }
           $("receipt-modal").classList.add("show");
@@ -13363,9 +13393,10 @@
           if (!receiptBookingId) return;
           /* v93：无邮箱前置提示——先查本单邮箱，没有就不发请求（原来是等后端报 missing_email 才显示通用错误）；
              v98：用 bookingContact_（统一页当前病人同名时用病人资料兜底，如 Julia 行上无邮箱但资料库有）；
-             只有这单找得到且确实无邮箱时才拦，找不到时不拦、以后端为准（v66 直接 openReceipt 的单）。 */
+             只有这单找得到且确实无邮箱时才拦，找不到时不拦、以后端为准（v66 直接 openReceipt 的单）。
+             v99：改按 definitelyNoEmail——行上空、面板未加载、面板是另一病人时都发请求、以后端为准。 */
           var rcMail = bookingContact_(receiptBookingId);
-          if (rcMail.known && !rcMail.email) { showError("该病人没有邮箱，无法发邮件。"); return; }
+          if (rcMail.definitelyNoEmail) { showError("该病人没有邮箱，无法发邮件。"); return; }
           var isInvoice = receiptDocKind === "invoice"; /* v73：发票走 emailInvoice，收据走 emailReceipt */
           var btn = $("receipt-email");
           btn.disabled = true;
