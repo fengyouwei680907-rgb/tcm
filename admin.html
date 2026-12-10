@@ -3428,7 +3428,29 @@
           }
           var cancelled = (b.status || "") === "已取消" || (b.status || "").toLowerCase() === "cancelled";
           var noshow = (b.status || "") === "未到诊";
-          if (!cancelled && !noshow && canDo("pay")) {
+          /* v97：已取消/未到诊且有取消费 → 按取消费出单据（后端 handleGetReceipt_/handleGetInvoice_ 已改走取消费单据）：
+             fee 已收/豁免显示“取消费收据”（openReceipt），fee 未收显示“取消费发票”（openInvoice）；
+             汇总行显示取消费与费用状态而非原价。 */
+          if ((cancelled || noshow) && Number(b.cancelFee) > 0) {
+            sum.textContent = (noshow ? "爽约费 " : "取消费 ") + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收");
+            if (canDo("pay")) {
+              if (b.cancelFeeStatus === "已收" || b.cancelFeeStatus === "豁免") {
+                var feeRcBtn = document.createElement("button");
+                feeRcBtn.type = "button";
+                feeRcBtn.className = "pay-btn";
+                feeRcBtn.textContent = (b.receiptNo ? "取消费收据 #" + b.receiptNo : "取消费收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
+                feeRcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
+                el.appendChild(feeRcBtn);
+              } else {
+                var feeInvBtn = document.createElement("button");
+                feeInvBtn.type = "button";
+                feeInvBtn.className = "pay-btn";
+                feeInvBtn.textContent = b.receiptNo ? "取消费发票 #" + b.receiptNo : "取消费发票";
+                feeInvBtn.addEventListener("click", function () { openInvoice(b.bookingId); });
+                el.appendChild(feeInvBtn);
+              }
+            }
+          } else if (!cancelled && !noshow && canDo("pay")) {
             if (b.payStatus === "已付") {
               var rcBtn = document.createElement("button");
               rcBtn.type = "button";

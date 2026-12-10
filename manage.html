@@ -175,22 +175,15 @@
         <div class="card hidden" id="reschedule-card">
           <h2>Pick a new time</h2>
           <p style="font-size:14px;color:var(--ink-soft);margin-top:0;" id="reschedule-scope"></p>
-          <div class="date-row" id="date-row" aria-label="Choose a new date"></div>
+          <label for="reschedule-service-select" style="font-size:14.5px;font-weight:600;">Service</label>
+          <select id="reschedule-service-select" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;margin-top:6px;"></select>
+          <p class="loading-note" id="reschedule-service-price" style="margin-top:10px;"></p>
+          <div class="date-row" id="date-row" aria-label="Choose a new date" style="margin-top:14px;"></div>
           <div class="slot-grid" id="slot-grid" aria-label="Choose a new time"></div>
           <p class="slot-note" id="slot-note"></p>
           <p class="summary-line" id="summary-line">Please choose a new date and time above</p>
           <button type="button" class="submit-btn" id="reschedule-btn" disabled>Confirm reschedule</button>
           <p class="loading-note" id="reschedule-ok" style="color:var(--accent);display:none;">✓ Rescheduled. A confirmation email has been sent to you.</p>
-        </div>
-
-        <div class="card hidden" id="change-service-card">
-          <h2>Change service</h2>
-          <p style="font-size:14px;color:var(--ink-soft);margin-top:0;">The date and time stay the same — only the service (and end time) change.</p>
-          <label for="change-service-select" style="font-size:14.5px;font-weight:600;">New service</label>
-          <select id="change-service-select" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;margin-top:6px;"></select>
-          <p class="loading-note" id="change-service-price" style="margin-top:10px;"></p>
-          <button type="button" class="submit-btn" id="change-service-btn" style="margin-top:12px;">Confirm change of service</button>
-          <p class="loading-note" id="change-service-ok" style="color:var(--accent);display:none;"></p>
         </div>
 
         <div class="card hidden" id="cancel-card">
@@ -317,25 +310,20 @@
             loadFormStatus();
             var cancelled = isCancelled(booking);
             if (!cancelled) {
-              /* v11：距就诊不足 24 小时，网上不能改期/取消（须联系诊所）；
-                 changeableOnline 由后端按服务器时间算；旧后端没这字段时视为可改。 */
+              /* v97：取消 24 小时网上改期/取消拦截——点进链接就直接显示改期与取消入口，
+                 不再按 changeableOnline 隐藏。距就诊不足 24 小时只显示一句费用提示，
+                 按钮照常可用；取消仍按取消费政策收 50%（豁免权归管理者）。 */
               if (booking.changeableOnline === false) {
-                $("change-rule-note").textContent = "This appointment starts within 24 hours, so it cannot be changed or cancelled online. Please contact the clinic if you need to change or cancel it. A fee of 50% of the appointment fee may apply.";
+                $("change-rule-note").textContent = "This appointment starts within 24 hours. You can still reschedule or cancel it online, but cancelling within 24 hours will incur a fee of 50% of the appointment fee.";
                 $("change-rule-note").classList.remove("hidden");
               } else {
-                $("change-rule-note").textContent = "You can reschedule or cancel online up to 24 hours before your appointment. Within 24 hours, please contact the clinic.";
+                $("change-rule-note").textContent = "You can reschedule or cancel online. Cancelling within 24 hours of your appointment will incur a fee of 50% of the appointment fee.";
                 $("change-rule-note").classList.remove("hidden");
-                $("reschedule-card").classList.remove("hidden");
-                $("cancel-card").classList.remove("hidden");
-                loadDates();
-                /* v34：已付的不能自己改服务（提示联系诊所）；未付的显示改服务入口 */
-                if (booking.payStatus === "已付" || booking.payStatus === "Paid") {
-                  $("change-service-paid-note").textContent = "This appointment is already paid. To change the service, please contact the clinic.";
-                  $("change-service-paid-note").classList.remove("hidden");
-                } else {
-                  loadChangeService();
-                }
               }
+              $("reschedule-card").classList.remove("hidden");
+              $("cancel-card").classList.remove("hidden");
+              loadDates();
+              loadRescheduleService();
             }
           }).catch(function () {
             $("loading-note").textContent = "";
@@ -482,7 +470,9 @@
               btn.addEventListener("click", function () { selectDate(btn, day); });
               dateRow.appendChild(btn);
             });
-            var first = dateRow.querySelector(".date-chip:not(:disabled)");
+            /* v97：优先预选当前预约日期（方便只改服务/只改时间）；当前日期不在列表或已关门时退回第一个可约日期。 */
+            var first = dateRow.querySelector('.date-chip[data-iso="' + booking.date + '"]:not(:disabled)') ||
+              dateRow.querySelector(".date-chip:not(:disabled)");
             if (first) {
               var d = state.days.find(function (x) { return x.date === first.dataset.iso; });
               selectDate(first, d);
@@ -508,12 +498,25 @@
         /* 只渲染最新一次 slots 请求的回包：旧请求回来得晚时直接丢弃，
            否则旧时段会在新结果到来前短暂可点。 */
         var slotRequestSeq = 0;
+        /* v97：改服务后重拉时段时预选当前时间（方便只改服务）；初始加载不预选时间。 */
+        var preselectCurrentSlot = false;
+        function selectedServiceObj() {
+          for (var i = 0; i < changeServices.length; i++) {
+            if (changeServices[i].id === rescheduleServiceId) return changeServices[i];
+          }
+          return null;
+        }
         function loadSlots() {
           var seq = ++slotRequestSeq;
           slotGrid.innerHTML = "";
           slotNote.textContent = "Checking available times…";
+          /* v97：时段按改期下拉里选中的服务算（默认当前服务）；传本单号 excludeBookingId，
+             本单原时段显示为空闲，方便只改服务。真正改期仍由后端重算把关。 */
+          var svc = selectedServiceObj();
           apiGet("slots", {
-            doctor: booking.doctor, clinic: booking.clinic, service: booking.type, date: state.dateISO
+            doctor: booking.doctor, clinic: booking.clinic,
+            service: svc ? svc.id : booking.type, date: state.dateISO,
+            excludeBookingId: booking.bookingId
           }).then(function (res) {
             if (seq !== slotRequestSeq) return;
             slotGrid.innerHTML = "";
@@ -554,6 +557,21 @@
             });
             slotNote.textContent = state.dateLabel + " — Greyed-out times are taken." +
               (anyAvailable ? "" : " This day is fully booked. Please choose another day.");
+            /* v97：改服务后重拉时段，当前日期且当前开始时间仍可约时预选它（只改服务一键确认）。 */
+            if (preselectCurrentSlot) {
+              preselectCurrentSlot = false;
+              if (state.dateISO === booking.date && booking.start) {
+                var curBtn = null;
+                slotGrid.querySelectorAll(".slot").forEach(function (s2) {
+                  if (!s2.disabled && s2.textContent === booking.start) curBtn = s2;
+                });
+                if (curBtn) {
+                  curBtn.setAttribute("aria-pressed", "true");
+                  state.slot = booking.start;
+                  updateSummary();
+                }
+              }
+            }
           }).catch(function () {
             if (seq !== slotRequestSeq) return;
             slotGrid.innerHTML = "";
@@ -576,22 +594,34 @@
 
         rescheduleBtn.addEventListener("click", function () {
           if (!state.dateISO || !state.slot) return;
-          if (state.dateISO === booking.date && state.slot === booking.start) {
-            showError("The new time is the same as the current one.");
+          /* v97：改期可同时改服务——三项（日期/时间/服务）全未变时报错，不发请求。 */
+          var svc = selectedServiceObj();
+          var newServiceId = svc ? svc.id : null;
+          var curService = currentServiceObj();
+          var curServiceId = curService ? curService.id : null;
+          var serviceChanged = !!newServiceId && !!curServiceId && newServiceId !== curServiceId;
+          if (state.dateISO === booking.date && state.slot === booking.start && !serviceChanged) {
+            showError("Nothing has changed. Please choose a different date, time, or service.");
             return;
           }
           hideError();
           rescheduleBtn.disabled = true;
           rescheduleBtn.textContent = "Rescheduling…";
           /* v134：busy_retry 重试时按钮显示 "System busy, retrying…"；失败时文案恢复。 */
-          apiPost({ action: "reschedule", token: token, date: state.dateISO, start: state.slot }, 0, function () { rescheduleBtn.textContent = "System busy, retrying…"; })
+          var rescheduleBody = { action: "reschedule", token: token, date: state.dateISO, start: state.slot };
+          if (serviceChanged) rescheduleBody.service = newServiceId;
+          apiPost(rescheduleBody, 0, function () { rescheduleBtn.textContent = "System busy, retrying…"; })
             .then(function (res) {
               rescheduleBtn.disabled = false;
               rescheduleBtn.textContent = "Confirm reschedule";
               if (!res || res.ok !== true) {
                 var err = res && res.error ? res.error : "rescheduling failed. Please try again later.";
-                if (err === "too_late" || err === "already_started") {
-                  showError("This appointment starts within 24 hours, so it cannot be changed online. Please contact the clinic.");
+                if (err === "already_started") {
+                  showError("This appointment has already started and cannot be changed online. Please contact the clinic.");
+                } else if (err === "already_paid") {
+                  showError("This appointment is already paid. To change the service, please contact the clinic.");
+                } else if (err === "service_initial_for_returning" || err === "service_follow_for_new") {
+                  showError("This service is not available for your visit. Please choose another service or contact the clinic.");
                 } else if (err === "slot_taken") {
                   showError("This time was just taken by someone else. Please choose another time.");
                   state.slot = null;
@@ -606,6 +636,8 @@
               booking.date = state.dateISO;
               booking.start = state.slot;
               booking.end = (res && res.end) || "";
+              if (res && res.type) booking.type = res.type;
+              if (res && res.finalPrice != null) booking.finalPrice = res.finalPrice;
               renderDetail();
               $("reschedule-ok").style.display = "block";
               $("reschedule-ok").textContent = "✓ Rescheduled to " + newLabel + ". A confirmation email has been sent to you.";
@@ -621,10 +653,14 @@
             });
         });
 
-        /* ---------- v34：改服务（只改服务与结束时间，日期与开始时间不变） ---------- */
+        /* ---------- v97：改期里的服务下拉（与改期同一流程；取代 v34 独立改服务卡） ----------
+           下拉列病人可选的全部服务（按 patientType 分流过滤），默认当前服务。
+           选服务后按新服务重拉时段（slots 传新服务 + excludeBookingId，本单原时段显示为空闲，
+           方便只改服务），并预选当前日期/时间。已付单的服务下拉禁用（已付不能自己改服务），
+           日期/时间改期照常可用。 */
         var changeServices = [];
         var changeAllowedCategories = null;
-        var changeServiceId = null;
+        var rescheduleServiceId = null;
 
         function currentServiceObj() {
           for (var i = 0; i < changeServices.length; i++) {
@@ -659,9 +695,9 @@
           var h = Math.floor(mins / 60), m = mins % 60;
           return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
         }
-        function loadChangeService() {
+        function loadRescheduleService() {
           var settled = 0;
-          function maybeRender() { if (++settled === 2) renderChangeService(); }
+          function maybeRender() { if (++settled === 2) renderRescheduleService(); }
           apiGet("config").then(function (res) {
             changeServices = (res && res.services) || [];
             maybeRender();
@@ -671,94 +707,60 @@
             maybeRender();
           }).catch(function () { maybeRender(); });
         }
-        function renderChangeService() {
-          var card = $("change-service-card");
-          var sel = $("change-service-select");
+        function renderRescheduleService() {
+          var sel = $("reschedule-service-select");
           var cur = currentServiceObj();
           /* patientType 失败时兜底为当前服务的类别；当前服务查不到时两类都列（以后端分流校验为准） */
           var cats = changeAllowedCategories || (cur ? [cur.category] : ["initial", "follow"]);
           var opts = changeServices.filter(function (s) {
             if (s.status === "停用" || s.enabled === false) return false;
             if (cats.indexOf(s.category) < 0) return false;
-            if (cur && s.id === cur.id) return false;
-            if (s.name === booking.type) return false;
             return true;
           });
           sel.innerHTML = "";
-          if (!opts.length) { card.classList.add("hidden"); return; }
+          if (!opts.length) { sel.disabled = true; updateRescheduleServicePrice(); return; }
           opts.forEach(function (s) {
             var o = document.createElement("option");
             o.value = s.id;
             o.textContent = s.name + " · " + (s.displayMinutes || ((Number(s.minutes) || 0) + " min")) + " · $" + s.price;
             sel.appendChild(o);
           });
-          changeServiceId = sel.value;
-          updateChangeServicePrice();
-          card.classList.remove("hidden");
-        }
-        function updateChangeServicePrice() {
-          var s = null;
-          for (var i = 0; i < changeServices.length; i++) {
-            if (changeServices[i].id === changeServiceId) { s = changeServices[i]; break; }
+          if (cur) sel.value = cur.id;
+          rescheduleServiceId = sel.value;
+          /* 已付单：服务下拉禁用（已付不能自己改服务），日期/时间改期照常可用 */
+          var isPaid = booking.payStatus === "已付" || booking.payStatus === "Paid";
+          sel.disabled = isPaid;
+          if (isPaid) {
+            $("change-service-paid-note").textContent = "This appointment is already paid. To change the service, please contact the clinic.";
+            $("change-service-paid-note").classList.remove("hidden");
           }
-          var el = $("change-service-price");
-          var btn = $("change-service-btn");
-          if (!s) { el.textContent = ""; btn.disabled = true; return; }
-          var p = changeServicePrice(s);
-          el.textContent = "New amount to pay at the clinic: $" + p +
-            (changePromoStillValid() ? " (10% off with promo code " + booking.promoCode + ")" : "") +
-            " · ends " + changeEndTime(s) + ".";
-          btn.disabled = false;
+          updateRescheduleServicePrice();
         }
-        $("change-service-select").addEventListener("change", function () {
-          changeServiceId = $("change-service-select").value;
-          updateChangeServicePrice();
-        });
-        $("change-service-btn").addEventListener("click", function () {
-          var btn = $("change-service-btn");
-          if (!changeServiceId) return;
-          hideError();
-          btn.disabled = true;
-          btn.textContent = "Changing service…";
-          /* v134：busy_retry 重试时按钮显示 "System busy, retrying…"；失败时文案恢复。 */
-          apiPost({ action: "changeService", token: token, service: changeServiceId }, 0, function () { btn.textContent = "System busy, retrying…"; })
-            .then(function (res) {
-              btn.disabled = false;
-              btn.textContent = "Confirm change of service";
-              if (!res || res.ok !== true) {
-                var err = res && res.error ? res.error : "";
-                if (err === "too_late" || err === "already_started") {
-                  showError("This appointment starts within 24 hours, so it cannot be changed online. Please contact the clinic.");
-                } else if (err === "already_paid") {
-                  showError("This appointment is already paid. To change the service, please contact the clinic.");
-                  $("change-service-card").classList.add("hidden");
-                  $("change-service-paid-note").textContent = "This appointment is already paid. To change the service, please contact the clinic.";
-                  $("change-service-paid-note").classList.remove("hidden");
-                } else if (err === "service_initial_for_returning" || err === "service_follow_for_new") {
-                  showError("This service is not available for your visit. Please choose another service or contact the clinic.");
-                } else if (err === "slot_taken") {
-                  showError("The new service does not fit in this time slot. Please choose a shorter service or contact the clinic.");
-                } else if (err === "same_service") {
-                  showError("This is already the current service. Please choose a different service.");
-                } else {
-                  showError("Changing the service failed: " + err);
-                }
-                return;
-              }
-              booking.type = (res && res.type) || booking.type;
-              booking.end = (res && res.end) || booking.end;
-              if (res && res.finalPrice != null) booking.finalPrice = res.finalPrice;
-              renderDetail();
-              $("change-service-ok").style.display = "block";
-              $("change-service-ok").textContent = "✓ Service changed to " + booking.type + ". Amount to pay at the clinic: $" + booking.finalPrice + ". A confirmation has been sent to you.";
-              renderChangeService();
-              loadSlots();
-            })
-            .catch(function () {
-              btn.disabled = false;
-              btn.textContent = "Confirm change of service";
-              showError("Network error. Your change was not submitted. Please try again.");
-            });
+        function updateRescheduleServicePrice() {
+          var s = selectedServiceObj();
+          var el = $("reschedule-service-price");
+          if (!s) { el.textContent = ""; return; }
+          var p = changeServicePrice(s);
+          var cur = currentServiceObj();
+          if (cur && s.id === cur.id) {
+            el.textContent = "Current service: " + s.name + " · $" + p +
+              (changePromoStillValid() ? " (10% off with promo code " + booking.promoCode + ")" : "") + ".";
+          } else {
+            el.textContent = "New amount to pay at the clinic: $" + p +
+              (changePromoStillValid() ? " (10% off with promo code " + booking.promoCode + ")" : "") +
+              " · ends " + changeEndTime(s) + ".";
+          }
+        }
+        $("reschedule-service-select").addEventListener("change", function () {
+          rescheduleServiceId = $("reschedule-service-select").value;
+          updateRescheduleServicePrice();
+          /* 选服务后按新服务重拉时段；预选当前日期/时间（方便只改服务） */
+          if (state.dateISO) {
+            state.slot = null;
+            preselectCurrentSlot = true;
+            loadSlots();
+            updateSummary();
+          }
         });
 
         /* ---------- cancel ---------- */
@@ -784,8 +786,8 @@
               btn.disabled = false;
               btn.textContent = "Cancel this booking"; /* v134：重试中改过文案，失败时恢复（之前失败分支不复位） */
               var err = res && res.error ? res.error : "";
-              if (err === "too_late" || err === "already_started") {
-                showError("This appointment starts within 24 hours, so it cannot be cancelled online. Please contact the clinic.");
+              if (err === "already_started") {
+                showError("This appointment has already started and cannot be cancelled online. Please contact the clinic.");
               } else {
                 showError("Cancellation failed: " + (err || "please try again later, or call the clinic."));
               }
@@ -795,9 +797,13 @@
             renderDetail();
             renderConfirm();
             $("reschedule-card").classList.add("hidden");
-            $("change-service-card").classList.add("hidden");
             $("change-service-paid-note").classList.add("hidden");
             $("cancel-card").classList.add("hidden");
+            /* v97：24 小时内取消收 50% 取消费——成功后在已取消提示里写明费用。 */
+            var cancelledNote = $("cancelled-note");
+            if (res.cancelFee && Number(res.cancelFee) > 0) {
+              cancelledNote.textContent = "This booking has been cancelled. A cancellation fee of $" + Number(res.cancelFee) + " applies and will be collected at your next visit.";
+            }
             window.scrollTo({ top: 0, behavior: "smooth" });
           }).catch(function () {
             btn.disabled = false;
