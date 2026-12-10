@@ -1299,7 +1299,7 @@
           var today = todayToronto();
           var dates = [];
           state.days.forEach(function (d) {
-            if (dates.length >= 7) return;
+            if (dates.length >= 3) return; /* v142：预取从 7 天缩为 3 天（6 请求），减与用户真实请求的争抢 */
             if (d.date < today || d.closed) return;
             dates.push(d.date);
           });
@@ -1324,13 +1324,13 @@
             if (i >= jobs.length) return;
             var job = jobs[i++];
             runJob(job);
-            setTimeout(next, 350);
+            setTimeout(next, 600); /* v142：预取间隔 350ms → 600ms */
           }
-          /* v140 优先渲染：最近一天的 2 个服务并行先发（病人最可能点今天），其余仍 350ms 间隔。 */
+          /* v140 优先渲染：最近一天的 2 个服务并行先发（病人最可能点今天），其余仍 600ms 间隔。 */
           var firstJobs = jobs.slice(0, 2);
           i = firstJobs.length;
           firstJobs.forEach(runJob);
-          setTimeout(next, 350);
+          setTimeout(next, 600);
         }
         /* v141 提速：dates 回来后，除 v76 预取（默认日 × 两个默认服务）之外，
            再为“用户当前真正要约的那一组”预热一次 slots 缓存——用户在 dates 回来前
