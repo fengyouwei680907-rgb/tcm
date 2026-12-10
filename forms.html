@@ -110,6 +110,15 @@
       }
       .submit-btn:disabled { opacity: .45; cursor: not-allowed; }
       .intake-page.hidden-page { display: none; }
+      /* v154: pain block — collapsed by default; shown only when "Relieve pain" is
+         selected in Reason for visit. Values stay in the DOM while collapsed. */
+      #pain-block { margin-top: 14px; border: 1.5px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+      #pain-block-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 14px; border: none; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; text-align: left; cursor: pointer; }
+      #pain-block-toggle:disabled { cursor: default; opacity: .75; }
+      #pain-block-toggle .pain-arrow { flex: 0 0 auto; }
+      #pain-block-toggle .pain-hint { margin-left: auto; font-size: 12.5px; font-weight: 400; color: var(--ink-soft); text-align: right; }
+      #pain-block-body { padding: 14px 14px 4px; }
+      #pain-block:not(.expanded) #pain-block-body { display: none; }
       .page-nav { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
       .page-btn {
         flex: 1; padding: 12px 10px; border-radius: var(--radius);
@@ -315,43 +324,46 @@
          * v128：51 个问题（§1 按 ClinicSense CONTACT 扩到 19 项）→ 26 页，末页 1 题；
          * v129：66 个问题（§6 按 ClinicSense Reason For Visit 加 15 项，见映射表）→ 33 页，末页 2 题；
          * v153：删除 §1–§4 一般信息 27 键（改由病人资料带入），剩 39 个问题 → 20 页，末页 1 题；
+         * v154：§6 的 15 个疼痛问题移出分页，收进可折叠的疼痛区（挂在 reasonForVisit 所在页）；
+         *      24 个问题留在分页里 → 12 页，每页 2 题；疼痛区不占页。
          * §5 起节号保持原样（§5–§12 不重编）。
          * 每页两题排成表格两列（.form-grid），长字段占整行（wide）。
-         * All 66 questions stay in the DOM (hidden pages use
-         * display:none), so collectForm / prefillForm / submit work
-         * unchanged, and Previous returns to any earlier page with
-         * its values intact and editable; submit reads the edited
-         * values. Section headers travel with their questions. */
+         * All 39 questions stay in the DOM (hidden pages use
+         * display:none; collapsed pain block uses display:none), so collectForm /
+         * prefillForm / submit work unchanged, and Previous returns to any earlier page with
+         * its values intact and editable; submit reads the edited values. Section headers travel with their questions. */
         var INTAKE_PAGE_SIZE = 2;
         var intakePage = 1;
         function intakeItems(o) {
           var items = [];
-          function q(section, html) { items.push({ section: section, html: html, info: "" }); }
+          function q(section, html, flags) { items.push({ section: section, html: html, info: "", pain: !!(flags && flags.pain), painAnchor: !!(flags && flags.painAnchor) }); }
           /* v153：§1–§4 一般信息 27 键已删除（改由病人资料带入，不再在问诊表里问）；
              问诊表从 §5 您的健康状况开始。 */
           q("5. Your Health in General", radioHtml("generalHealth", "How would you rate your general health?", o.generalHealth, ""));
           q("6. Chief Complaint & Reason for Visit", textHtml("chiefComplaint", "Chief complaint (main problem today)", "", ""));
-          q("6. Chief Complaint & Reason for Visit", checkHtml("reasonForVisit", "Reason for visit (select all that apply)", o.reasonForVisit, [], "wide"));
+          q("6. Chief Complaint & Reason for Visit", checkHtml("reasonForVisit", "Reason for visit (select all that apply)", o.reasonForVisit, [], "wide"), { painAnchor: true });
           q("6. Chief Complaint & Reason for Visit", radioHtml("treatedBefore", "Have you been treated for this reason before?", ["Yes", "No", "Unsure"], ""));
           /* v129：§6 按 ClinicSense Reason For Visit 重做——reasonForVisit/treatedBefore 后加 15 项
              （映射表新键共 15 个：疼痛部位下拉 + 3 条 0–10 滑杆 + 疼痛感觉/模式/时间/频率/起病日期/
              诱因事件/ sudden-gradual / 其他医者/加重因素/缓解因素/受限活动）；新键存 intake content JSON，病人表不加列。
              身体部位图 2026-12-08 hotfix 取消，改文字下拉。 */
-          q("6. Chief Complaint & Reason for Visit", painAreaHtml());
-          q("6. Chief Complaint & Reason for Visit", rangeHtml("painNow", "What is the intensity of the pain right now?", ""));
-          q("6. Chief Complaint & Reason for Visit", rangeHtml("painWorst", "What is the intensity of the pain at its worst?", ""));
-          q("6. Chief Complaint & Reason for Visit", rangeHtml("painBest", "What is the intensity of the pain at its best?", ""));
-          q("6. Chief Complaint & Reason for Visit", checkHtml("painFeel", "How does the pain feel? (select all that apply)", ["Aching", "Numb", "Throbbing", "Shooting", "Burning", "Sharp", "Dull", "Tingling", "Stabbing", "Cramping", "Other"], [], "wide"));
-          q("6. Chief Complaint & Reason for Visit", radioHtml("painPattern", "Which of these best describes the time pattern of your pain?", ["Intermittent (pain comes and goes)", "Variable (pain changes in intensity)", "Constant (pain is always there)"], ""));
-          q("6. Chief Complaint & Reason for Visit", radioHtml("painWorstTime", "At what time of the day is the pain the worst?", ["Morning", "Afternoon", "Evening", "Overnight", "Unsure"], ""));
-          q("6. Chief Complaint & Reason for Visit", radioHtml("painVaryFreq", "How often does the pain vary?", ["Hourly", "Daily", "Weekly", "Monthly", "Unsure"], ""));
-          q("6. Chief Complaint & Reason for Visit", textHtml("painStartDate", "Approximately when did the pain start?", "", "", "date"));
-          q("6. Chief Complaint & Reason for Visit", selectHtml("painIncident", "Do you remember a specific incident that caused this pain?", ["Fall", "Work related (manual labor)", "Work related (sitting/typing)", "Sports/exercise injury", "Slept funny", "Motor vehicle accident", "Other"], "", "— Select —"));
-          q("6. Chief Complaint & Reason for Visit", radioHtml("painOnsetType", "Was the onset of pain sudden or gradual?", ["Sudden", "Gradual", "Unsure"], ""));
-          q("6. Chief Complaint & Reason for Visit", checkHtml("otherPractitioners", "Have you seen other healthcare practitioners about this issue? (select all that apply)", ["Physician", "Massage therapist", "Physical therapist", "Chiropractor", "Acupuncturist", "Other"], [], "wide"));
-          q("6. Chief Complaint & Reason for Visit", checkHtml("painAggravatedBy", "Pain / discomfort is brought on or made worse by… (select all that apply)", ["Lifting", "Sitting/computer work", "Exercise", "Walking", "Running", "Standing", "Bending", "Squatting", "Going up stairs", "General movement", "Stress", "Other"], [], "wide"));
-          q("6. Chief Complaint & Reason for Visit", checkHtml("painRelievedBy", "Pain / discomfort feels better with… (select all that apply)", ["Rest", "Ice", "Heat", "Stretching/movement", "Anti-inflammatory medication", "Other"], [], "wide"));
-          q("6. Chief Complaint & Reason for Visit", checkHtml("painPrevents", "Does this pain prevent you from participating in…? (select all that apply)", ["Work", "Leisure activities", "Sports/exercise", "Sleep", "Other"], [], "wide"));
+          /* v154：以下 15 个疼痛问题收进可折叠的疼痛区（不占分页），
+             只有选了 reasonForVisit 的 "Relieve pain" 时才展开显示。 */
+          q("6. Chief Complaint & Reason for Visit", painAreaHtml(), { pain: true });
+          q("6. Chief Complaint & Reason for Visit", rangeHtml("painNow", "What is the intensity of the pain right now?", ""), { pain: true });
+          q("6. Chief Complaint & Reason for Visit", rangeHtml("painWorst", "What is the intensity of the pain at its worst?", ""), { pain: true });
+          q("6. Chief Complaint & Reason for Visit", rangeHtml("painBest", "What is the intensity of the pain at its best?", ""), { pain: true });
+          q("6. Chief Complaint & Reason for Visit", checkHtml("painFeel", "How does the pain feel? (select all that apply)", ["Aching", "Numb", "Throbbing", "Shooting", "Burning", "Sharp", "Dull", "Tingling", "Stabbing", "Cramping", "Other"], [], "wide"), { pain: true });
+          q("6. Chief Complaint & Reason for Visit", radioHtml("painPattern", "Which of these best describes the time pattern of your pain?", ["Intermittent (pain comes and goes)", "Variable (pain changes in intensity)", "Constant (pain is always there)"], ""), { pain: true });
+          q("6. Chief Complaint & Reason for Visit", radioHtml("painWorstTime", "At what time of the day is the pain the worst?", ["Morning", "Afternoon", "Evening", "Overnight", "Unsure"], ""), { pain: true });
+          q("6. Chief Complaint & Reason for Visit", radioHtml("painVaryFreq", "How often does the pain vary?", ["Hourly", "Daily", "Weekly", "Monthly", "Unsure"], ""), { pain: true });
+          q("6. Chief Complaint & Reason for Visit", textHtml("painStartDate", "Approximately when did the pain start?", "", "", "date"), { pain: true });
+          q("6. Chief Complaint & Reason for Visit", selectHtml("painIncident", "Do you remember a specific incident that caused this pain?", ["Fall", "Work related (manual labor)", "Work related (sitting/typing)", "Sports/exercise injury", "Slept funny", "Motor vehicle accident", "Other"], "", "— Select —"), { pain: true });
+          q("6. Chief Complaint & Reason for Visit", radioHtml("painOnsetType", "Was the onset of pain sudden or gradual?", ["Sudden", "Gradual", "Unsure"], ""), { pain: true });
+          q("6. Chief Complaint & Reason for Visit", checkHtml("otherPractitioners", "Have you seen other healthcare practitioners about this issue? (select all that apply)", ["Physician", "Massage therapist", "Physical therapist", "Chiropractor", "Acupuncturist", "Other"], [], "wide"), { pain: true });
+          q("6. Chief Complaint & Reason for Visit", checkHtml("painAggravatedBy", "Pain / discomfort is brought on or made worse by… (select all that apply)", ["Lifting", "Sitting/computer work", "Exercise", "Walking", "Running", "Standing", "Bending", "Squatting", "Going up stairs", "General movement", "Stress", "Other"], [], "wide"), { pain: true });
+          q("6. Chief Complaint & Reason for Visit", checkHtml("painRelievedBy", "Pain / discomfort feels better with… (select all that apply)", ["Rest", "Ice", "Heat", "Stretching/movement", "Anti-inflammatory medication", "Other"], [], "wide"), { pain: true });
+          q("6. Chief Complaint & Reason for Visit", checkHtml("painPrevents", "Does this pain prevent you from participating in…? (select all that apply)", ["Work", "Leisure activities", "Sports/exercise", "Sleep", "Other"], [], "wide"), { pain: true });
           q("6. Chief Complaint & Reason for Visit", textHtml("goals", "Treatment goals (what would you like to improve?)", "", ""));
           q("7. Medications, Allergies, Surgeries", areaHtml("medications", "Current medications (drug + what it is for)", "", "", 2, "wide"));
           q("7. Medications, Allergies, Surgeries", textHtml("allergies", "Allergies (drugs, foods, other) — or write “None”", "", ""));
@@ -373,12 +385,33 @@
           q("11. Anything Else We Should Know?", areaHtml("anythingElse", "Anything else", "", "", 2, "wide"));
           return items;
         }
+        /* v154: pain block — collapsed by default; shown only when "Relieve pain" is
+           selected in Reason for visit. The header is always visible on the
+           reasonForVisit page so patients can find it; the toggle is disabled
+           until "Relieve pain" is selected. Values stay in the DOM while
+           collapsed (re-selecting restores them). */
+        function painBlockHtml(painItems) {
+          var h = '<div id="pain-block">' +
+            '<button type="button" id="pain-block-toggle" aria-expanded="false" disabled>' +
+            '<span class="pain-arrow">▸</span><span>Pain details</span>' +
+            '<span class="pain-hint">Select “Relieve pain” above to answer these questions</span>' +
+            '</button>' +
+            '<div id="pain-block-body"><div class="form-grid">';
+          painItems.forEach(function (it) { h += it.html; });
+          h += '</div></div></div>';
+          return h;
+        }
         function intakePagedHtml(o, key) {
           var items = intakeItems(o);
-          var total = Math.ceil(items.length / INTAKE_PAGE_SIZE);
+          /* v154: pain questions leave the page flow and live in the collapsible
+             pain block (rendered on the reasonForVisit page); only the 24
+             non-pain questions are paginated -> 12 pages. */
+          var normal = items.filter(function (it) { return !it.pain; });
+          var pain = items.filter(function (it) { return it.pain; });
+          var total = Math.ceil(normal.length / INTAKE_PAGE_SIZE);
           var h = '<div class="intake-pages" data-total="' + total + '">';
           for (var p = 0; p < total; p++) {
-            var page = items.slice(p * INTAKE_PAGE_SIZE, (p + 1) * INTAKE_PAGE_SIZE);
+            var page = normal.slice(p * INTAKE_PAGE_SIZE, (p + 1) * INTAKE_PAGE_SIZE);
             h += '<div class="intake-page' + (p === 0 ? "" : " hidden-page") + '" data-page="' + (p + 1) + '">';
             var lastSec = "";
             var gridOpen = false;
@@ -392,6 +425,8 @@
               h += it.html;
             });
             if (gridOpen) h += "</div>";
+            /* v154: pain block lives on the reasonForVisit page (page 2). */
+            if (page.some(function (it) { return it.painAnchor; })) h += painBlockHtml(pain);
             if (p === total - 1) {
               h += secHtml("12. Confirmation");
               h += infoHtml("I confirm that the information on this form is true and complete to the best of my knowledge. I understand this form becomes part of my patient health record.");
@@ -497,8 +532,10 @@
           h += secHtml("2. Payment Methods");
           h += checkHtml("paymentMethods", "How will you pay (select all that apply)", o.paymentMethods, []);
           h += infoHtml("Please note: credit cards will no longer be accepted starting February 1, 2027.");
-          h += secHtml("3. Cancellation Policy");
-          h += infoHtml("Please give at least 24 hours' notice to change or cancel an appointment. If you miss an appointment or cancel with less than 24 hours' notice, a fee of 50% of the appointment fee will be charged. Emergencies and illness are exempt — please let us know as soon as you can.");
+          h += secHtml("3. Cancellation & No-Show Policy");
+          /* v154：§3 改为预约网站（booking.html）取消/爽约政策全文：折后价一半、
+             金额例子、豁免由医生或管理者确认。原短版缺“折后价”与“谁确认豁免”两项。 */
+          h += infoHtml("If you need to change or cancel, please give at least 24 hours' notice. Cancellations or missed appointments within 24 hours of your appointment will be charged 50% of the appointment fee, based on the discounted price you pay if a discount applies (for example, $150 → $75, $100 → $50, $80 → $40). In an emergency, or if you are unwell, the fee may be waived — please let the clinic know as soon as possible; the waiver is confirmed by the doctor or clinic manager.");
           h += checkHtml("cancellationUnderstood", "Cancellation policy", ["I understand the cancellation policy."], []);
           /* v153：本表改为收费授权——§4 保险 8 字段（hasBenefits, directBilling, insuranceCompany,
              policyGroup, memberId, planMemberName, planMemberDob, relationshipToMember）已删除，
@@ -579,6 +616,9 @@
           var els = card.querySelectorAll("[data-field]");
           els.forEach(function (el) {
             var f = el.getAttribute("data-field");
+            /* v154: pain block hidden (no "Relieve pain") -> pain fields count as
+               "not filled" and are never submitted (values stay in the DOM). */
+            if (formType === "intake" && isPainFieldHidden_(card, el)) return;
             /* v129：滑杆未拖动过（无 data-touched）不计入提交内容——旧数据回填后新字段为空。 */
             if (el.type === "range" && !el.hasAttribute("data-touched")) return;
             if (el.type === "checkbox") {
@@ -669,6 +709,65 @@
           });
         }
 
+        /* ---------- v154: pain block visibility — shown only when "Relieve pain" is selected ---------- */
+        function painRelieveSelected_(card) {
+          var boxes = card.querySelectorAll('input[type="checkbox"][data-field="reasonForVisit"]');
+          for (var i = 0; i < boxes.length; i++) {
+            if (boxes[i].checked && boxes[i].value === "Relieve pain") return true;
+          }
+          return false;
+        }
+        function isPainFieldHidden_(card, el) {
+          /* Submission follows the checkbox (source of truth), not the visual fold state:
+             hidden pain fields count as "not filled" and are never submitted — including
+             prefilled values and untouched sliders (no 0s). Values stay in the DOM, so
+             re-selecting "Relieve pain" restores them. */
+          if (!el.closest || !el.closest("#pain-block-body")) return false;
+          return !painRelieveSelected_(card);
+        }
+        function syncPainBlock_(card) {
+          var block = card.querySelector("#pain-block");
+          if (!block) return;
+          var btn = card.querySelector("#pain-block-toggle");
+          var arrow = btn && btn.querySelector(".pain-arrow");
+          var hint = btn && btn.querySelector(".pain-hint");
+          var relieve = painRelieveSelected_(card);
+          if (!relieve) {
+            block.classList.remove("expanded");
+            block.removeAttribute("data-manual");
+            if (btn) { btn.disabled = true; btn.setAttribute("aria-expanded", "false"); }
+            if (arrow) arrow.textContent = "▸";
+            if (hint) hint.textContent = "Select “Relieve pain” above to answer these questions";
+            return;
+          }
+          if (btn) btn.disabled = false;
+          if (!block.hasAttribute("data-manual")) block.classList.add("expanded");
+          var expanded = block.classList.contains("expanded");
+          if (btn) btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+          if (arrow) arrow.textContent = expanded ? "▾" : "▸";
+          if (hint) hint.textContent = expanded ? "Tap to hide pain questions" : "Tap to answer pain questions";
+        }
+        function wirePainBlock_(card) {
+          var block = card.querySelector("#pain-block");
+          if (!block) return;
+          card.querySelectorAll('input[type="checkbox"][data-field="reasonForVisit"]').forEach(function (cb) {
+            cb.addEventListener("change", function () { syncPainBlock_(card); });
+          });
+          var btn = card.querySelector("#pain-block-toggle");
+          if (btn) btn.addEventListener("click", function () {
+            if (!painRelieveSelected_(card)) return;
+            if (block.classList.contains("expanded")) {
+              block.classList.remove("expanded");
+              block.setAttribute("data-manual", "1");
+            } else {
+              block.classList.add("expanded");
+              block.removeAttribute("data-manual");
+            }
+            syncPainBlock_(card);
+          });
+          syncPainBlock_(card);
+        }
+
         /* ---------- render cards ---------- */
         function renderCards() {
           var wrap = $("form-cards");
@@ -717,6 +816,7 @@
               $("intake-prev").addEventListener("click", function () { showIntakePage(intakePage - 1); });
               $("intake-next").addEventListener("click", function () { showIntakePage(intakePage + 1); });
               wirePainFields_(body);
+              wirePainBlock_(body);
             } else {
               body.innerHTML = FORM_BUILDERS[key](o) + signatureBlockHtml(key);
             }
@@ -738,9 +838,11 @@
               var sig = $("sig-" + key);
               if (sig && saved.signature) sig.value = saved.signature;
             }
-            /* v129：滑杆数字显示按回填值同步（无回填时滑杆显示 —）。 */
+            /* v129：滑杆数字显示按回填值同步（无回填时滑杆显示 —）。
+               v154：回填后按 reasonForVisit 同步疼痛区显隐（已选 Relieve pain 时展开）。 */
             if (key === "intake") {
               syncRangeDisplays_(body);
+              syncPainBlock_(body);
             }
           }
           if (key === "intake") showIntakePage(1);

@@ -403,6 +403,9 @@
       .report-table tr.sub td { color: var(--ink-soft); font-size: 13.5px; }
       .report-note { font-size: 13px; color: var(--ink-soft); margin: 4px 0 0; }
       .pay-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+      /* v154：预约详情联系方式编辑框——flex 自适应宽度（不用内联定宽 px，390px 窄屏不撑出视口，见 v86）。 */
+      .bk-contact-input { flex: 1 1 110px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; }
+      .bk-contact-input-email { flex: 2 1 150px; }
       .pay-row select {
         padding: 7px 10px; border: 1.5px solid var(--line); border-radius: 10px;
         background: var(--surface); color: var(--ink); font: inherit; font-size: 14px;
@@ -805,6 +808,8 @@
         <div class="view-toggle page-toggle" role="group" aria-label="页面切换">
           <button type="button" id="page-toggle-appt" class="active">预约表</button>
           <button type="button" id="page-toggle-settings">设置</button>
+          <!-- v154：客户资料库顶栏直达（用户 2026-12-10：点它直接开客户资料库，不用先进设置再找；设置页里的导航项保留，双入口） -->
+          <button type="button" id="page-toggle-patient-db">客户资料库</button>
           <!-- v146：月预约数（当月截至今天 + 本月全部，取消与改出本月的不算） -->
           <button type="button" id="monthly-count-btn">月预约数</button>
         </div>
@@ -1797,7 +1802,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v153";
+        var APP_VERSION = "v154";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -1967,6 +1972,9 @@
             var btn = document.querySelector('#settings-nav .settings-nav-item[data-section="' + s.id + '"]');
             if (btn) btn.classList.toggle("hidden", !!(s.perm && !canDo(s.perm)));
           });
+          /* v154：顶栏“客户资料库”按钮显隐按 patientList 权限走（三角色都能看，前台只见姓名/电话/邮箱） */
+          var pdbTopBtn = $("page-toggle-patient-db");
+          if (pdbTopBtn) pdbTopBtn.classList.toggle("hidden", !canDo("patientList"));
           setSettingsSection(settingsSection);
           var who = $("login-who");
           if (who) who.textContent = (state.userName || "") + (state.role ? " · " + state.role : "");
@@ -1987,6 +1995,12 @@
         }
         $("page-toggle-appt").addEventListener("click", function () { setPage("appt"); });
         $("page-toggle-settings").addEventListener("click", function () { setPage("settings"); });
+        /* v154：客户资料库顶栏直达（用户 2026-12-10）——切到设置页并选中客户资料库分类；
+           setPage 内部会调 setSettingsSection(settingsSection) 拉一次数据，月预约数面板也随切页收起。 */
+        $("page-toggle-patient-db").addEventListener("click", function () {
+          settingsSection = "patient-db-card";
+          setPage("settings");
+        });
         /* v148：月预约数下拉面板——点按钮弹出（再点收起；切页面也收起），面板绝对定位在切换栏下方，不占位、不推页面；
            fetch 逻辑（调 monthlyCount、带 sessionToken、成功/失败文案）与 v146 一字不动，只改结果写到下拉面板里。 */
         function fetchMonthlyCount() {
@@ -3422,6 +3436,12 @@
         var unifiedEmailTotal = 0;
         var unifiedEmailFor = ""; /* 已加载的行属于哪个邮箱 */
         var unifiedEmailLoadingFor = ""; /* 正在拉取的邮箱（防重复请求） */
+        /* v154：邮件记录按“病人邮箱”拉——预约行没邮箱时，用 patientDetail 回来的病人表邮箱补
+           （Julia 这类单：预约行空、病人表有邮箱）；三处都没有才算没有邮箱。 */
+        function unifiedEmailAddress_() {
+          return patientPanel.email ||
+            (patientPanel.data && patientPanel.data.patient && patientPanel.data.patient.email) || "";
+        }
         function renderUnifiedEmailLog() {
           var el = $("unified-email");
           if (!el) return;
@@ -3432,7 +3452,7 @@
             return;
           }
           if (btn) btn.classList.remove("hidden");
-          var email = patientPanel.email;
+          var email = unifiedEmailAddress_();
           if (!email) {
             el.innerHTML = "";
             var h0 = document.createElement("h3");
@@ -3460,7 +3480,7 @@
           el.appendChild(loading);
           apiGet("emailLog", { q: email, limit: 500, sessionToken: getSession() }).then(function (res) {
             unifiedEmailLoadingFor = "";
-            if (patientPanel.email !== email) return; /* v112：病人已换人，丢弃旧响应 */
+            if (unifiedEmailAddress_() !== email) return; /* v112：病人已换人，丢弃旧响应（按解析后邮箱比，预约行没邮箱的病人也守得住） */
             if (!res || res.ok !== true) {
               loading.textContent = "加载失败，请重试。";
               return;
@@ -3471,7 +3491,7 @@
             renderUnifiedEmailLogRows();
           }).catch(function () {
             unifiedEmailLoadingFor = "";
-            if (patientPanel.email !== email) return; /* v112 */
+            if (unifiedEmailAddress_() !== email) return; /* v112 */
             loading.textContent = "网络异常，邮件记录没能加载出来，请刷新重试。";
           });
         }
@@ -3539,11 +3559,13 @@
         }
         /* ---------- v100：预约记录（病人维度；过去与未来分组，功能一致） ---------- */
         var historySelected = {}; /* v100：预约记录勾选（bookingId → true/false；默认全选） */
-        var historySelectedEmail = "";
+        var historySelectedKey = "";
         function historyEnsureSelected(list) {
-          if (historySelectedEmail !== patientPanel.email) {
+          /* v154：勾选状态按完整身份（邮箱+电话+名字）分病人——只按邮箱时，两个只有名字的病人邮箱都是空串，勾选会串到另一个人身上。 */
+          var key = patientCacheKey(patientPanel.email, patientPanel.phone, patientPanel.name);
+          if (historySelectedKey !== key) {
             historySelected = {};
-            historySelectedEmail = patientPanel.email;
+            historySelectedKey = key;
           }
           (list || []).forEach(function (b) {
             var id = b.bookingId || b.id || "";
@@ -3947,9 +3969,10 @@
             var nm = document.createElement("span");
             nm.className = "nm";
             nm.textContent = b.name || "";
-            /* v33：点病人名开统一页面（只显示该病人）；没邮箱的单没有病人资料，走色块原来的行为 */
+            /* v33：点病人名开统一页面（只显示该病人）；v154：只有名字也能点开（按名字查），
+               姓名邮箱电话三者都空才走色块原来的行为 */
             nm.addEventListener("click", function (ev) {
-              if (!b.email) return;
+              if (!b.email && !b.phone && !b.name) return;
               ev.stopPropagation();
               openUnifiedPage(b.email, b.name, b);
             });
@@ -4230,9 +4253,10 @@
               var nm = document.createElement("span");
               nm.className = "nm";
               nm.textContent = b.name || "";
-              /* v33：点病人名开统一页面（只显示该病人）；没邮箱的单没有病人资料，走色块原来的行为 */
+              /* v33：点病人名开统一页面（只显示该病人）；v154：只有名字也能点开（按名字查），
+                 姓名邮箱电话三者都空才走色块原来的行为 */
               nm.addEventListener("click", function (ev) {
-                if (!b.email) return;
+                if (!b.email && !b.phone && !b.name) return;
                 ev.stopPropagation();
                 openUnifiedPage(b.email, b.name, b);
               });
@@ -4826,12 +4850,14 @@
            lastRulesRefreshAt：上次成功拉到营业规则（按周/按日）的时间戳，10 秒内不重复拉（登录时 init 已拉过一次）。 */
         var prefetchGen = 0;
         var lastRulesRefreshAt = 0;
-        /* v150：缓存键——有邮箱用邮箱；无邮箱用电话后 10 位（同名无邮箱但电话不同不串号）。 */
-        function patientCacheKey(email, phone) {
+        /* v154：缓存键——有邮箱用邮箱；无邮箱用电话后 10 位；都没用名字（只有名字的病人不串号）。 */
+        function patientCacheKey(email, phone, name) {
           var e = String(email || "").trim().toLowerCase();
           if (e) return e;
           var d = String(phone || "").replace(/\D/g, "");
-          return d ? "phone:" + d.slice(-10) : "";
+          if (d) return "phone:" + d.slice(-10);
+          var n = String(name || "").trim().toLowerCase();
+          return n ? "name:" + n : "";
         }
         function patientDetailCacheGet(email, phone) {
           var c = patientDetailCache[patientCacheKey(email, phone)];
@@ -4839,8 +4865,8 @@
           if (Date.now() - c.at >= PATIENT_CACHE_TTL) return null;
           return c.data;
         }
-        function patientDetailCacheSet(email, data, phone) {
-          patientDetailCache[patientCacheKey(email, phone)] = { data: data, at: Date.now() };
+        function patientDetailCacheSet(email, data, phone, name) {
+          patientDetailCache[patientCacheKey(email, phone, name)] = { data: data, at: Date.now() };
         }
         /* v143：轻量摘要缓存——patientSummary 只回名字/电话/邮箱三字段，按邮箱存一份 + 抓取时间，
            TTL 与 patientDetailCache 一致 5 分钟。独立于全量缓存：摘要绝不写进 patientDetailCache，
@@ -5048,14 +5074,14 @@
           renderUnifiedSections();
           setUnifiedSection(b ? "appt" : "patient");
           showUnifiedPage();
-          /* v150：没邮箱也没电话的预约只显示本单详情，不拉病人资料；有电话时按电话拉病人资料。 */
-          if (!email && !phone) {
-            $("pp-sub").textContent = "该预约没有邮箱和电话，无法显示病人资料。";
+          /* v154：只有名字也能拉病人资料（按名字查）；姓名邮箱电话三者都空才只显示本单详情。 */
+          if (!email && !phone && !name) {
+            $("pp-sub").textContent = "该预约没有姓名、邮箱和电话，无法显示病人资料。";
             $("pp-body").innerHTML = "";
           } else {
             /* v74：有缓存（新鲜或过期）都先直接渲染缓存秒开，再后台悄悄重拉一次、拉回来再渲染；
                没缓存才走现有流程。 */
-            var cacheEntry = patientDetailCache[patientCacheKey(email, phone)];
+            var cacheEntry = patientDetailCache[patientCacheKey(email, phone, name)];
             var cached = cacheEntry ? cacheEntry.data : null;
             if (cached) {
               patientPanel.data = cached;
@@ -5126,7 +5152,9 @@
         function refreshPatientPanel(opts) {
           var email = patientPanel.email;
           var phone = patientPanel.phone;
-          if (!email && !phone) return;
+          var name = patientPanel.name;
+          /* v154：只有名字也要能显示——邮箱电话都空但有名字时，按名字调 patientDetail；三者都空才不调。 */
+          if (!email && !phone && !name) return;
           var silentOnError = !!(opts && opts.silentOnError); /* v74：后台重拉（SWR）失败时不打扰，保留已渲染的缓存 */
           /* v150：没邮箱时传电话+姓名调 patientDetail；有邮箱时也传姓名，便于后端区分共用邮箱的家人。 */
           var params = { sessionToken: getSession() };
@@ -5136,7 +5164,7 @@
           apiGet("patientDetail", params).then(function (res) {
             /* v112：竞态守卫——连着点开两单时，先点的响应晚到不许盖掉后点的面板（线上 patientDetail 回来要 10–30 秒）；
                当前病人已换人（或已关页面）就直接丢弃，什么都不写、不渲染、不 patch。 */
-            if (patientPanel.email !== email || patientPanel.phone !== phone) return;
+            if (patientPanel.email !== email || patientPanel.phone !== phone || patientPanel.name !== name) return;
             if (!res || res.ok !== true) {
               if (silentOnError && patientPanel.data) return;
               $("pp-sub").textContent = "";
@@ -5147,13 +5175,15 @@
               $("pp-body").appendChild(err);
               return;
             }
-            patientDetailCacheSet(email, res, phone); /* v74：拉回来顺带更新缓存 */
+            patientDetailCacheSet(email, res, phone, name); /* v74：拉回来顺带更新缓存 */
+            /* v154：先按旧病人行快照正在编辑未存的输入值，再更新数据重渲染（重渲染会恢复快照，不冲掉正在输入的内容） */
+            var keepEdits = ppDirtyContactEdits_((patientPanel.data && patientPanel.data.patient) || null);
             patientPanel.data = res;
-            renderPatientPanel(res);
+            renderPatientPanel(res, keepEdits);
             patchBookingsFromPanel(res.appointments || []);
             renderCurrentView();
           }).catch(function () {
-            if (patientPanel.email !== email || patientPanel.phone !== phone) return; /* v112：竞态守卫——当前病人已换人时不写错误信息 */
+            if (patientPanel.email !== email || patientPanel.phone !== phone || patientPanel.name !== name) return; /* v112：竞态守卫——当前病人已换人时不写错误信息 */
             if (silentOnError && patientPanel.data) return;
             $("pp-sub").textContent = "";
             var err = document.createElement("p");
@@ -5570,10 +5600,12 @@
         };
         /* v130：原地改姓名/电话/邮箱的保存——只发改动过的字段，走 updatePatient（后端按
            当前身份邮箱+姓名+电话定位病人行）。撞号（email_conflict / phone_conflict）时只在
-           行内提示、不自动合并、不改任何行；改姓名不同步预约行（这里不调任何预约接口）。
+           行内提示、不自动合并、不改任何行。
            v153：扩展到全部一般信息字段（规范键：dob / physicianName / insuranceCompany 等，
            后端 v95 起接受；旧后端会忽略多余字段，只认 newName/newPhone/newEmail）。
-           只读行（年龄、累计预约）不进保存；dob 为空或 YYYY-MM-DD 才发。 */
+           只读行（年龄、累计预约）不进保存；dob 为空或 YYYY-MM-DD 才发。
+           v154：后端 updatePatient 改名/电话/邮箱后自动同步关联预约行（syncBookingsContact_），
+           前端不用另调接口；回包带 syncedBookings。 */
         var PP_CONTACT_FIELDS = ["name", "firstName", "lastName", "phone", "homePhone", "workPhone",
           "email", "dob", "gender", "maritalStatus", "occupation", "employmentStatus",
           "address", "city", "province", "country", "postalCode",
@@ -5664,8 +5696,9 @@
               }
               okEl.classList.add("show");
               setTimeout(function () {
-                if (patientPanel.email) { refreshPatientPanel(); return; }
-                /* 没邮箱的病人 refreshPatientPanel 拉不到：就地改本地病人行再重渲染 */
+                /* v154：邮箱/电话/名字任一有就能重拉（只有名字的病人也能拉）；三者都空才就地改本地行 */
+                if (patientPanel.email || patientPanel.phone || patientPanel.name) { refreshPatientPanel(); return; }
+                /* 没邮箱没电话没名字的病人 refreshPatientPanel 拉不到：就地改本地病人行再重渲染 */
                 if (patientPanel.data && patientPanel.data.patient) {
                   if (saved.name !== undefined) patientPanel.data.patient.name = saved.name;
                   if (saved.phone !== undefined) patientPanel.data.patient.phone = saved.phone;
@@ -5694,8 +5727,11 @@
            成功显示“已保存 ✓”，800ms 后重拉病人面板（保险区与保险授权表单都显示新值）。 */
         function savePatientInsurance() {
           var pt = (patientPanel.data && patientPanel.data.patient) || null;
-          /* v150：没邮箱但有电话的病人也能存保险（后端 updateInsurance 已支持按电话存）。 */
-          if (!canDo("insuranceEdit") || (!patientPanel.email && !patientPanel.phone) || !pt) return;
+          /* v150：没邮箱但有电话的病人也能存保险（后端 updateInsurance 已支持按电话存）。
+             v154：身份按病人实际联系方式算——预约行没邮箱没电话时，用病人表里的邮箱/电话兜底。 */
+          var idEmail = patientPanel.email || (pt && pt.email) || "";
+          var idPhone = patientPanel.phone || (pt && pt.phone) || "";
+          if (!canDo("insuranceEdit") || (!idEmail && !idPhone) || !pt) return;
           var err = $("pp-ins-err");
           function fail(msg) { err.textContent = msg; err.classList.add("show"); }
           function val(key) {
@@ -5733,9 +5769,10 @@
             policyholderName: holderName, policyholderRelationship: holderRel, policyholderDob: holderDob,
             authorized: authorized, sessionToken: getSession()
           };
-          /* v150：有邮箱传邮箱、没邮箱传电话；两者都有都传，后端按邮箱优先、电话兜底。 */
-          if (patientPanel.email) postBody.email = patientPanel.email;
-          if (patientPanel.phone) postBody.phone = patientPanel.phone;
+          /* v150：有邮箱传邮箱、没邮箱传电话；两者都有都传，后端按邮箱优先、电话兜底。
+             v154：预约行没联系方式时用病人表里的邮箱/电话兜底（Julia 这类单）。 */
+          if (idEmail) postBody.email = idEmail;
+          if (idPhone) postBody.phone = idPhone;
           /* v128：新字段只在面板里有对应输入框时才发（前台面板没有两下拉/持有人姓/名输入框，
              不发空值，避免把已存值清空；与 saveInsuranceEdit 同口径）。 */
           if (document.querySelector('[data-pp-ins="hasInsurance"]')) postBody.hasInsurance = hasIns;
@@ -5760,8 +5797,76 @@
             fail("网络异常，保险信息没有保存，请再试一次。");
           });
         }
-        function renderPatientPanel(res) {
+        /* v154：一般资料自动填充不冲掉正在编辑的内容——重渲染前把用户已改未存的输入值
+           快照下来，重建后再写回去（只保正在改的字段，其余字段跟新值走）。
+           快照口径与保存口径一致：一般信息行按 ppContactOldValue_ 比，保险行按
+           ppInsOldValue_（下拉长文案/持有人姓名字段拆分与渲染口径一致）比；
+           直接理赔授权勾选框按渲染时的默认勾选状态比。 */
+        function ppInsOldValue_(pt, key) {
+          if (!pt) return "";
+          if (key === "insuranceCompany") return String(pt.insuranceCompany || pt.insurer || "").trim();
+          if (key === "hasInsurance") return insYesNoLong_(pt.hasInsurance, "has");
+          if (key === "directBilling") return insYesNoLong_(pt.directBilling, "direct");
+          if (key === "planMemberFirstName") { var sp1 = splitHolderName_(pt.policyholderName); return String(pt.planMemberFirstName || sp1.first || "").trim(); }
+          if (key === "planMemberLastName") { var sp2 = splitHolderName_(pt.policyholderName); return String(pt.planMemberLastName || sp2.last || "").trim(); }
+          if (key === "policyholderRelationship") return String(pt.policyholderRelationship || "Self").trim();
+          if (key === "insuranceCompanyOther") return "";
+          return String(pt[key] == null ? "" : pt[key]).trim();
+        }
+        function ppDirtyContactEdits_(pt) {
+          var keep = { contact: {}, ins: {}, authorized: null };
+          var old = pt || {};
+          document.querySelectorAll("[data-pp-contact]").forEach(function (el) {
+            var k = el.getAttribute("data-pp-contact");
+            if (el.value.trim() !== ppContactOldValue_(old, k)) keep.contact[k] = el.value;
+          });
+          document.querySelectorAll("[data-pp-ins]").forEach(function (el) {
+            var k2 = el.getAttribute("data-pp-ins");
+            if (el.value.trim() !== ppInsOldValue_(old, k2)) keep.ins[k2] = el.value;
+          });
+          var authBox = document.getElementById("pp-ins-authorized");
+          if (authBox) {
+            var defChecked = old.hasInsuranceForm ? old.authorized === true : true;
+            if (authBox.checked !== defChecked) keep.authorized = authBox.checked;
+          }
+          return keep;
+        }
+        function ppSetInputValue_(el, value) {
+          if (!el) return;
+          if (el.tagName === "SELECT") {
+            var found = false;
+            for (var i = 0; i < el.options.length; i++) { if (el.options[i].value === value) { found = true; break; } }
+            if (!found) { var o = document.createElement("option"); o.value = value; o.textContent = value; el.appendChild(o); }
+            el.value = value;
+          } else if (el.type === "checkbox") {
+            el.checked = !!value;
+          } else {
+            el.value = value;
+          }
+        }
+        function ppRestoreContactEdits_(keep) {
+          if (!keep) return;
+          Object.keys(keep.contact || {}).forEach(function (k) {
+            ppSetInputValue_(document.querySelector('[data-pp-contact="' + k + '"]'), keep.contact[k]);
+          });
+          Object.keys(keep.ins || {}).forEach(function (k) {
+            ppSetInputValue_(document.querySelector('[data-pp-ins="' + k + '"]'), keep.ins[k]);
+          });
+          if (keep.authorized !== null && keep.authorized !== undefined) {
+            var authBox = document.getElementById("pp-ins-authorized");
+            if (authBox) authBox.checked = !!keep.authorized;
+          }
+          /* 保险公司选 Other 时手写框的显隐跟恢复后的下拉值走 */
+          var other = document.querySelector('[data-pp-ins="insuranceCompanyOther"]');
+          var comp = document.querySelector('[data-pp-ins="insuranceCompany"]');
+          if (other && comp) other.style.display = comp.value === "Other" ? "" : "none";
+        }
+        function renderPatientPanel(res, keepEdits) {
           var pt = res.patient || null;
+          /* v154：正在编辑未存的输入值只在后台重拉（refreshPatientPanel）时保留——调用方在
+             更新 patientPanel.data 之前按旧病人行算好快照，从 keepEdits 传进来，重建后写回去；
+             直接重渲染（同一份数据）不保留，面板按服务器值显示（否则测试/操作里“重开即干净”
+             的语义会被上一次未存的输入带偏，如 v130-F3/H1）。 */
           var list = res.appointments || [];
           var totals = res.totals || sumPatientSpending(list);
           var hist = ppHistoryCounts(pt, list, totals);
@@ -5818,8 +5923,9 @@
           grid.className = "pp-grid";
           /* v117：原地直接改（用户 2026-12-07 定：不用编辑按钮进弹窗）。保险行带第三个元素（字段键）；
              管理者/医生/前台看到的是输入框，改完点网格下的“保存保险信息”（v136：医生也可改保险授权）；
-             没邮箱也没电话、或病人不在资料表里时不给改（后端 updateInsurance 需要邮箱或电话与病人行）。 */
-          var insEditable = canDo("insuranceEdit") && !!(patientPanel.email || patientPanel.phone) && !!pt;
+             v154：可改门控按病人实际联系方式算——预约行没邮箱没电话、但病人表里有电话/邮箱时也能改
+             （后端 updateInsurance 按电话+姓名也能定位）；病人不在资料表里时不给改。 */
+          var insEditable = canDo("insuranceEdit") && !!((patientPanel.email || (pt && pt.email) || patientPanel.phone || (pt && pt.phone))) && !!pt;
           /* v130：姓名/电话/邮箱原地改（管理者+医生；前台只读）。只对资料表里已有的病人放开，
              没进资料表（pt 为空）的不给改——身份（邮箱/姓名）对不上时后端无法定位病人行。
              v153：一般信息全部行都可改（姓名/生日/性别/婚姻/职业/就业/地址/城市/省/国家/邮编/
@@ -5927,13 +6033,18 @@
             infoFold.body.appendChild(contactSaveRow);
           }
           body.appendChild(infoFold.section);
+          /* v154：一般资料区重建后，把快照里正在编辑未存的输入值写回去（其余字段跟新值走） */
+          ppRestoreContactEdits_(keepEdits);
           /* ---- v128：FORMS 表（ClinicSense FORMS 页式样：表名 + 最后更新日期，点开看内容） ----
              五份后台表单派生八行（Contact / Reason For Visit / Health History / Health Conditions
              都来自问诊表；Sensitive Area Consent ← 治疗同意；Consent & Policies ← 隐私同意；
              Charge Authorization ← 收费授权；TELUS E-Claims Consent ← 保险授权）。
              日期取该病人在全部预约里该类表单最近一次提交时间；管理者/医生见全部八行，
              前台只见 TELUS E-Claims Consent（insurance）一行（v136：前台能补保险授权）。 */
-          if (pt && (canDo("patients") || canDo("insuranceEdit"))) {
+          /* v154：FORMS 区不再要求病人已在资料表里——表单状态只来自各预约的 forms 数据，
+             不在资料表里的病人（如只有名字的单）点开名字也要能看到问诊表与四份授权；
+             空白表单入口走 patientPanel 身份，无邮箱时已有“补邮箱”提示。 */
+          if (canDo("patients") || canDo("insuranceEdit")) {
             var formsFold = ppFoldSection("forms", "FORMS 表单", "");
             var latestForm = {};
             list.forEach(function (b) {
@@ -6073,13 +6184,15 @@
               if (smsLoaded) return;
               smsLoaded = true;
               var myEmail = patientPanel.email;
+              /* v154：竞态守卫按完整身份比（邮箱+电话+名字）——只比邮箱时，两个只有名字的病人邮箱都是空串，旧响应会串到新病人身上。 */
+              var myKey = patientCacheKey(patientPanel.email, patientPanel.phone, patientPanel.name);
               if (!smsPhone && !myEmail) {
                 smsBox.innerHTML = '<p class="empty">该病人没有电话，无法发送短信。</p>';
                 return;
               }
               smsBox.innerHTML = '<p class="empty">正在查…</p>';
               apiGet("smsLog", { q: smsPhone || myEmail, limit: 100, sessionToken: getSession() }).then(function (res) {
-                if (patientPanel.email !== myEmail) return; /* v112：病人已换人，丢弃旧响应 */
+                if (patientCacheKey(patientPanel.email, patientPanel.phone, patientPanel.name) !== myKey) return; /* v112：病人已换人，丢弃旧响应 */
                 if (!res || res.ok !== true) {
                   smsBox.innerHTML = '<p class="empty">加载失败，请重试。</p>';
                   smsLoaded = false; /* 失败可重试：下次展开再拉 */
@@ -6087,7 +6200,7 @@
                 }
                 renderSmsLogRows(res.rows || [], res.total || 0);
               }).catch(function () {
-                if (patientPanel.email !== myEmail) return; /* v112 */
+                if (patientCacheKey(patientPanel.email, patientPanel.phone, patientPanel.name) !== myKey) return; /* v112 */
                 smsBox.innerHTML = '<p class="empty">网络异常，短信记录没能加载出来，请刷新重试。</p>';
                 smsLoaded = false;
               });
@@ -6304,7 +6417,7 @@
           newBtn.addEventListener("click", function () {
             /* v35：病人页留在原地（代客预约弹窗盖在上面），关掉弹窗后回到病人页 */
             panelReturnTo = { email: patientPanel.email, name: patientPanel.name, phone: patientPanel.phone, bookingId: patientPanel.focusBookingId };
-            openAdminBook({ name: (pt && pt.name) || patientPanel.name, phone: (pt && pt.phone) || "", email: patientPanel.email });
+            openAdminBook({ name: (pt && pt.name) || patientPanel.name, phone: (pt && pt.phone) || "", email: patientPanel.email || (pt && pt.email) || "" });
           });
           newRow.appendChild(newBtn);
           newFold.body.appendChild(newRow);
@@ -7774,6 +7887,80 @@
             meta.push("取消：" + b.cancelType + (Number(b.cancelFee) > 0 ? " · 取消费 " + fmtMoney(b.cancelFee) + " " + (b.cancelFeeStatus || "") : ""));
           }
           detail.querySelector(".meta").textContent = meta.join("　");
+          /* v154：预约上的联系方式可改（管理者+医生）——改姓名/电话/邮箱走 updateBookingContact，
+             改完同步回病人资料库（名字是两边的同一身份标识）；只发改动过的字段。 */
+          if (!cancelled && !noshow && canDo("patients")) {
+            var contactRow = document.createElement("div");
+            contactRow.className = "pay-row";
+            contactRow.style.flexWrap = "wrap";
+            var bkNameInput = document.createElement("input");
+            bkNameInput.type = "text";
+            bkNameInput.value = b.name || "";
+            bkNameInput.placeholder = "姓名";
+            bkNameInput.setAttribute("aria-label", "预约病人姓名");
+            bkNameInput.className = "bk-contact-input";
+            var bkPhoneInput = document.createElement("input");
+            bkPhoneInput.type = "tel";
+            bkPhoneInput.value = b.phone || "";
+            bkPhoneInput.placeholder = "电话";
+            bkPhoneInput.setAttribute("aria-label", "预约病人电话");
+            bkPhoneInput.className = "bk-contact-input";
+            var bkEmailInput = document.createElement("input");
+            bkEmailInput.type = "email";
+            bkEmailInput.value = b.email || "";
+            bkEmailInput.placeholder = "邮箱";
+            bkEmailInput.setAttribute("aria-label", "预约病人邮箱");
+            bkEmailInput.className = "bk-contact-input bk-contact-input-email";
+            var bkContactSave = document.createElement("button");
+            bkContactSave.type = "button";
+            bkContactSave.className = "pay-btn";
+            bkContactSave.textContent = "保存联系方式";
+            var bkContactMsg = document.createElement("span");
+            bkContactMsg.className = "reason";
+            bkContactSave.addEventListener("click", function () {
+              var nn = bkNameInput.value.trim();
+              var np = bkPhoneInput.value.trim();
+              var ne = bkEmailInput.value.trim();
+              if (!nn) { bkContactMsg.textContent = "请填姓名。"; return; }
+              if (ne && ne.indexOf("@") < 0) { bkContactMsg.textContent = "邮箱格式不对，请检查。"; return; }
+              if (np && np.replace(/\D/g, "").length < 7) { bkContactMsg.textContent = "电话格式不对，请检查。"; return; }
+              var body = { action: "updateBookingContact", bookingId: b.bookingId || b.id, sessionToken: getSession() };
+              if (nn !== (b.name || "")) body.newName = nn;
+              if (np !== (b.phone || "")) body.newPhone = np;
+              if (ne !== (b.email || "")) body.newEmail = ne;
+              if (!("newName" in body) && !("newPhone" in body) && !("newEmail" in body)) { bkContactMsg.textContent = "没有改动，不用保存。"; return; }
+              bkContactSave.disabled = true;
+              bkContactSave.textContent = "保存中…";
+              bkContactMsg.textContent = "";
+              apiPost(body).then(function (res) {
+                bkContactSave.disabled = false;
+                bkContactSave.textContent = "保存联系方式";
+                if (res && res.ok === true) {
+                  bkContactMsg.textContent = "已保存 ✓" + (res.patientSynced ? "（病人资料已同步）" : "（病人资料未找到，未同步）");
+                  /* 本单就是当前面板的病人时，面板身份跟着新值走，再重拉 */
+                  if (patientPanel.name === (b.name || "") || patientPanel.email === (b.email || "")) {
+                    if (nn !== (b.name || "")) patientPanel.name = nn;
+                    if (np !== (b.phone || "")) patientPanel.phone = np;
+                    if (ne !== (b.email || "")) patientPanel.email = ne;
+                    refreshPatientPanel();
+                  }
+                  refreshAdminData();
+                } else {
+                  bkContactMsg.textContent = "保存失败" + (res && res.error ? "：" + res.error : "，请再试一次。");
+                }
+              }).catch(function () {
+                bkContactSave.disabled = false;
+                bkContactSave.textContent = "保存联系方式";
+                bkContactMsg.textContent = "网络异常，联系方式没有保存，请再试一次。";
+              });
+            });
+            contactRow.appendChild(bkNameInput);
+            contactRow.appendChild(bkPhoneInput);
+            contactRow.appendChild(bkEmailInput);
+            contactRow.appendChild(bkContactSave);
+            contactRow.appendChild(bkContactMsg);
+            detail.querySelector(".meta").after(contactRow);
+          }
           /* v100-fix2：本单与最近预约都无主诉时，异步取问诊表 chiefComplaint 补页眉（按邮箱缓存一次；失败则保持“未填”）。 */
           if (!effComplaint && b.forms && b.forms.intake && b.forms.intake.formId) {
             (function (metaEl, metaArr, idx) {
