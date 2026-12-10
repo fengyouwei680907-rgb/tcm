@@ -3424,7 +3424,7 @@
           if (b.receiptNo) {
             var no = document.createElement("div");
             no.className = "pp-totals sub";
-            no.textContent = "单号 #" + b.receiptNo + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
+            no.textContent = "单号 #" + b.receiptNo + (b.receiptEmailed === "是" ? " · 已发送" : "");
             el.appendChild(no);
           }
           var cancelled = (b.status || "") === "已取消" || (b.status || "").toLowerCase() === "cancelled";
@@ -3439,7 +3439,7 @@
                 var feeRcBtn = document.createElement("button");
                 feeRcBtn.type = "button";
                 feeRcBtn.className = "pay-btn";
-                feeRcBtn.textContent = (b.receiptNo ? "取消费收据 #" + b.receiptNo : "取消费收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
+                feeRcBtn.textContent = (b.receiptNo ? "取消费收据 #" + b.receiptNo : "取消费收据") + (b.receiptEmailed === "是" ? " · 已发送" : "");
                 feeRcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
                 el.appendChild(feeRcBtn);
                 /* v98：取消费收据也能短信发（仅 fee 已收/豁免的收据档；fee 未收是发票，不显示短信按钮）。
@@ -3470,7 +3470,7 @@
               var rcBtn = document.createElement("button");
               rcBtn.type = "button";
               rcBtn.className = "pay-btn";
-              rcBtn.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
+              rcBtn.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发送" : "");
               rcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
               el.appendChild(rcBtn);
               /* v98：有手机号时加“短信发送收据”按钮（只对已付单；无电话不显示）。
@@ -5697,7 +5697,7 @@
             var rcBtn = document.createElement("button");
             rcBtn.type = "button";
             rcBtn.className = "pay-btn";
-            rcBtn.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
+            rcBtn.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发送" : "");
             rcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
             acts.appendChild(rcBtn);
           }
@@ -8300,7 +8300,7 @@
               var rcBtn2 = document.createElement("button");
               rcBtn2.type = "button";
               rcBtn2.className = "pay-btn";
-              rcBtn2.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
+              rcBtn2.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发送" : "");
               rcBtn2.addEventListener("click", function () { openReceipt(b.bookingId); });
               payRow.appendChild(rcBtn2);
             } else {
@@ -13154,7 +13154,7 @@
                 $("receipt-body").innerHTML = res.html || "";
                 receiptNoteLoaded = res.receiptNote || "";
                 $("receipt-note").value = receiptNoteLoaded;
-                if (!isInvoice && res.receiptEmailed === "是") $("receipt-status").textContent = "这张收据已经发过邮件给病人了。";
+                if (!isInvoice && res.receiptEmailed === "是") $("receipt-status").textContent = "这张收据已经发给病人了。";
                 /* v149：改入口只对已出收据的单（发票不显示；预付/坏账不显示）。付款明细优先取
                    getReceipt 回包（Version 91 起有 payments/payMethod 字段）；后端未部署时回包无此字段，
                    预填与守卫走本地副本兜底（receiptCurrentPayments_ / receiptCurrentPayMethod_）。 */
