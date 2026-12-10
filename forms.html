@@ -209,7 +209,7 @@
           insurance: "Insurance Information & Authorization"
         };
 
-        var state = { token: "", booking: null, formOptions: null, forms: {}, built: {}, savedContent: {} };
+        var state = { token: "", booking: null, formOptions: null, forms: {}, built: {}, savedContent: {}, isNewPatient: false };
         var $ = function (id) { return document.getElementById(id); };
 
         function showError(msg) {
@@ -768,11 +768,19 @@
           syncPainBlock_(card);
         }
 
+        /* v155：新病人只填 5 个表（病人资料、问诊表、治疗授权、隐私授权、保险授权）——
+           收费授权不在新病人待填表之列（预约前打勾同意爽约取消政策已覆盖，v129），
+           新病人不显示收费授权卡；老病人照常显示五张卡。 */
+        function visibleFormOrder() {
+          if (state.isNewPatient) return FORM_ORDER.filter(function (k) { return k !== "policies"; });
+          return FORM_ORDER;
+        }
+
         /* ---------- render cards ---------- */
         function renderCards() {
           var wrap = $("form-cards");
           wrap.innerHTML = "";
-          FORM_ORDER.forEach(function (key) {
+          visibleFormOrder().forEach(function (key) {
             var st = state.forms[key] || { done: false };
             var card = document.createElement("div");
             card.className = "card";
@@ -791,7 +799,7 @@
         function renderStatusList() {
           var ul = $("status-list");
           ul.innerHTML = "";
-          FORM_ORDER.forEach(function (key) {
+          visibleFormOrder().forEach(function (key) {
             var st = state.forms[key] || { done: false };
             var li = document.createElement("li");
             li.innerHTML = (st.done
@@ -959,6 +967,7 @@
             state.formOptions = cfg.formOptions;
             state.booking = st.booking;
             state.forms = st.forms || {};
+            state.isNewPatient = st.isNewPatient === true; /* v155：新病人隐藏收费授权卡 */
             var b = st.booking;
             $("intro-line").textContent = (b.name || "") + " · " + (b.clinic || "") + " · " +
               (b.date || "") + " " + (b.start || "") + " · " + (b.type || "");
@@ -966,7 +975,7 @@
             renderCards();
             renderStatusList();
             // Fetch already-submitted forms now, so "View / update" opens prefilled
-            var doneKeys = FORM_ORDER.filter(function (k) { return state.forms[k] && state.forms[k].done; });
+            var doneKeys = visibleFormOrder().filter(function (k) { return state.forms[k] && state.forms[k].done; });
             doneKeys.forEach(function (k) {
               apiGet("formContent", { token: state.token, formType: k }).then(function (r) {
                 if (r && r.ok === true && r.form) state.savedContent[k] = r.form;

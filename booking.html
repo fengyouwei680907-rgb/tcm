@@ -429,6 +429,7 @@
         <p style="font-size:14.5px;">Need to reschedule or cancel? <a id="manage-link" href="#" target="_blank" rel="noopener">Manage my booking</a><br />
         <span style="color:var(--ink-soft);font-size:13px;">Or call the clinic.</span></p>
         <p id="forms-line" class="hidden" style="font-size:14.5px;">Before your visit, please complete your <a id="forms-link" href="#" target="_blank" rel="noopener">patient forms (intake &amp; consent)</a> — each form only needs to be done once.</p>
+        <p id="forms-missing-line" class="hidden" style="font-size:14.5px;"></p>
 
         <h3 style="margin:18px 0 4px;font-size:16px;">What happens next:</h3>
         <ol class="flow-list">
@@ -1483,7 +1484,11 @@
             submitBtn.disabled = true;
           }
         }
-        $("f-consent").addEventListener("change", updateSummary);
+        /* v155：记录打勾时刻（epoch 毫秒）——后端写入收费授权的同意时间；取消勾选则清空。 */
+        $("f-consent").addEventListener("change", function () {
+          state.consentAgreedAt = $("f-consent").checked ? Date.now() : null;
+          updateSummary();
+        });
 
         /* ---------- submit: POST book ---------- */
         var form = $("book-form");
@@ -1523,7 +1528,8 @@
             date: state.dateISO, start: state.slot,
             name: name, phone: phone, email: email, complaint: complaint,
             gender: gender, age: age,
-            consentAgreed: true, consentSignature: consentSignature
+            /* v155：打勾时刻（epoch 毫秒；后端写入收费授权的同意时间；没传用建单时间兜底） */
+            consentAgreed: true, consentAgreedAt: state.consentAgreedAt || null, consentSignature: consentSignature
           };
           /* v134：建单幂等键——每次提交生成一个 UUID，随请求发 idempotencyKey；遇 busy_retry
              重试时同一提交带同一个 key（apiPost 原样重发同一 body），后端凭 key 去重、不重复建单。 */
@@ -1656,6 +1662,32 @@
           if (formsUrl) {
             $("forms-link").href = formsUrl;
             $("forms-line").classList.remove("hidden");
+          }
+
+          /* v155：老病人再约缺表软提示（用户 2026-12-10 定）——核对 5 个表（病人资料、
+             问诊表、治疗授权、隐私授权、保险授权）缺哪些，确认页提醒一次请病人抽空填全；
+             不硬性要求：不填也能约，绝不拦预约、不弹窗、不设为前置条件。只对老病人
+             （isFirstVisit === false）查；新病人按新标准走正常填表流程，不另提示。 */
+          if (state.isFirstVisit === false && formsUrl) {
+            var formToken = res.token || "";
+            if (!formToken && manageUrl) { var tm = /[?&]token=([^&]+)/.exec(manageUrl); if (tm) formToken = decodeURIComponent(tm[1]); }
+            if (formToken) {
+              apiGet("formStatus", { token: formToken }).then(function (st) {
+                if (!st || st.ok !== true) return;
+                var names = { intake: "intake form", "consent-treatment": "treatment consent", "consent-privacy": "privacy consent", insurance: "insurance authorization" };
+                var missing = [];
+                Object.keys(names).forEach(function (k) {
+                  if (!st.forms || !st.forms[k] || !st.forms[k].done) missing.push(names[k]);
+                });
+                if (!missing.length) return;
+                var line = $("forms-missing-line");
+                line.innerHTML = "Welcome back! We noticed a few forms from earlier visits are still missing — " +
+                  "please complete them when you can: " + missing.join(", ") + ". " +
+                  'Use the <a href="' + formsUrl + '" target="_blank" rel="noopener">patient forms</a> link above. ' +
+                  "Your booking is confirmed either way.";
+                line.classList.remove("hidden");
+              }).catch(function () { /* 查不到不阻塞、不提示 */ });
+            }
           }
 
           /* v126：没留邮箱时不发确认邮件——藏起邮件预览区，改写“接下来”两条（确认邮件相关）。 */

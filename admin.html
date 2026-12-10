@@ -831,6 +831,8 @@
               <button type="button" class="unified-nav-item" data-section="history">预约记录</button>
               <button type="button" class="unified-nav-item" data-section="billing">发票收据</button>
               <button type="button" class="unified-nav-item" data-section="email">邮件记录</button>
+              <button type="button" class="unified-nav-item" data-section="sms">短信记录</button>
+              <button type="button" class="unified-nav-item" data-section="statement">对账单</button>
             </nav>
             <div class="unified-main">
               <div class="unified-section" data-section="appt" id="unified-detail"></div>
@@ -843,6 +845,8 @@
               <div class="unified-section hidden" data-section="history" id="unified-history"></div>
               <div class="unified-section hidden" data-section="billing" id="unified-billing"></div>
               <div class="unified-section hidden" data-section="email" id="unified-email"></div>
+              <div class="unified-section hidden" data-section="sms" id="unified-sms"></div>
+              <div class="unified-section hidden" data-section="statement" id="unified-statement"></div>
             </div>
             <aside class="unified-side" id="unified-side"></aside>
           </div>
@@ -1634,6 +1638,12 @@
               <input type="checkbox" id="ab-notify" checked style="width:auto;" /> 通知病人（发确认邮件/短信）
             </label>
           </div>
+          <!-- v155：代约时确认病人已同意取消/爽约政策——打勾后收费授权自动写入（后端 recordPolicyConsent_）；不打勾不写、不挡代约 -->
+          <div class="field">
+            <label style="display:flex;align-items:center;gap:6px;font-weight:400;">
+              <input type="checkbox" id="ab-policy" style="width:auto;" /> 病人已同意取消/爽约政策（打勾后收费授权自动写入）
+            </label>
+          </div>
           <div class="two-col">
             <div class="field ab-suggest-field">
               <label for="ab-name">病人姓名 Name *</label>
@@ -1802,7 +1812,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v154";
+        var APP_VERSION = "v155";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -3557,6 +3567,204 @@
           note.textContent = "已发送只表示 Gmail 已接手，不等于对方一定收到；已打开靠邮件里的追踪像素，病人不加载图片时看不到打开记录；只有已退回能证明没送到。收据邮件里没有链接，所以收据一般不会显示已点链接；只记 v120 上线之后发的收据，之前的收据没有记录。";
           el.appendChild(note);
         }
+        /* ---------- v155：统一页面——病人短信记录（第七区；与邮件记录同级） ----------
+           内容与旧病人资料区短信折叠区同一份（smsLog 接口、表列、姓名过滤、说明文字、
+           送达回执提示均照搬）；点开该区时才拉（lazy-load），按病人身份缓存；权限与
+           邮件记录一致（管理者+前台，canDo("smsLog")；医生看不到时按钮藏掉、不拉数据）。 */
+        var unifiedSmsRows = null, unifiedSmsTotal = 0, unifiedSmsFor = "";
+        function renderUnifiedSmsLog() {
+          var el = $("unified-sms");
+          if (!el) return;
+          var btn = document.querySelector('#unified-page .unified-nav-item[data-section="sms"]');
+          if (!canDo("smsLog")) { if (btn) btn.classList.add("hidden"); el.innerHTML = ""; return; }
+          if (btn) btn.classList.remove("hidden");
+          el.innerHTML = "";
+          var d = patientPanel.data;
+          var pt = (d && d.patient) || null;
+          var myPhone = (pt && pt.phone) || patientPanel.phone || "";
+          var myEmail = (pt && pt.email) || patientPanel.email || "";
+          var myName = (pt && pt.name) || patientPanel.name || "";
+          var myKey = patientCacheKey(myEmail, myPhone, myName);
+          var h = document.createElement("h3");
+          h.textContent = "短信记录";
+          el.appendChild(h);
+          var note = document.createElement("p");
+          note.className = "pp-totals sub";
+          note.textContent = "短信没有已读回执。已发送 = Twilio 已接手；已送达 = 运营商回执；已点链接 = 病人点了短信里的管理链接，一定看过；没显示送达/点击 ≠ 没看。";
+          el.appendChild(note);
+          var box = document.createElement("div");
+          el.appendChild(box);
+          if (!myPhone && !myEmail) {
+            box.innerHTML = '<p class="empty">该病人没有电话，无法发送短信。</p>';
+            return;
+          }
+          if (unifiedSmsFor === myKey && unifiedSmsRows) { renderUnifiedSmsLogRows(box, unifiedSmsRows, unifiedSmsTotal, myName); return; }
+          box.innerHTML = '<p class="empty">正在查…</p>';
+          apiGet("smsLog", { q: myPhone || myEmail, limit: 100, sessionToken: getSession() }).then(function (res) {
+            if (patientCacheKey((patientPanel.data && patientPanel.data.patient || {}).email || patientPanel.email, (patientPanel.data && patientPanel.data.patient || {}).phone || patientPanel.phone, (patientPanel.data && patientPanel.data.patient || {}).name || patientPanel.name) !== myKey) return; /* v112：病人已换人，丢弃旧响应 */
+            if (!res || res.ok !== true) { box.innerHTML = '<p class="empty">加载失败，请重试。</p>'; return; }
+            unifiedSmsRows = res.rows || []; unifiedSmsTotal = res.total || 0; unifiedSmsFor = myKey;
+            renderUnifiedSmsLogRows(box, unifiedSmsRows, unifiedSmsTotal, myName);
+          }).catch(function () {
+            if (patientCacheKey((patientPanel.data && patientPanel.data.patient || {}).email || patientPanel.email, (patientPanel.data && patientPanel.data.patient || {}).phone || patientPanel.phone, (patientPanel.data && patientPanel.data.patient || {}).name || patientPanel.name) !== myKey) return; /* v112 */
+            box.innerHTML = '<p class="empty">网络异常，短信记录没能加载出来，请刷新重试。</p>';
+          });
+        }
+        function renderUnifiedSmsLogRows(box, rows, total, myName) {
+          box.innerHTML = "";
+          /* 共用家庭电话时只显示姓名相符的行（姓名未知时不过滤） */
+          var shown = [], hiddenOther = 0;
+          rows.forEach(function (r) {
+            if (myName && r.name && r.name !== myName) { hiddenOther++; return; }
+            shown.push(r);
+          });
+          var count = document.createElement("div");
+          count.className = "pp-totals";
+          count.textContent = total
+            ? ("共 " + total + " 条" + (rows.length < total ? "，只显示最新 " + rows.length + " 条" : "") + "。")
+            : "还没有短信记录（只记新系统上线后发的短信）。";
+          box.appendChild(count);
+          if (shown.length) {
+            var table = document.createElement("table");
+            table.className = "mail-table";
+            var thead = document.createElement("thead");
+            var hr = document.createElement("tr");
+            ["发送时间", "类型", "收件电话", "状态", "送达时间", "点击时间"].forEach(function (col) {
+              var th = document.createElement("th");
+              th.textContent = col;
+              hr.appendChild(th);
+            });
+            thead.appendChild(hr);
+            table.appendChild(thead);
+            var tbody = document.createElement("tbody");
+            shown.forEach(function (r) {
+              var tr = document.createElement("tr");
+              function cell(text) {
+                var td = document.createElement("td");
+                td.textContent = text || "—";
+                return td;
+              }
+              tr.appendChild(cell(r.sentAt));
+              tr.appendChild(cell(r.kind));
+              tr.appendChild(cell(r.phone));
+              var stTd = document.createElement("td");
+              var badge = document.createElement("span");
+              badge.className = "mail-status " + mailStatusClass(r.status);
+              badge.textContent = r.status || "";
+              stTd.appendChild(badge);
+              tr.appendChild(stTd);
+              tr.appendChild(cell(r.deliveredAt));
+              tr.appendChild(cell(r.clickedAt));
+              tbody.appendChild(tr);
+            });
+            table.appendChild(tbody);
+            box.appendChild(table);
+          }
+          if (hiddenOther) {
+            var hideNote = document.createElement("p");
+            hideNote.className = "pp-totals sub";
+            hideNote.textContent = "同电话其他姓名的短信 " + hiddenOther + " 条（已隐藏）。";
+            box.appendChild(hideNote);
+          }
+          if (shown.length && shown.every(function (r) { return r.status === "已发送"; })) {
+            var waitNote = document.createElement("p");
+            waitNote.className = "pp-totals sub";
+            waitNote.textContent = "送达状态要等 Twilio 回执，刚发出的短信先只显示已发送。";
+            box.appendChild(waitNote);
+          }
+        }
+        /* ---------- v155：统一页面——对账单（第八区，最下面；与发票收据同权限） ----------
+           内容与旧病人资料区 Statement 折叠区同一份（起止日期、按年份、生成对账单、
+           renderStatement 表格、打印/发邮件均照搬；数据源同为该病人全部预约）。
+           权限与发票收据一致（管理者+前台，canDo("pay")；医生看不到时按钮藏掉、不生成）。
+           生成结果存 patientPanel.stmt（与旧折叠区同键）；换病人时重置为默认起止。 */
+        var unifiedStmtFor = "";
+        function renderUnifiedStatement() {
+          var el = $("unified-statement");
+          if (!el) return;
+          var btn = document.querySelector('#unified-page .unified-nav-item[data-section="statement"]');
+          if (!canDo("pay")) { if (btn) btn.classList.add("hidden"); el.innerHTML = ""; return; }
+          if (btn) btn.classList.remove("hidden");
+          var d = patientPanel.data;
+          var pt = (d && d.patient) || null;
+          var list = (d && d.appointments) || [];
+          var myKey = patientCacheKey((pt && pt.email) || patientPanel.email, (pt && pt.phone) || patientPanel.phone, (pt && pt.name) || patientPanel.name);
+          el.innerHTML = "";
+          var h = document.createElement("h3");
+          h.textContent = "对账单";
+          el.appendChild(h);
+          var stmtRow = document.createElement("div");
+          stmtRow.className = "pay-row";
+          stmtRow.style.marginTop = "0";
+          var today = todayToronto();
+          var fromInput = document.createElement("input");
+          fromInput.type = "date";
+          fromInput.id = "stmt-from";
+          fromInput.setAttribute("aria-label", "开始日期");
+          stmtRow.appendChild(fromInput);
+          var toLab = document.createElement("span");
+          toLab.textContent = "至";
+          stmtRow.appendChild(toLab);
+          var toInput = document.createElement("input");
+          toInput.type = "date";
+          toInput.id = "stmt-to";
+          toInput.setAttribute("aria-label", "结束日期");
+          stmtRow.appendChild(toInput);
+          /* v65：按年份开对账单（2021 年至今，每年一单）——选年填整年起止并直接生成；手动改日期则清空年份选择 */
+          var yearSel = document.createElement("select");
+          yearSel.id = "stmt-year";
+          yearSel.setAttribute("aria-label", "按年份选择");
+          var yearOpt0 = document.createElement("option");
+          yearOpt0.value = "";
+          yearOpt0.textContent = "按年份";
+          yearSel.appendChild(yearOpt0);
+          for (var yy = 2021; yy <= +today.slice(0, 4); yy++) {
+            var yo = document.createElement("option");
+            yo.value = String(yy);
+            yo.textContent = yy + "年";
+            yearSel.appendChild(yo);
+          }
+          stmtRow.appendChild(yearSel);
+          var genBtn = document.createElement("button");
+          genBtn.type = "button";
+          genBtn.className = "pay-btn";
+          genBtn.textContent = "生成对账单";
+          stmtRow.appendChild(genBtn);
+          el.appendChild(stmtRow);
+          var stmtOut = document.createElement("div");
+          el.appendChild(stmtOut);
+          function generateStatement() {
+            var from = fromInput.value;
+            var to = toInput.value;
+            if (!from || !to || to < from) { showError("请选一个正确的起止日期。"); return; }
+            var rows = list.filter(function (b) { return b.date >= from && b.date <= to; });
+            var st = sumPatientSpending(rows);
+            patientPanel.stmt = { from: from, to: to, rows: rows, totals: st };
+            renderStatement(stmtOut, pt, from, to, rows, st);
+          }
+          genBtn.addEventListener("click", generateStatement);
+          yearSel.addEventListener("change", function () {
+            var y = yearSel.value;
+            if (!y) return;
+            fromInput.value = y + "-01-01";
+            toInput.value = y + "-12-31";
+            generateStatement();
+          });
+          fromInput.addEventListener("change", function () { yearSel.value = ""; });
+          toInput.addEventListener("change", function () { yearSel.value = ""; });
+          /* 换病人时重置为默认起止（今年 1 月 1 日至今）并自动生成；同一病人重渲染时
+             恢复上次选的起止与结果（旧折叠区每次重渲染都丢自选范围，v155 改为保留）。 */
+          if (unifiedStmtFor !== myKey || !patientPanel.stmt) {
+            unifiedStmtFor = myKey;
+            fromInput.value = today.slice(0, 4) + "-01-01";
+            toInput.value = today;
+            generateStatement();
+          } else {
+            fromInput.value = patientPanel.stmt.from;
+            toInput.value = patientPanel.stmt.to;
+            renderStatement(stmtOut, pt, patientPanel.stmt.from, patientPanel.stmt.to, patientPanel.stmt.rows, patientPanel.stmt.totals);
+          }
+        }
         /* ---------- v100：预约记录（病人维度；过去与未来分组，功能一致） ---------- */
         var historySelected = {}; /* v100：预约记录勾选（bookingId → true/false；默认全选） */
         var historySelectedKey = "";
@@ -3690,6 +3898,17 @@
             el.appendChild(empty);
           }
         }
+        /* v155：新老病人区分——任一预约号 H 开头（旧 ClinicSense 记录）即老病人，按老标准不动；
+           全部预约都是 B 号（自建系统）或无预约的为新病人，只按新标准 5 个表
+           （病人资料、问诊表、治疗授权、隐私授权、保险授权；收费授权不在待填表之列）。 */
+        function ppIsNewPatient_(arr) {
+          var list = arr || [];
+          for (var i = 0; i < list.length; i++) {
+            var bid = String((list[i] && (list[i].bookingId || list[i].id)) || "");
+            if (bid.charAt(0) === "H") return false;
+          }
+          return true;
+        }
         function renderUnifiedSide() {
           var el = $("unified-side");
           if (!el) return;
@@ -3705,7 +3924,11 @@
           fBlock.appendChild(fh);
           var fs = document.createElement("div");
           fs.className = "form-status";
+          /* v155：新病人不显示“收费授权”标签（收费授权不在新病人待填表之列，预约前打勾已覆盖；
+             也不让从侧栏给新病人建收费授权表）；老病人照常显示。 */
+          var sideIsNew = ppIsNewPatient_((patientPanel.data && patientPanel.data.appointments) || []);
           [["intake", "问诊表"], ["consent-treatment", "治疗同意"], ["consent-privacy", "隐私同意"], ["policies", "收费授权"], ["insurance", "保险授权"]].forEach(function (fl) {
+            if (sideIsNew && fl[0] === "policies") return;
             var st = (b.forms && b.forms[fl[0]]) || { done: false };
             /* v136：未提交项也按角色渲染成按钮，点开与 FORMS 表同一个 openBlankForm；
                问诊表/三同意书须 canDo("patients")（管理者/医生），保险授权
@@ -3793,6 +4016,8 @@
           renderUnifiedBilling();
           renderUnifiedHistory(); /* v100：预约记录（五区之一） */
           renderUnifiedEmailLog(); /* v120：邮件记录（六区之一） */
+          renderUnifiedSmsLog(); /* v155：短信记录（七区之一；从病人资料区移出，与邮件记录同级） */
+          renderUnifiedStatement(); /* v155：对账单（八区之一；从病人资料区移出） */
           renderUnifiedSide();
         }
         /* v79：四区导航切换（只切显示，不动数据） */
@@ -4782,6 +5007,8 @@
             email: email, complaint: $("ab-complaint").value,
             referralSource: abReferralSource, referrer: abReferrer,
             consentSignature: abSignature,
+            /* v155：代约时病人已同意取消/爽约政策（工作人员确认后打勾；打勾后收费授权自动写入） */
+            policyAgreed: $("ab-policy").checked,
             override: abOverride, notify: $("ab-notify").checked
           }).then(function (res) {
             btn.disabled = false;
@@ -5177,7 +5404,7 @@
             }
             patientDetailCacheSet(email, res, phone, name); /* v74：拉回来顺带更新缓存 */
             /* v154：先按旧病人行快照正在编辑未存的输入值，再更新数据重渲染（重渲染会恢复快照，不冲掉正在输入的内容） */
-            var keepEdits = ppDirtyContactEdits_((patientPanel.data && patientPanel.data.patient) || null);
+            var keepEdits = ppDirtyContactEdits_(patientPanel.data);
             patientPanel.data = res;
             renderPatientPanel(res, keepEdits);
             patchBookingsFromPanel(res.appointments || []);
@@ -5727,6 +5954,8 @@
            成功显示“已保存 ✓”，800ms 后重拉病人面板（保险区与保险授权表单都显示新值）。 */
         function savePatientInsurance() {
           var pt = (patientPanel.data && patientPanel.data.patient) || null;
+          /* v155：保险旧值改读顶层 res.insurance（后端 v95.4 起 patient 里不再含保险键）。 */
+          var ins = (patientPanel.data && patientPanel.data.insurance) || {};
           /* v150：没邮箱但有电话的病人也能存保险（后端 updateInsurance 已支持按电话存）。
              v154：身份按病人实际联系方式算——预约行没邮箱没电话时，用病人表里的邮箱/电话兜底。 */
           var idEmail = patientPanel.email || (pt && pt.email) || "";
@@ -5748,7 +5977,10 @@
           var directBill = val("directBilling");
           var holderFirst = val("planMemberFirstName");
           var holderLast = val("planMemberLastName");
-          var holderName = (holderFirst || holderLast) ? (holderFirst + " " + holderLast).trim() : (pt.policyholderName || "");
+          /* v155 顺手修：前台“持有人”输入框（data-pp-ins="policyholderName"）改了保存时不生效——
+             旧代码只读姓/名两个输入框，前台没有这两框时恒取旧值，改持有人姓名被静默丢掉；
+             现姓/名都空时先读 policyholderName 输入框的值，再沿用旧值。 */
+          var holderName = (holderFirst || holderLast) ? (holderFirst + " " + holderLast).trim() : (val("policyholderName") || ins.policyholderName || "");
           var holderRel = val("policyholderRelationship");
           var holderDob = val("policyholderDob");
           var authEl = $("pp-ins-authorized");
@@ -5757,7 +5989,7 @@
             if (!company) return fail("请填保险公司。");
             /* v145：管理端不卡会员号——只填公司名就能存，新老病人同口径；病人端仍须按规矩填号，由后端卡。 */
           }
-          if (!authorized && !pt.hasInsuranceForm) return fail("新建保险授权须勾选直接理赔授权。");
+          if (!authorized && !ins.hasInsuranceForm) return fail("新建保险授权须勾选直接理赔授权。");
           var btn = $("pp-ins-save");
           btn.disabled = true;
           btn.textContent = "保存中…";
@@ -5802,31 +6034,32 @@
            快照口径与保存口径一致：一般信息行按 ppContactOldValue_ 比，保险行按
            ppInsOldValue_（下拉长文案/持有人姓名字段拆分与渲染口径一致）比；
            直接理赔授权勾选框按渲染时的默认勾选状态比。 */
-        function ppInsOldValue_(pt, key) {
-          if (!pt) return "";
-          if (key === "insuranceCompany") return String(pt.insuranceCompany || pt.insurer || "").trim();
-          if (key === "hasInsurance") return insYesNoLong_(pt.hasInsurance, "has");
-          if (key === "directBilling") return insYesNoLong_(pt.directBilling, "direct");
-          if (key === "planMemberFirstName") { var sp1 = splitHolderName_(pt.policyholderName); return String(pt.planMemberFirstName || sp1.first || "").trim(); }
-          if (key === "planMemberLastName") { var sp2 = splitHolderName_(pt.policyholderName); return String(pt.planMemberLastName || sp2.last || "").trim(); }
-          if (key === "policyholderRelationship") return String(pt.policyholderRelationship || "Self").trim();
+        function ppInsOldValue_(ins, key) {
+          if (!ins) return "";
+          if (key === "insuranceCompany") return String(ins.insuranceCompany || "").trim();
+          if (key === "hasInsurance") return insYesNoLong_(ins.hasInsurance, "has");
+          if (key === "directBilling") return insYesNoLong_(ins.directBilling, "direct");
+          if (key === "planMemberFirstName") { var sp1 = splitHolderName_(ins.policyholderName); return String(ins.planMemberFirstName || sp1.first || "").trim(); }
+          if (key === "planMemberLastName") { var sp2 = splitHolderName_(ins.policyholderName); return String(ins.planMemberLastName || sp2.last || "").trim(); }
+          if (key === "policyholderRelationship") return String(ins.policyholderRelationship || "Self").trim();
           if (key === "insuranceCompanyOther") return "";
-          return String(pt[key] == null ? "" : pt[key]).trim();
+          return String(ins[key] == null ? "" : ins[key]).trim();
         }
-        function ppDirtyContactEdits_(pt) {
+        function ppDirtyContactEdits_(data) {
           var keep = { contact: {}, ins: {}, authorized: null };
-          var old = pt || {};
+          var old = (data && data.patient) || {};
+          var oldIns = (data && data.insurance) || {};
           document.querySelectorAll("[data-pp-contact]").forEach(function (el) {
             var k = el.getAttribute("data-pp-contact");
             if (el.value.trim() !== ppContactOldValue_(old, k)) keep.contact[k] = el.value;
           });
           document.querySelectorAll("[data-pp-ins]").forEach(function (el) {
             var k2 = el.getAttribute("data-pp-ins");
-            if (el.value.trim() !== ppInsOldValue_(old, k2)) keep.ins[k2] = el.value;
+            if (el.value.trim() !== ppInsOldValue_(oldIns, k2)) keep.ins[k2] = el.value;
           });
           var authBox = document.getElementById("pp-ins-authorized");
           if (authBox) {
-            var defChecked = old.hasInsuranceForm ? old.authorized === true : true;
+            var defChecked = oldIns.hasInsuranceForm ? oldIns.authorized === true : true;
             if (authBox.checked !== defChecked) keep.authorized = authBox.checked;
           }
           return keep;
@@ -5921,11 +6154,7 @@
           var infoFold = ppFoldSection("info", "病人信息", ((pt && pt.name) || patientPanel.name || "") + (infoPhone ? " · " + infoPhone : ""));
           var grid = document.createElement("div");
           grid.className = "pp-grid";
-          /* v117：原地直接改（用户 2026-12-07 定：不用编辑按钮进弹窗）。保险行带第三个元素（字段键）；
-             管理者/医生/前台看到的是输入框，改完点网格下的“保存保险信息”（v136：医生也可改保险授权）；
-             v154：可改门控按病人实际联系方式算——预约行没邮箱没电话、但病人表里有电话/邮箱时也能改
-             （后端 updateInsurance 按电话+姓名也能定位）；病人不在资料表里时不给改。 */
-          var insEditable = canDo("insuranceEdit") && !!((patientPanel.email || (pt && pt.email) || patientPanel.phone || (pt && pt.phone))) && !!pt;
+          /* v155：保险行已移出本区（见下面“保险授权”区）；本区只剩一般信息行（第四个元素为字段键）。 */
           /* v130：姓名/电话/邮箱原地改（管理者+医生；前台只读）。只对资料表里已有的病人放开，
              没进资料表（pt 为空）的不给改——身份（邮箱/姓名）对不上时后端无法定位病人行。
              v153：一般信息全部行都可改（姓名/生日/性别/婚姻/职业/就业/地址/城市/省/国家/邮编/
@@ -5933,15 +6162,13 @@
           var contactEditable = canDo("patients") && !!pt;
           var rows;
           if (state.role === "前台") {
-            /* v96：前台也能看保险信息（用户令：点开病人名显示保险公司/保险号/团体号）；
-               v99：前台也看持有人姓名/关系/生日（报保险/直付时要用到）。 */
-            rows = [["姓名", pt && pt.name], ["电话", pt && pt.phone], ["邮箱", pt && pt.email], ["保险公司", (pt && (pt.insuranceCompany || pt.insurer)), "insuranceCompany"], ["保险号", pt && pt.memberNumber, "memberNumber"], ["团体号", pt && pt.groupNumber, "groupNumber"], ["持有人", pt && pt.policyholderName, "policyholderName"], ["与持有人关系", pt && pt.policyholderRelationship, "policyholderRelationship"], ["持有人生日", pt && pt.policyholderDob, "policyholderDob"], ["推荐人", pt && pt.referrer]];
+            /* v155：前台只见姓名/电话/邮箱/推荐人；保险信息不在病人信息区，改去“保险授权”区看（v95.4）。 */
+            rows = [["姓名", pt && pt.name], ["电话", pt && pt.phone], ["邮箱", pt && pt.email], ["推荐人", pt && pt.referrer]];
           } else if (pt) {
             /* v128：管理者/医生行——按 ClinicSense CONTACT 顺序展开全部联系方式字段；
                v153：一般信息行全部可改（原地直接改，规范键；生日/家庭医生/紧急联系人姓名
-               按规范键读，旧键兜底；年龄与累计预约仍只读；保险区键名统一为 insuranceCompany）。
-               旧病人没有姓/名拆分时，持有人姓/名按 policyholderName 第一个空格拆显示。 */
-            var holderSplit = splitHolderName_(pt.policyholderName);
+               按规范键读，旧键兜底；年龄与累计预约仍只读）。
+               v155：保险行已移出本区（见下面“保险授权”区），本区只剩一般信息。 */
             rows = [
               ["姓名", pt.name, null, "name"], ["名", pt.firstName, null, "firstName"], ["姓", pt.lastName, null, "lastName"],
               ["电话", pt.phone, null, "phone"], ["住宅电话", pt.homePhone, null, "homePhone"], ["工作电话", pt.workPhone, null, "workPhone"], ["邮箱", pt.email, null, "email"],
@@ -5952,11 +6179,6 @@
               ["紧急联系人姓名", pt.emergencyName || pt.emergencyContact, null, "emergencyName"],
               ["紧急联系人电话", pt.emergencyPhone, null, "emergencyPhone"], ["紧急联系人关系", pt.emergencyRelation, null, "emergencyRelation"],
               ["联系方式偏好", pt.communications, null, "communications"],
-              ["保险公司", pt.insuranceCompany || pt.insurer, "insuranceCompany"], ["保险号", pt.memberNumber, "memberNumber"],
-              ["团体号", pt.groupNumber, "groupNumber"],
-              ["有保险", pt.hasInsurance, "hasInsurance"], ["直接理赔", pt.directBilling, "directBilling"],
-              ["持有人名", pt.planMemberFirstName || holderSplit.first, "planMemberFirstName"], ["持有人姓", pt.planMemberLastName || holderSplit.last, "planMemberLastName"],
-              ["与持有人关系", pt.policyholderRelationship, "policyholderRelationship"], ["持有人生日", pt.policyholderDob, "policyholderDob"],
               ["提醒偏好", pt.reminderPref, null, "reminderPref"], ["推荐人", pt.referrer, null, "referrer"], ["累计预约", pt.visitCount]
             ];
           } else {
@@ -5967,9 +6189,7 @@
             k.className = "k";
             k.textContent = kv[0] + "：";
             grid.appendChild(k);
-            if (insEditable && kv[2]) {
-              grid.appendChild(ppInsInput(kv[2], kv[1]));
-            } else if (contactEditable && kv[3]) {
+            if (contactEditable && kv[3]) {
               /* v130：一般信息行是输入框（data-pp-contact=规范键，供保存时取值）；年龄、累计预约等无键的行仍是只读文字 */
               grid.appendChild(ppContactInput(kv[3], kv[1]));
             } else {
@@ -5979,37 +6199,6 @@
             }
           });
           infoFold.body.appendChild(grid);
-          if (insEditable) {
-            /* 直接理赔授权勾选：已有保险表单时按已存状态（可取消勾选撤销授权）；没有表单时默认勾选（新建仍须勾选） */
-            var authRow = document.createElement("label");
-            authRow.style.cssText = "display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14.5px;";
-            var authBox = document.createElement("input");
-            authBox.type = "checkbox";
-            authBox.id = "pp-ins-authorized";
-            authBox.checked = pt.hasInsuranceForm ? pt.authorized === true : true;
-            authRow.appendChild(authBox);
-            authRow.appendChild(document.createTextNode("直接理赔授权 Direct billing authorization"));
-            infoFold.body.appendChild(authRow);
-            var insSaveRow = document.createElement("div");
-            insSaveRow.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;";
-            var insSaveBtn = document.createElement("button");
-            insSaveBtn.type = "button";
-            insSaveBtn.className = "submit-btn";
-            insSaveBtn.id = "pp-ins-save";
-            insSaveBtn.textContent = "保存保险信息";
-            insSaveBtn.addEventListener("click", savePatientInsurance);
-            insSaveRow.appendChild(insSaveBtn);
-            var insErr = document.createElement("p");
-            insErr.className = "err";
-            insErr.id = "pp-ins-err";
-            insSaveRow.appendChild(insErr);
-            var insOk = document.createElement("p");
-            insOk.className = "ok-note";
-            insOk.id = "pp-ins-ok";
-            insOk.textContent = "已保存 ✓";
-            insSaveRow.appendChild(insOk);
-            infoFold.body.appendChild(insSaveRow);
-          }
           if (contactEditable) {
             /* v130：姓名/电话/邮箱的保存行（与保险保存行同款式；保险不可改时也单独显示） */
             var contactSaveRow = document.createElement("div");
@@ -6033,21 +6222,107 @@
             infoFold.body.appendChild(contactSaveRow);
           }
           body.appendChild(infoFold.section);
+          /* ---- v155：保险授权（折叠；保险信息只在这里，不在病人信息区） ----
+             数据来自 patientDetail 回包顶层 res.insurance（只读保险授权表，不读病人资料表
+             7 列旧值；后端 v95.4）。行数口径与旧信息区一致：前台 6 行（保险公司/保险号/
+             团体号/持有人/与持有人关系/持有人生日），管理者/医生 9 行（公司/号/团体号/
+             有保险/直接理赔/持有人名/持有人姓/关系/生日）。编辑走同一 updateInsurance；
+             门控不变（insuranceEdit：管理者+医生+前台；病人不在资料表里不给改）。
+             v155 顺手修：前台“持有人”输入框改了保存时不生效（savePatientInsurance 只读
+             planMemberFirstName/LastName，不读 policyholderName）——见 savePatientInsurance。 */
+          if (canDo("patients") || canDo("insuranceEdit")) {
+            var ins = (res && res.insurance) || {};
+            var insFold = ppFoldSection("insurance", "保险授权", ins.insuranceCompany || "");
+            var insGrid = document.createElement("div");
+            insGrid.className = "pp-grid";
+            /* v154：可改门控按病人实际联系方式算——预约行没邮箱没电话、但病人表里有电话/邮箱时也能改
+               （后端 updateInsurance 按电话+姓名也能定位）；病人不在资料表里时不给改。 */
+            var insEditable = canDo("insuranceEdit") && !!((patientPanel.email || (pt && pt.email) || patientPanel.phone || (pt && pt.phone))) && !!pt;
+            var insRows;
+            if (state.role === "前台") {
+              insRows = [["保险公司", ins.insuranceCompany, "insuranceCompany"], ["保险号", ins.memberNumber, "memberNumber"], ["团体号", ins.groupNumber, "groupNumber"], ["持有人", ins.policyholderName, "policyholderName"], ["与持有人关系", ins.policyholderRelationship, "policyholderRelationship"], ["持有人生日", ins.policyholderDob, "policyholderDob"]];
+            } else {
+              var insHolderSplit = splitHolderName_(ins.policyholderName);
+              insRows = [
+                ["保险公司", ins.insuranceCompany, "insuranceCompany"], ["保险号", ins.memberNumber, "memberNumber"],
+                ["团体号", ins.groupNumber, "groupNumber"],
+                ["有保险", ins.hasInsurance, "hasInsurance"], ["直接理赔", ins.directBilling, "directBilling"],
+                ["持有人名", ins.planMemberFirstName || insHolderSplit.first, "planMemberFirstName"], ["持有人姓", ins.planMemberLastName || insHolderSplit.last, "planMemberLastName"],
+                ["与持有人关系", ins.policyholderRelationship, "policyholderRelationship"], ["持有人生日", ins.policyholderDob, "policyholderDob"]
+              ];
+            }
+            insRows.forEach(function (kv) {
+              var k = document.createElement("span");
+              k.className = "k";
+              k.textContent = kv[0] + "：";
+              insGrid.appendChild(k);
+              if (insEditable && kv[2]) {
+                insGrid.appendChild(ppInsInput(kv[2], kv[1]));
+              } else {
+                var v = document.createElement("span");
+                v.textContent = (kv[1] === undefined || kv[1] === null || kv[1] === "") ? "—" : String(kv[1]);
+                insGrid.appendChild(v);
+              }
+            });
+            insFold.body.appendChild(insGrid);
+            if (insEditable) {
+              /* 直接理赔授权勾选：已有保险表单时按已存状态（可取消勾选撤销授权）；没有表单时默认勾选（新建仍须勾选） */
+              var authRow = document.createElement("label");
+              authRow.style.cssText = "display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14.5px;";
+              var authBox = document.createElement("input");
+              authBox.type = "checkbox";
+              authBox.id = "pp-ins-authorized";
+              authBox.checked = ins.hasInsuranceForm ? ins.authorized === true : true;
+              authRow.appendChild(authBox);
+              authRow.appendChild(document.createTextNode("直接理赔授权 Direct billing authorization"));
+              insFold.body.appendChild(authRow);
+              var insSaveRow = document.createElement("div");
+              insSaveRow.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;";
+              var insSaveBtn = document.createElement("button");
+              insSaveBtn.type = "button";
+              insSaveBtn.className = "submit-btn";
+              insSaveBtn.id = "pp-ins-save";
+              insSaveBtn.textContent = "保存保险信息";
+              insSaveBtn.addEventListener("click", savePatientInsurance);
+              insSaveRow.appendChild(insSaveBtn);
+              var insErr = document.createElement("p");
+              insErr.className = "err";
+              insErr.id = "pp-ins-err";
+              insSaveRow.appendChild(insErr);
+              var insOk = document.createElement("p");
+              insOk.className = "ok-note";
+              insOk.id = "pp-ins-ok";
+              insOk.textContent = "已保存 ✓";
+              insSaveRow.appendChild(insOk);
+              insFold.body.appendChild(insSaveRow);
+            }
+            body.appendChild(insFold.section);
+          }
           /* v154：一般资料区重建后，把快照里正在编辑未存的输入值写回去（其余字段跟新值走） */
           ppRestoreContactEdits_(keepEdits);
-          /* ---- v128：FORMS 表（ClinicSense FORMS 页式样：表名 + 最后更新日期，点开看内容） ----
-             五份后台表单派生八行（Contact / Reason For Visit / Health History / Health Conditions
-             都来自问诊表；Sensitive Area Consent ← 治疗同意；Consent & Policies ← 隐私同意；
-             Charge Authorization ← 收费授权；TELUS E-Claims Consent ← 保险授权）。
-             日期取该病人在全部预约里该类表单最近一次提交时间；管理者/医生见全部八行，
-             前台只见 TELUS E-Claims Consent（insurance）一行（v136：前台能补保险授权）。 */
+          /* ---- v128：FORMS 表（表名 + 最后更新日期，点开看内容） ----
+             v155：新老病人分流（用户 2026-12-10 定：老的执行老的、新的执行新标准）。
+             老病人（任一预约号 H 开头，有旧 CS 记录）：老标准不动——五份后台表单派生八行
+             （Contact / Reason For Visit / Health History / Health Conditions 都来自问诊表；
+             Sensitive Area Consent ← 治疗同意；Consent & Policies ← 隐私同意；
+             Charge Authorization ← 收费授权；TELUS E-Claims Consent ← 保险授权），
+             日期取该病人在全部预约里该类表单最近一次提交时间。
+             新病人（全部预约号 B 开头或无预约）：新标准——只显示新结构四张表（问诊表/
+             治疗授权/隐私授权/保险授权）；收费授权不在新病人待填表之列（预约前打勾同意
+             爽约取消政策已覆盖，v129），不列出；旧 intake form 的四行旧名（Reason For Visit /
+             Health History / Health Conditions / Contact）不再向新病人展示。数据只取
+             B 预约号的新行。原始旧行不删（2026-12-10 改定），病历组装后端不动。
+             管理者/医生见全部行，前台只见保险授权一行（v136：前台能补保险授权）。 */
           /* v154：FORMS 区不再要求病人已在资料表里——表单状态只来自各预约的 forms 数据，
              不在资料表里的病人（如只有名字的单）点开名字也要能看到问诊表与四份授权；
              空白表单入口走 patientPanel 身份，无邮箱时已有“补邮箱”提示。 */
           if (canDo("patients") || canDo("insuranceEdit")) {
             var formsFold = ppFoldSection("forms", "FORMS 表单", "");
+            var isNewPatient = ppIsNewPatient_(list);
             var latestForm = {};
             list.forEach(function (b) {
+              /* v155：新病人只取 B 预约号行的状态（旧行 H 开头不显示）；老病人全取。 */
+              if (isNewPatient && String(b.bookingId || b.id || "").charAt(0) !== "B") return;
               var fs = b.forms || {};
               Object.keys(fs).forEach(function (k) {
                 var st = fs[k];
@@ -6059,8 +6334,11 @@
             var formsHead = document.createElement("tr");
             ["表单", "最后更新"].forEach(function (hTxt) { var th = document.createElement("th"); th.textContent = hTxt; formsHead.appendChild(th); });
             formsTable.appendChild(formsHead);
-            [["Reason For Visit", "intake"], ["TELUS E-Claims Consent", "insurance"], ["Sensitive Area Consent", "consent-treatment"], ["Charge Authorization", "policies"], ["Consent & Policies", "consent-privacy"], ["Health Conditions", "intake"], ["Health History", "intake"], ["Contact", "intake"]].forEach(function (fr) {
-              /* v136：前台只渲染 TELUS E-Claims Consent（insurance）一行，其余七行跳过 */
+            var formRows = isNewPatient
+              ? [["问诊表", "intake"], ["治疗授权", "consent-treatment"], ["隐私授权", "consent-privacy"], ["保险授权", "insurance"]]
+              : [["Reason For Visit", "intake"], ["TELUS E-Claims Consent", "insurance"], ["Sensitive Area Consent", "consent-treatment"], ["Charge Authorization", "policies"], ["Consent & Policies", "consent-privacy"], ["Health Conditions", "intake"], ["Health History", "intake"], ["Contact", "intake"]];
+            formRows.forEach(function (fr) {
+              /* v136：前台只渲染保险授权一行，其余行跳过 */
               if (!canDo("patients") && fr[1] !== "insurance") return;
               var st = latestForm[fr[1]] || null;
               var tr = document.createElement("tr");
@@ -6105,112 +6383,6 @@
           }
           list.forEach(function (b) { apptFold.body.appendChild(buildPpAppt(b)); });
           body.appendChild(apptFold.section);
-          /* ---- v121：短信记录（折叠；只管理者+前台；展开时才拉） ---- */
-          if (canDo("smsLog")) {
-            var smsPhone = (pt && pt.phone) || (list[0] && list[0].phone) || "";
-            var smsFold = ppFoldSection("sms", "短信记录", "");
-            var smsNote = document.createElement("p");
-            smsNote.className = "pp-totals sub";
-            smsNote.textContent = "短信没有已读回执。已发送 = Twilio 已接手；已送达 = 运营商回执；已点链接 = 病人点了短信里的管理链接，一定看过；没显示送达/点击 ≠ 没看。";
-            smsFold.body.appendChild(smsNote);
-            var smsBox = document.createElement("div");
-            smsFold.body.appendChild(smsBox);
-            var smsLoaded = false;
-            function renderSmsLogRows(rows, total) {
-              smsBox.innerHTML = "";
-              /* 共用家庭电话时只显示姓名相符的行（姓名未知时不过滤） */
-              var myName = (pt && pt.name) || patientPanel.name || "";
-              var shown = [], hiddenOther = 0;
-              rows.forEach(function (r) {
-                if (myName && r.name && r.name !== myName) { hiddenOther++; return; }
-                shown.push(r);
-              });
-              var count = document.createElement("div");
-              count.className = "pp-totals";
-              count.textContent = total
-                ? ("共 " + total + " 条" + (rows.length < total ? "，只显示最新 " + rows.length + " 条" : "") + "。")
-                : (smsPhone ? "还没有短信记录（只记新系统上线后发的短信）。" : "该病人没有电话，无法发送短信。");
-              smsBox.appendChild(count);
-              if (shown.length) {
-                var table = document.createElement("table");
-                table.className = "mail-table";
-                var thead = document.createElement("thead");
-                var hr = document.createElement("tr");
-                ["发送时间", "类型", "收件电话", "状态", "送达时间", "点击时间"].forEach(function (col) {
-                  var th = document.createElement("th");
-                  th.textContent = col;
-                  hr.appendChild(th);
-                });
-                thead.appendChild(hr);
-                table.appendChild(thead);
-                var tbody = document.createElement("tbody");
-                shown.forEach(function (r) {
-                  var tr = document.createElement("tr");
-                  function cell(text) {
-                    var td = document.createElement("td");
-                    td.textContent = text || "—";
-                    return td;
-                  }
-                  tr.appendChild(cell(r.sentAt));
-                  tr.appendChild(cell(r.kind));
-                  tr.appendChild(cell(r.phone));
-                  var stTd = document.createElement("td");
-                  var badge = document.createElement("span");
-                  badge.className = "mail-status " + mailStatusClass(r.status);
-                  badge.textContent = r.status || "";
-                  stTd.appendChild(badge);
-                  tr.appendChild(stTd);
-                  tr.appendChild(cell(r.deliveredAt));
-                  tr.appendChild(cell(r.clickedAt));
-                  tbody.appendChild(tr);
-                });
-                table.appendChild(tbody);
-                smsBox.appendChild(table);
-              }
-              if (hiddenOther) {
-                var hideNote = document.createElement("p");
-                hideNote.className = "pp-totals sub";
-                hideNote.textContent = "同电话其他姓名的短信 " + hiddenOther + " 条（已隐藏）。";
-                smsBox.appendChild(hideNote);
-              }
-              if (shown.length && shown.every(function (r) { return r.status === "已发送"; })) {
-                var waitNote = document.createElement("p");
-                waitNote.className = "pp-totals sub";
-                waitNote.textContent = "送达状态要等 Twilio 回执，刚发出的短信先只显示已发送。";
-                smsBox.appendChild(waitNote);
-              }
-            }
-            function loadSmsLog() {
-              if (smsLoaded) return;
-              smsLoaded = true;
-              var myEmail = patientPanel.email;
-              /* v154：竞态守卫按完整身份比（邮箱+电话+名字）——只比邮箱时，两个只有名字的病人邮箱都是空串，旧响应会串到新病人身上。 */
-              var myKey = patientCacheKey(patientPanel.email, patientPanel.phone, patientPanel.name);
-              if (!smsPhone && !myEmail) {
-                smsBox.innerHTML = '<p class="empty">该病人没有电话，无法发送短信。</p>';
-                return;
-              }
-              smsBox.innerHTML = '<p class="empty">正在查…</p>';
-              apiGet("smsLog", { q: smsPhone || myEmail, limit: 100, sessionToken: getSession() }).then(function (res) {
-                if (patientCacheKey(patientPanel.email, patientPanel.phone, patientPanel.name) !== myKey) return; /* v112：病人已换人，丢弃旧响应 */
-                if (!res || res.ok !== true) {
-                  smsBox.innerHTML = '<p class="empty">加载失败，请重试。</p>';
-                  smsLoaded = false; /* 失败可重试：下次展开再拉 */
-                  return;
-                }
-                renderSmsLogRows(res.rows || [], res.total || 0);
-              }).catch(function () {
-                if (patientCacheKey(patientPanel.email, patientPanel.phone, patientPanel.name) !== myKey) return; /* v112 */
-                smsBox.innerHTML = '<p class="empty">网络异常，短信记录没能加载出来，请刷新重试。</p>';
-                smsLoaded = false;
-              });
-            }
-            smsFold.section.querySelector(".pp-fold-head").addEventListener("click", function () {
-              if (patientPanel.expanded["sms"]) loadSmsLog();
-            });
-            if (patientPanel.expanded["sms"]) loadSmsLog(); /* 建的时候已是展开态，直接拉 */
-            body.appendChild(smsFold.section);
-          }
           /* ---- 花费（折叠；后端算好的 totals 为准） ---- */
           var spendFold = ppFoldSection("spend", "花费", "未付 " + fmtMoney(totals.outstanding));
           var spendLine = document.createElement("div");
@@ -6223,70 +6395,6 @@
             (totals.cancelFees > 0 ? " · 取消费 " + fmtMoney(totals.cancelFees) + "（已收 " + fmtMoney(totals.cancelFeesPaid) + "）" : "");
           spendFold.body.appendChild(spendSub);
           body.appendChild(spendFold.section);
-          /* ---- Statement（折叠；任意时间段，默认今年至今） ---- */
-          var stmtFold = ppFoldSection("stmt", "Statement（对账单）", "默认今年至今");
-          var stmtRow = document.createElement("div");
-          stmtRow.className = "pay-row";
-          stmtRow.style.marginTop = "0";
-          var today = todayToronto();
-          var fromInput = document.createElement("input");
-          fromInput.type = "date";
-          fromInput.id = "stmt-from";
-          fromInput.value = today.slice(0, 4) + "-01-01";
-          fromInput.setAttribute("aria-label", "开始日期");
-          stmtRow.appendChild(fromInput);
-          var toLab = document.createElement("span");
-          toLab.textContent = "至";
-          stmtRow.appendChild(toLab);
-          var toInput = document.createElement("input");
-          toInput.type = "date";
-          toInput.id = "stmt-to";
-          toInput.value = today;
-          toInput.setAttribute("aria-label", "结束日期");
-          stmtRow.appendChild(toInput);
-          /* v65：按年份开对账单（2021 年至今，每年一单）——选年填整年起止并直接生成；手动改日期则清空年份选择 */
-          var yearSel = document.createElement("select");
-          yearSel.id = "stmt-year";
-          yearSel.setAttribute("aria-label", "按年份选择");
-          var yearOpt0 = document.createElement("option");
-          yearOpt0.value = "";
-          yearOpt0.textContent = "按年份";
-          yearSel.appendChild(yearOpt0);
-          for (var yy = 2021; yy <= +today.slice(0, 4); yy++) {
-            var yo = document.createElement("option");
-            yo.value = String(yy);
-            yo.textContent = yy + "年";
-            yearSel.appendChild(yo);
-          }
-          stmtRow.appendChild(yearSel);
-          var genBtn = document.createElement("button");
-          genBtn.type = "button";
-          genBtn.className = "pay-btn";
-          genBtn.textContent = "生成对账单";
-          stmtRow.appendChild(genBtn);
-          stmtFold.body.appendChild(stmtRow);
-          var stmtOut = document.createElement("div");
-          stmtFold.body.appendChild(stmtOut);
-          function generateStatement() {
-            var from = fromInput.value;
-            var to = toInput.value;
-            if (!from || !to || to < from) { showError("请选一个正确的起止日期。"); return; }
-            var rows = list.filter(function (b) { return b.date >= from && b.date <= to; });
-            var st = sumPatientSpending(rows);
-            patientPanel.stmt = { from: from, to: to, rows: rows, totals: st };
-            renderStatement(stmtOut, pt, from, to, rows, st);
-          }
-          genBtn.addEventListener("click", generateStatement);
-          yearSel.addEventListener("change", function () {
-            var y = yearSel.value;
-            if (!y) return;
-            fromInput.value = y + "-01-01";
-            toInput.value = y + "-12-31";
-            generateStatement();
-          });
-          fromInput.addEventListener("change", function () { yearSel.value = ""; });
-          toInput.addEventListener("change", function () { yearSel.value = ""; });
-          body.appendChild(stmtFold.section);
           /* ---- 管控（折叠；只给管理者，且病人须在资料表里） ---- */
           if (state.role === "管理者" && pt && res.inPatientTable) {
             var ctlFold = ppFoldSection("ctl", "网上预约管理",
