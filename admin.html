@@ -1522,6 +1522,7 @@
           <button type="button" class="day-btn" id="receipt-print" style="padding:12px 18px;">打印</button>
           <button type="button" class="day-btn" id="receipt-open-new" style="padding:12px 18px;">新窗口查看</button>
           <button type="button" class="day-btn" id="receipt-email" style="padding:12px 18px;">发邮件给病人</button>
+          <button type="button" class="day-btn" id="receipt-sms" style="padding:12px 18px;">短信发送收据</button>
         </div>
         <!-- v149：收据改金额 / 付款方式（只对已出收据的单；发票不显示）。点“修改金额 / 付款方式”展开表单，
              每笔付款改方式（下拉）与金额（数字），可增删笔数；保存调 updateReceiptPayments，收据号不动。 -->
@@ -3441,6 +3442,19 @@
                 feeRcBtn.textContent = (b.receiptNo ? "取消费收据 #" + b.receiptNo : "取消费收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
                 feeRcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
                 el.appendChild(feeRcBtn);
+                /* v98：取消费收据也能短信发（仅 fee 已收/豁免的收据档；fee 未收是发票，不显示短信按钮）。 */
+                if (bookingContact_(b.bookingId).phone) {
+                  var feeSmsBtn = document.createElement("button");
+                  feeSmsBtn.type = "button";
+                  feeSmsBtn.className = "pay-btn";
+                  feeSmsBtn.textContent = "短信发送收据";
+                  feeSmsBtn.addEventListener("click", function () {
+                    sendReceiptSms_(b.bookingId, function (sentTo) {
+                      feeSmsBtn.textContent = "已短信发到 " + sentTo;
+                    });
+                  });
+                  el.appendChild(feeSmsBtn);
+                }
               } else {
                 var feeInvBtn = document.createElement("button");
                 feeInvBtn.type = "button";
@@ -3458,6 +3472,19 @@
               rcBtn.textContent = (b.receiptNo ? "收据 #" + b.receiptNo : "收据") + (b.receiptEmailed === "是" ? " · 已发邮件" : "");
               rcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
               el.appendChild(rcBtn);
+              /* v98：有手机号时加“短信发送收据”按钮（只对已付单；无电话不显示）。 */
+              if (bookingContact_(b.bookingId).phone) {
+                var rcSmsBtn = document.createElement("button");
+                rcSmsBtn.type = "button";
+                rcSmsBtn.className = "pay-btn";
+                rcSmsBtn.textContent = "短信发送收据";
+                rcSmsBtn.addEventListener("click", function () {
+                  sendReceiptSms_(b.bookingId, function (sentTo) {
+                    rcSmsBtn.textContent = "已短信发到 " + sentTo;
+                  });
+                });
+                el.appendChild(rcSmsBtn);
+              }
             } else {
               var invBtn = document.createElement("button");
               invBtn.type = "button";
@@ -13009,6 +13036,61 @@
         var receiptDocKind = "receipt"; /* v73：弹窗当前是收据还是发票（receipt/invoice）；标题、取数、发邮件按它分流。 */
         var receiptPaymentsLoaded = []; /* v149：收据弹窗当前单的付款明细（getReceipt 回包；改金额/付款方式预填用） */
         var receiptPayMethodLoaded = ""; /* v149：同上，当前单的付款方式汇总（预付/坏账不显示改入口） */
+        /* v98：某预约的收发联系方式——预约行优先；统一页当前病人同名时用病人资料兜底
+           （预约行电话/邮箱为空、资料库里有的情况，如 Julia/Isabelle）。
+           同人判定：①该预约在 patientPanel.data.appointments 里（统一页当前病人的单，
+           如 v73：单只在病人面板里、不在 state.bookings）；②预约行姓名与病人姓名一致。
+           姓名对不上时不用兜底，防串号。返回 { email, phone, known }：known 表示这单
+           前端找得到（预约行或病人面板里有），找得到且确实无联系方式时才算“没有联系方式”；
+           找不到时不下结论（后端仍可能按姓名唯一匹配找到，如 v66 直接 openReceipt 的单）。 */
+        function bookingContact_(bookingId) {
+          var b = findBookingById(bookingId) || {};
+          var d = patientPanel.data || null;
+          var p = (d && d.patient) || {};
+          var appts = (d && d.appointments) || [];
+          var inPanel = false;
+          for (var i = 0; i < appts.length; i++) {
+            if ((appts[i].bookingId || appts[i].id || "") === bookingId) { inPanel = true; break; }
+          }
+          var samePatient = inPanel || (String(p.name || "").trim() && String(b.name || "").trim() &&
+            String(p.name || "").trim().toLowerCase() === String(b.name || "").trim().toLowerCase());
+          return {
+            email: String(b.email || "").trim() || (samePatient ? String(p.email || "").trim() : ""),
+            phone: String(b.phone || "").trim() || (samePatient ? String(p.phone || "").trim() : ""),
+            known: !!(b.bookingId || b.id) || inPanel
+          };
+        }
+        /* v98：短信发收据（共用：收据弹窗按钮与统一页发票收据区按钮）。成功时调 onOk(sentTo)。
+           收据备注只在弹窗打开时才一并保存（账单区点按钮时弹窗没开，不动备注）。 */
+        var SMS_RECEIPT_ERRORS = {
+          no_phone: "该病人没有电话，无法短信发送收据。",
+          not_paid: "该预约尚未付款，不能发收据短信。",
+          already_cancelled: "该预约已取消，不能发收据短信。",
+          fee_unpaid: "取消费尚未付款，请先发取消费发票。",
+          sms_not_configured: "短信服务未配置，请联系管理者。",
+          sms_failed: "短信发送失败，请再试一次。",
+          not_found: "找不到这张预约。"
+        };
+        function sendReceiptSms_(bookingId, onOk) {
+          var rc = bookingContact_(bookingId);
+          if (!rc.phone) { showError(SMS_RECEIPT_ERRORS.no_phone); return; }
+          var body = { action: "smsReceipt", bookingId: bookingId, sessionToken: getSession() };
+          if ($("receipt-modal") && $("receipt-modal").classList.contains("show") && $("receipt-note")) {
+            body.receiptNote = $("receipt-note").value;
+          }
+          apiPost(body)
+            .then(function (res) {
+              if (res && res.ok === true) {
+                if (onOk) onOk(res.sentTo || rc.phone);
+                refreshAdminData();
+              } else if (res && res.error && SMS_RECEIPT_ERRORS[res.error]) {
+                showError(SMS_RECEIPT_ERRORS[res.error]);
+              } else {
+                handleAdminError(res, "收据短信发送失败");
+              }
+            })
+            .catch(function () { showError("网络异常，收据短信没有发出去，请再试一次。"); });
+        }
         function openReceiptDoc(bookingId, kind) {
           receiptBookingId = bookingId;
           receiptDocKind = kind;
@@ -13024,6 +13106,17 @@
           $("receipt-status").textContent = "";
           $("receipt-email").disabled = false;
           $("receipt-open-new").disabled = false;
+          /* v98：收据短信按钮——收据档且有手机号才显示；邮件按钮只在“这单找得到且确实无邮箱”
+             时隐藏（找得到 = 预约行或病人面板里有；找不到时不下结论，按钮留着、以后端为准，
+             如 v66 直接 openReceipt 的单、v73 面板里的单）；两者都没有且找得到时状态行给文字提示。 */
+          var rcOpen = bookingContact_(bookingId);
+          $("receipt-sms").style.display = (!isInvoice && rcOpen.phone) ? "" : "none";
+          $("receipt-sms").disabled = false;
+          $("receipt-sms").textContent = "短信发送收据";
+          $("receipt-email").style.display = (rcOpen.known && !rcOpen.email) ? "none" : "";
+          if (rcOpen.known && !rcOpen.email && !rcOpen.phone) {
+            $("receipt-status").textContent = "该病人没有邮箱和电话，无法发送收据。";
+          }
           $("receipt-modal").classList.add("show");
           apiPost({ action: isInvoice ? "getInvoice" : "getReceipt", bookingId: bookingId, sessionToken: getSession() })
             .then(function (res) {
@@ -13268,9 +13361,11 @@
         });
         $("receipt-email").addEventListener("click", function () {
           if (!receiptBookingId) return;
-          /* v93：无邮箱前置提示——先查本单邮箱，没有就不发请求（原来是等后端报 missing_email 才显示通用错误） */
-          var rbk = findBookingById(receiptBookingId);
-          if (rbk && !String(rbk.email || "").trim()) { showError("该病人没有邮箱，无法发邮件。"); return; }
+          /* v93：无邮箱前置提示——先查本单邮箱，没有就不发请求（原来是等后端报 missing_email 才显示通用错误）；
+             v98：用 bookingContact_（统一页当前病人同名时用病人资料兜底，如 Julia 行上无邮箱但资料库有）；
+             只有这单找得到且确实无邮箱时才拦，找不到时不拦、以后端为准（v66 直接 openReceipt 的单）。 */
+          var rcMail = bookingContact_(receiptBookingId);
+          if (rcMail.known && !rcMail.email) { showError("该病人没有邮箱，无法发邮件。"); return; }
           var isInvoice = receiptDocKind === "invoice"; /* v73：发票走 emailInvoice，收据走 emailReceipt */
           var btn = $("receipt-email");
           btn.disabled = true;
@@ -13293,6 +13388,21 @@
               btn.textContent = "发邮件给病人";
               showError("网络异常，收据邮件没有发出去，请再试一次。");
             });
+        });
+        /* v98：收据弹窗“短信发送收据”——只对收据档（发票档按钮不显示）；有手机号才可点，
+           发到哪个手机号以后端回包 sentTo 为准（预约行电话空时后端按资料库兜底）。 */
+        $("receipt-sms").addEventListener("click", function () {
+          if (!receiptBookingId) return;
+          var smsBtn = $("receipt-sms");
+          if (smsBtn.disabled) return;
+          smsBtn.disabled = true;
+          smsBtn.textContent = "正在发送…";
+          setTimeout(function () { smsBtn.disabled = false; smsBtn.textContent = "短信发送收据"; }, 3000);
+          sendReceiptSms_(receiptBookingId, function (sentTo) {
+            smsBtn.disabled = false;
+            smsBtn.textContent = "短信发送收据";
+            $("receipt-status").textContent = "收据已短信发到 " + sentTo + "。";
+          });
         });
 
         /* ---------- v9：统计分析 ---------- */
