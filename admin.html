@@ -481,6 +481,15 @@
       .fast-resched { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); font-size: 13.5px; width: 100%; box-sizing: border-box; }
       .fast-resched select, .fast-resched input[type="text"] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13.5px; background: var(--surface); color: var(--ink); }
       .fast-resched .fr-patient { font-weight: 700; }
+      /* v100：换病人可搜索下拉框（输入框 + 悬浮建议列表，复用 .fr-cal 的弹窗样式） */
+      .fast-resched .fr-patient-wrap { position: relative; display: inline-flex; }
+      .fast-resched .fr-patient-input { font-weight: 700; width: 150px; }
+      .fast-resched .fr-patient-drop { position: absolute; left: 0; top: calc(100% + 4px); z-index: 60; min-width: 280px; max-width: 360px; max-height: 260px; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); padding: 4px; box-sizing: border-box; }
+      .fast-resched .fr-patient-item { display: flex; align-items: center; gap: 6px; padding: 6px 8px; cursor: pointer; border-radius: 6px; font-weight: 400; }
+      .fast-resched .fr-patient-item:hover { background: var(--surface-2); }
+      .fast-resched .fr-patient-item .fr-pi-meta { flex: 1; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .fast-resched .fr-patient-item .fr-pi-type { color: var(--ink-soft); font-size: 12px; white-space: nowrap; }
+      .fast-resched .fr-patient-add { font-weight: 700; border-top: 1px solid var(--line); }
       .fast-resched .fr-field { display: inline-flex; align-items: center; gap: 4px; }
       .fast-resched .fr-warn { flex-basis: 100%; color: var(--danger); font-weight: 700; }
       .fast-resched .fr-date-wrap { position: relative; display: inline-block; }
@@ -7320,10 +7329,22 @@
           var form = document.createElement("div");
           form.className = "fast-resched";
           form.dataset.kind = "fast-resched";
-          var pat = document.createElement("span");
-          pat.className = "fr-patient";
-          pat.textContent = b.name || "";
-          form.appendChild(pat);
+          /* v100：病人可改——可搜索下拉输入框（点名字可删，输入后防抖 300ms 搜资料库；
+             下拉点选老病人或底部“添加新病人”即换；接线见本函数末尾的换病人逻辑）。 */
+          var patWrap = document.createElement("span");
+          patWrap.className = "fr-patient-wrap";
+          var patInput = document.createElement("input");
+          patInput.type = "text";
+          patInput.className = "fr-patient fr-patient-input";
+          patInput.setAttribute("aria-label", "病人");
+          patInput.value = b.name || "";
+          patInput.placeholder = "输入名字换病人";
+          patInput.autocomplete = "off";
+          var patDrop = document.createElement("div");
+          patDrop.className = "fr-patient-drop hidden";
+          patWrap.appendChild(patInput);
+          patWrap.appendChild(patDrop);
+          form.appendChild(patWrap);
           /* 服务下拉：列 state.services 全部服务，当前选中；state 未加载时至少保证当前服务在列内。 */
           var svcSel = document.createElement("select");
           svcSel.setAttribute("aria-label", "服务");
@@ -7412,6 +7433,7 @@
             endPair.value = toHHMM(stMin + serviceMinutesFor_(svcSel.value, origDur));
           }
           function setBusy(disabled) {
+            patInput.disabled = disabled;
             svcSel.disabled = disabled;
             cdSel.disabled = disabled;
             dateInput.disabled = disabled;
@@ -7514,6 +7536,127 @@
               showError("网络异常，改期没有成功，请再试一次。");
             });
           });
+          /* v100：换病人下拉框逻辑——搜索防抖 300ms（只认最后一次回包）；点选老病人或底部
+             “添加新病人”即调 changeBookingPatient（管理者+前台；本表单只在 canDo("reschedule")
+             时渲染，医生看不到入口）。通知走本表单“通知病人”勾选，只通知新病人。
+             成功：就地写回本地副本 + 清新旧病人缓存 + 联系方式框就地改新值（防在重渲染前点
+             “保存联系方式”把旧值写回去）+ 旧病人面板去掉这单；警告（已付单收据改名、新老与
+             服务组不符）只提示不拦截，显示在 warn 行，2 秒后本地重渲染（与改约同一口径）。 */
+          var patTimer = null;
+          var patBusy = false;
+          var patSeq = 0;
+          function patHideDrop() { patDrop.classList.add("hidden"); patDrop.innerHTML = ""; }
+          function patContactValue(label) {
+            var el = document.querySelector('input[aria-label="' + label + '"]');
+            return el ? el.value.trim() : "";
+          }
+          function patShowWarn(msgs) {
+            if (!msgs.length) { warn.classList.add("hidden"); warn.textContent = ""; return; }
+            warn.textContent = msgs.join(" ");
+            warn.classList.remove("hidden");
+          }
+          function patDoChange(mode, account, name, email, phone) {
+            if (patBusy) return;
+            patBusy = true;
+            patHideDrop();
+            patInput.disabled = true;
+            var body = { action: "changeBookingPatient", bookingId: b.bookingId || b.id, mode: mode, sessionToken: getSession(), notify: rsNotify.cb.checked };
+            if (mode === "existing") body.account = account;
+            else { body.name = name; if (email) body.email = email; if (phone) body.phone = phone; }
+            apiPost(body).then(function (r) {
+              patBusy = false;
+              patInput.disabled = false;
+              if (r && r.ok === true) {
+                var p = r.patient || {};
+                var newName = p.name || name || "";
+                var oldName = b.name || "", oldEmail = b.email || "", oldPhone = b.phone || "";
+                patInput.value = newName;
+                applyReschedLocal_(b.bookingId || b.id, { name: p.name, phone: p.phone, email: p.email });
+                if (patientPanel.data && patientPanel.data.appointments &&
+                    (patientPanel.name === oldName || (patientPanel.email && oldEmail && patientPanel.email === oldEmail))) {
+                  patientPanel.data.appointments = patientPanel.data.appointments.filter(function (x) { return (x.bookingId || x.id) !== (b.bookingId || b.id); });
+                }
+                patientDetailCacheEvict(oldEmail, oldPhone, oldName);
+                patientDetailCacheEvict(p.email, p.phone, p.name);
+                var ciName = document.querySelector('input[aria-label="预约病人姓名"]');
+                if (ciName) ciName.value = p.name || "";
+                var ciPhone = document.querySelector('input[aria-label="预约病人电话"]');
+                if (ciPhone) ciPhone.value = p.phone || "";
+                var ciEmail = document.querySelector('input[aria-label="预约病人邮箱"]');
+                if (ciEmail) ciEmail.value = p.email || "";
+                var msgs = ["已换为 " + newName + "。"];
+                if (r.receiptNameWarning) msgs.push("注意：这单已付费，收据将显示新病人名字。");
+                if (r.typeMismatch) {
+                  var cat = "";
+                  (state.services || []).forEach(function (s) { if (s.id === orig.serviceId) cat = s.category; });
+                  msgs.push("注意：新病人是" + (p.patientType === "returning" ? "老病人" : "新病人") + "，与已订的" + (cat === "initial" ? "初诊" : cat === "follow" ? "复诊" : "服务") + "组不符。");
+                }
+                patShowWarn(msgs);
+                setTimeout(rerenderAfterReschedLocal_, 2000);
+              } else if (r && r.error === "same_patient") {
+                patShowWarn(["已经是这位病人，不用换。"]);
+              } else {
+                patShowWarn(["换病人失败" + (r && r.error ? "：" + r.error : "，请再试一次。")]);
+              }
+            }).catch(function () {
+              patBusy = false;
+              patInput.disabled = false;
+              patShowWarn(["网络异常，换病人没有成功，请再试一次。"]);
+            });
+          }
+          function patRenderDrop(list, typedName) {
+            patDrop.innerHTML = "";
+            list.forEach(function (pt) {
+              var item = document.createElement("div");
+              item.className = "fr-patient-item";
+              var nm = document.createElement("b");
+              nm.textContent = pt.name || "(无姓名)";
+              item.appendChild(nm);
+              var meta = document.createElement("span");
+              meta.className = "fr-pi-meta";
+              meta.textContent = [pt.phone || "", pt.email || ""].filter(Boolean).join(" · ");
+              item.appendChild(meta);
+              var tag = document.createElement("span");
+              tag.className = "fr-pi-type";
+              tag.textContent = pt.patientType === "returning" ? "老病人" : "新病人";
+              item.appendChild(tag);
+              item.addEventListener("mousedown", function (ev) {
+                ev.preventDefault();
+                patDoChange("existing", pt.account, pt.name, pt.email, pt.phone);
+              });
+              patDrop.appendChild(item);
+            });
+            if (typedName) {
+              var add = document.createElement("div");
+              add.className = "fr-patient-item fr-patient-add";
+              add.textContent = "＋ 添加新病人「" + typedName + "」";
+              add.addEventListener("mousedown", function (ev) {
+                ev.preventDefault();
+                patDoChange("new", null, typedName, patContactValue("预约病人邮箱"), patContactValue("预约病人电话"));
+              });
+              patDrop.appendChild(add);
+            }
+            patDrop.classList.remove("hidden");
+          }
+          patInput.addEventListener("input", function () {
+            clearConflict();
+            var q = patInput.value.trim();
+            if (patTimer) clearTimeout(patTimer);
+            if (!q) { patHideDrop(); return; }
+            patTimer = setTimeout(function () {
+              var seq = ++patSeq;
+              apiGet("patientSearch", { q: q, withType: "1", sessionToken: getSession() }).then(function (res) {
+                if (seq !== patSeq) return;
+                if (!res || res.ok !== true) { patHideDrop(); return; }
+                patRenderDrop(res.patients || [], patInput.value.trim());
+              }).catch(function () { patHideDrop(); });
+            }, 300);
+          });
+          patInput.addEventListener("focus", function () {
+            if (patInput.value.trim()) patInput.dispatchEvent(new Event("input", { bubbles: true }));
+          });
+          patInput.addEventListener("blur", function () { setTimeout(patHideDrop, 150); });
+          patInput.addEventListener("keydown", function (ev) { if (ev.key === "Escape") { patHideDrop(); patInput.blur(); } });
           return form;
         }
         /* ---- Statement 渲染 / 打印 / CSV（只含该病人的单） ---- */
