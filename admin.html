@@ -248,6 +248,13 @@
         font-weight: 700; cursor: pointer; font: inherit; font-size: 13.5px;
       }
       .unblock-btn:disabled { opacity: .45; cursor: not-allowed; }
+      /* v152：改封时间按钮（中性描边，与红色“解除”区分）。 */
+      .edit-block-btn {
+        padding: 6px 14px; border-radius: 999px;
+        border: 1.5px solid var(--accent); background: transparent; color: var(--accent);
+        font-weight: 700; cursor: pointer; font: inherit; font-size: 13.5px;
+      }
+      .edit-block-btn:disabled { opacity: .45; cursor: not-allowed; }
 
       /* v26：营业时间管理 */
       .hours-day { border-top: 1px solid var(--line); padding: 14px 0 6px; }
@@ -279,7 +286,7 @@
         border-radius: 10px; background: var(--surface); color: var(--ink);
         font: inherit; font-size: 15.5px;
       }
-      .field input:focus, .field textarea:focus, .field select:focus, .day-btn:focus-visible, .refresh-btn:focus-visible, .unblock-btn:focus-visible, .mini-btn:focus-visible, .submit-btn:focus-visible {
+      .field input:focus, .field textarea:focus, .field select:focus, .day-btn:focus-visible, .refresh-btn:focus-visible, .unblock-btn:focus-visible, .edit-block-btn:focus-visible, .mini-btn:focus-visible, .submit-btn:focus-visible {
         outline: 2px solid var(--accent); outline-offset: 2px;
       }
       .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -1790,7 +1797,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v151";
+        var APP_VERSION = "v152";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -3178,6 +3185,21 @@
           if (hoursSegmentsForDate("Goderich", "", dateStr).length) return "Goderich";
           return "Goderich";
         }
+        /* v152：点空白时段按点击时间默认诊所——分段营业日（周六 Goderich 上午、London 下午）
+           全天共用 calClinic() / weekClinicForDay() 会把下午的单约到上午那家店（反之亦然）。
+           只看点击时间那一刻哪家营业：只有一家营业就默认那家；两家都营业或都不营业时
+           沿用传入的现有默认值；顶部诊所筛选框已选某家时以筛选为准。 */
+        function blankClinicForTime(fallback, dateStr, startMin) {
+          var f = $("admin-clinic").value;
+          if (f) return f;
+          var doctorF = $("admin-doctor").value || "";
+          var open = [];
+          ["Goderich", "London"].forEach(function (c) {
+            if (isOpenMin(startMin, hoursSegmentsForDate(c, doctorF, dateStr))) open.push(c);
+          });
+          if (open.length === 1) return open[0];
+          return fallback;
+        }
         /* 日历块颜色：按价格分（用户 2026-12-07 定：价低浅冷色、价高浓暖色；同价同色）。
            $80 淡蓝、$100 浅青、$120 淡黄、$150 暖橙、$180 深橙红。
            例外（用户 2026-12-09 定）：针灸电拔罐 $150 改正红 #dc2626 白字，与初诊暖橙区分；“同价同色”规则在此处破例。
@@ -3843,7 +3865,7 @@
             var row = Math.floor(y / (30 * CAL_PX_MIN));
             var startMin = CAL_GRID_START_MIN + row * 30;
             if (startMin < CAL_GRID_START_MIN || startMin >= CAL_GRID_END_MIN) return;
-            openBlankChoice(clinic, date, toHHMM(startMin));
+            openBlankChoice(blankClinicForTime(clinic, date, startMin), date, toHHMM(startMin));
           });
           /* v38：关闭时段画斜线底纹（开放时段之间的空隙各一块）；
              v45：斜线只画在 8:00–20:00 网格内（超出部分截掉，整天不营业则盖满整格）；
@@ -4018,6 +4040,8 @@
           invalid_date: "日期格式不对。",
           invalid_clinic: "诊所不对。",
           missing_doctor: "请选择医生。",
+          block_overlap: "这段时间与已有封时段重叠了，请换个时间。",
+          invalid_row: "这行找不到了，请刷新后重试。",
           busy_retry: "系统正忙，请再试一次。"
         };
         /* 周视图当前显示的几天：永远是所选那天所在周一到周日（v140 起去掉一天模式） */
@@ -4143,7 +4167,7 @@
                 cell.dataset.start = toHHMM(startMin);
                 cell.addEventListener("click", function () {
                   if (cell.classList.contains("blocked-cell")) return;
-                  openBlankChoice(clinicF || weekClinicForDay(iso), iso, toHHMM(startMin));
+                  openBlankChoice(blankClinicForTime(clinicF || weekClinicForDay(iso), iso, startMin), iso, toHHMM(startMin));
                 });
                 body.appendChild(cell);
               })(m);
@@ -4339,15 +4363,30 @@
             doctorSel.appendChild(o);
           });
         }
-        function openWeekBlock(clinic, date, start) {
+        /* v152：改封时段——weekBlockEditRow 存正在改的那行（null = 新建）；改时预填整行，保存走 updateBlock 原地更新。 */
+        var weekBlockEditRow = null;
+        function openWeekBlock(clinic, date, start, editBlock) {
           fillWeekBlockSelects();
+          weekBlockEditRow = (editBlock && editBlock.row) || null;
           $("wb-clinic").value = clinic;
-          $("wb-doctor").value = "全部";
+          $("wb-doctor").value = (editBlock && editBlock.doctor) || "全部";
           $("wb-date").value = date;
-          $("wb-start").value = start;
-          /* 封时间表单结束最晚 23:59（v38；v45 起网格只到 20:00，表单上限不动）；<input type="time"> 最晚只到 23:59 */
-          $("wb-end").value = toHHMM(Math.min(toMin(start) + 30, 23 * 60 + 59));
-          $("wb-reason").value = "";
+          $("wb-start").value = toTimeInput(start) || start;
+          if (editBlock) {
+            /* 改时间：结束与原因按原行预填，不再默认开始+30 分钟、清空原因。 */
+            $("wb-end").value = toTimeInput(editBlock.end) || editBlock.end || "";
+            $("wb-reason").value = editBlock.reason || "";
+            $("week-block-title").textContent = "改封时间";
+            $("wb-save").textContent = "保存修改";
+            $("wb-ok").textContent = "已改好，病人端这段时段已更新。";
+          } else {
+            /* 封时间表单结束最晚 23:59（v38；v45 起网格只到 20:00，表单上限不动）；<input type="time"> 最晚只到 23:59 */
+            $("wb-end").value = toHHMM(Math.min(toMin(start) + 30, 23 * 60 + 59));
+            $("wb-reason").value = "";
+            $("week-block-title").textContent = "封时间";
+            $("wb-save").textContent = "封掉这段时段";
+            $("wb-ok").textContent = "已封好，病人端这段时段不再可约。";
+          }
           $("wb-err").classList.remove("show");
           $("wb-ok").classList.remove("show");
           $("week-block-modal").classList.add("show");
@@ -4367,25 +4406,30 @@
           if (end <= start) return fail("结束时间要晚于开始时间。");
           var btn = $("wb-save");
           btn.disabled = true;
-          apiPost({
-            action: "block", doctor: doctor, clinic: clinic,
-            date: date, start: start, end: end, reason: $("wb-reason").value.trim(),
-            sessionToken: getSession()
-          }).then(function (res) {
+          /* v152：改时间时走 updateBlock（带原行号，原地更新）；新建仍走 block。 */
+          var failLabel = weekBlockEditRow ? "改封时段失败" : "封时段失败";
+          var payload = weekBlockEditRow
+            ? { action: "updateBlock", row: weekBlockEditRow, doctor: doctor, clinic: clinic,
+                date: date, start: start, end: end, reason: $("wb-reason").value.trim(),
+                sessionToken: getSession() }
+            : { action: "block", doctor: doctor, clinic: clinic,
+                date: date, start: start, end: end, reason: $("wb-reason").value.trim(),
+                sessionToken: getSession() };
+          apiPost(payload).then(function (res) {
             btn.disabled = false;
             if (res && res.ok === true) {
               $("wb-ok").classList.add("show");
               refreshAdminData();
               setTimeout(closeWeekBlock, 800);
             } else if (res && (isSessionError(res) || res.error === "forbidden")) {
-              handleAdminError(res, "封时段失败");
+              handleAdminError(res, failLabel);
             } else {
               fail(WEEK_BLOCK_ERR[(res && res.error) || ""] ||
-                ("封时段失败" + (res && res.error ? "：" + res.error : "，请再试一次。")));
+                (failLabel + (res && res.error ? "：" + res.error : "，请再试一次。")));
             }
           }).catch(function () {
             btn.disabled = false;
-            fail("网络异常，封时段没有成功，请再试一次。");
+            fail("网络异常，" + (weekBlockEditRow ? "改封时段" : "封时段") + "没有成功，请再试一次。");
           });
         });
 
@@ -8425,7 +8469,16 @@
                   showError("网络异常，解除没有成功，请再试一次。");
                 });
             });
+            /* v152：改时间——点开封时段表单，预填该行整行，保存走 updateBlock 原地更新。 */
+            var editBtn = document.createElement("button");
+            editBtn.type = "button";
+            editBtn.className = "edit-block-btn";
+            editBtn.textContent = "改时间";
+            editBtn.addEventListener("click", function () {
+              openWeekBlock(bl.clinic, bl.date, bl.start, bl);
+            });
             div.appendChild(btn);
+            div.appendChild(editBtn);
             list.appendChild(div);
           });
         }
