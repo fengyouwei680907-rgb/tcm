@@ -1887,7 +1887,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v160";
+        var APP_VERSION = "v161";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -2855,11 +2855,18 @@
            冲回旧值。重试沿用发出时的同一代际。 */
         var adminGen_ = 0;
         function bumpAdminGen_() { adminGen_++; }
+        /* v161：切日期竞态守卫——拉取发出时记下请求日期与视图，参数也按发出时
+           的日期组装（重试沿用同一请求日期）；回包落地时当前 admin-date/apptView
+           已变，说明用户已切到别的天（新的 loadAdmin 正在飞），旧回包直接丢弃
+           （返回 null），不把旧日期数据渲染在新日期下。week 整周回包同理。 */
         function adminFetchWithRetry_() {
           var gen = adminGen_; /* 发出时代际 */
+          var reqDate = $("admin-date").value; /* 发出时请求日期 */
+          var reqView = apptView; /* 发出时视图 */
+          var reqParams = adminParams_(); /* 按发出时日期组装，重试不换日期 */
           var retried = false;
           function attempt() {
-            return apiGet("admin", adminParams_()).then(function (res) {
+            return apiGet("admin", reqParams).then(function (res) {
               if (!retried && isAdminRetryable_(res)) {
                 retried = true;
                 return new Promise(function (resolve) {
@@ -2879,9 +2886,11 @@
           }
           return attempt().then(function (res) {
             if (gen !== adminGen_) return null; /* 发在本地变更之前、读了旧表：丢弃 */
+            if ($("admin-date").value !== reqDate || apptView !== reqView) return null; /* v161：已切日期/视图，旧回包丢弃 */
             return res;
           }, function (err) {
             if (gen !== adminGen_) return null; /* 旧请求失败也不报错，等新请求确认 */
+            if ($("admin-date").value !== reqDate || apptView !== reqView) return null; /* v161：切走后旧请求失败也不报错 */
             throw err;
           });
         }
@@ -2908,8 +2917,8 @@
           $("block-empty").classList.add("hidden");
           $("list-note").textContent = "正在加载…";
           adminFetchWithRetry_().then(function (res) {
+            if (!res) return; /* 过期回包（本地变更前发出/已切日期）：静默丢弃，不清“正在加载…” */
             $("list-note").textContent = "";
-            if (!res) return; /* v101-fix4：过期回包（发在本地变更之前），静默丢弃 */
             if (res.ok !== true) {
               handleAdminError(res, "加载预约列表失败");
               return;
@@ -8763,7 +8772,9 @@
           var id = String((b && (b.bookingId || b.id)) || "");
           return /^B\d{13}/.test(id);
         }
-        var HPI_LABELS_FRONT = ["Onset", "Cause", "Triggers", "Severity", "Nature", "Relieving", "Medications", "Surgery/accident history", "Treatment history"];
+        /* v161：补 v104 预约页两个标签（Pain intensity / Triggers/relieving），与后端 HPI_LABELS 同序；
+           v144 起预约页不再问这 6 项，老记录带标签照常逐行显示。 */
+        var HPI_LABELS_FRONT = ["Onset", "Cause", "Triggers", "Severity", "Nature", "Relieving", "Pain intensity", "Triggers/relieving", "Medications", "Surgery/accident history", "Treatment history"];
         function complaintReasonOptionsFront_() {
           var o = state.formOptions && state.formOptions.reasonForVisit;
           if (Array.isArray(o) && o.length) return o;

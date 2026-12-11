@@ -343,39 +343,6 @@
               <label for="f-referrer">Referrer's name <span class="opt">(optional)</span></label>
               <input id="f-referrer" type="text" placeholder="The friend or family member who referred you" />
             </div>
-            <p class="sub-head">A few more details (optional)</p>
-            <!-- Version 104: aligned with simplified intake — duration, one
-                 0-10 pain intensity, and one combined worse/better question.
-                 Cause and pain-quality duplicates were removed. Answers here
-                 prefill the intake form after booking. -->
-            <div class="field">
-              <label for="f-onset">How long has the pain been going on? (approximately when did it start?)</label>
-              <input id="f-onset" type="text" placeholder="e.g. 3 weeks ago, or since March" />
-            </div>
-            <div class="field">
-              <label for="f-pain-intensity">What is the intensity of the pain right now? (0–10)</label>
-              <select id="f-pain-intensity">
-                <option value="">Select intensity</option>
-                <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option>
-                <option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="f-triggers-relieving">What makes the pain worse or better? (optional)</label>
-              <input id="f-triggers-relieving" type="text" placeholder="e.g. worse with sitting; better with heat and rest" />
-            </div>
-            <div class="field">
-              <label for="f-medications">Current medications (drug + what it is for)</label>
-              <input id="f-medications" type="text" placeholder="e.g. none, or list them" />
-            </div>
-            <div class="field">
-              <label for="f-surgery">Surgeries / serious accidents (what + year)</label>
-              <input id="f-surgery" type="text" placeholder="e.g. none, or describe" />
-            </div>
-            <div class="field">
-              <label for="f-treatment">Have you seen other healthcare practitioners about this issue? (optional)</label>
-              <input id="f-treatment" type="text" placeholder="e.g. physiotherapy in 2024" />
-            </div>
             <div class="field">
               <label for="f-promo">Promo code <span class="opt">(optional)</span></label>
               <div class="promo-row">
@@ -833,7 +800,7 @@
         $("f-email").addEventListener("blur", checkPatientTypeByEmail);
         $("f-phone").addEventListener("blur", checkPatientTypeByPhone);
 
-        /* ---------- complaint: multi-select + Other + intake fields ---------- */
+        /* ---------- complaint: multi-select + Other ---------- */
         function renderComplaintOptions() {
           var list = $("complaint-list");
           list.innerHTML = "";
@@ -873,10 +840,10 @@
         syncReferralField();
 
         /*
-         * 把主诉多选 + Other + 简化问诊字段拼成一个字符串，存进 Sheet 的主诉列。
-         * 格式：选项用 "; " 连接；Other 写成 "Other: <text>"；
-         * 每个填了的字段写成 "Label: <value>"，空字段跳过。后端解析后预填
-         * forms.html 问诊表，病人不用重复回答。
+         * v144 就诊原因简化：主诉只拼多选选项 + Other 描述，存进 Sheet 主诉列。
+         * 格式：选项用 "; " 连接；Other 写成 "Other: <text>"。发病时长、疼痛
+         * 强度、加重/缓解、用药、手术史、治疗史不在预约时问，问诊表里填；
+         * 后端仍解析老记录的旧标签并预填问诊表。
          */
         function buildComplaintString() {
           var parts = [];
@@ -885,17 +852,6 @@
           });
           var otherText = $("f-complaint-other-text").value.trim();
           if ($("f-complaint-other").checked && otherText) parts.push("Other: " + otherText);
-          var labeled = [
-            ["Onset", $("f-onset").value.trim()],
-            ["Pain intensity", $("f-pain-intensity").value],
-            ["Triggers/relieving", $("f-triggers-relieving").value.trim()],
-            ["Medications", $("f-medications").value.trim()],
-            ["Surgery/accident history", $("f-surgery").value.trim()],
-            ["Treatment history", $("f-treatment").value.trim()]
-          ];
-          labeled.forEach(function (pair) {
-            if (pair[1]) parts.push(pair[0] + ": " + pair[1]);
-          });
           return parts.join("; ");
         }
 
@@ -957,7 +913,7 @@
            键带版本号，格式一变旧缓存即丢弃；读写全包 try/catch，localStorage 不可用时
            静默走网络（fail-open）。v142：dates 回包带 hours（后端 handleDates_ 追加），
            旧缓存无 hours 时预告版时间表画不出、自动退回原有流程。 */
-        var CACHE_VERSION = "v143";
+        var CACHE_VERSION = "v144";
         var DATES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
         var DATES_CACHE_PREFIX = "hmtcm-booking-" + CACHE_VERSION + ":dates:";
         var LAST_CLINIC_KEY = "hmtcm-booking-" + CACHE_VERSION + ":last-clinic";
