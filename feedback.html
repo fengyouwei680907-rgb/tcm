@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="data:," />
+    <title>Share Your Feedback · Harmony TCM Wellness</title>
+    <meta name="description" content="How was your visit to Youwei Feng Acupuncture & TCM Clinic? Rate your visit — if you had a great experience, we'll point you to the right clinic's Google review page; if something wasn't right, tell the clinic privately." />
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+
+      :root {
+        --bg: #FFF8E1;
+        --surface: #FFFDF5;
+        --surface-2: #FFF3D6;
+        --ink: #000000;
+        --ink-soft: #3d3d3d;
+        --line: #e8dcc0;
+        --accent: #1f6f5c;
+        --accent-ink: #ffffff;
+        --accent-soft: #e2efe9;
+        --gold: #b8860b;
+        --gold-soft: #fdf3d7;
+        --warn-bg: #fdf3e0;
+        --warn-ink: #7a5a12;
+        --danger: #b3402e;
+        --danger-bg: #fdecea;
+        --radius: 14px;
+        --shadow: 0 2px 14px rgba(34, 48, 43, .08);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #FFF8E1;
+          --surface: #FFFDF5;
+          --surface-2: #FFF3D6;
+          --ink: #000000;
+          --ink-soft: #3d3d3d;
+          --line: #e8dcc0;
+          --accent: #1f6f5c;
+          --accent-ink: #ffffff;
+          --accent-soft: #e2efe9;
+          --gold: #b8860b;
+          --gold-soft: #fdf3d7;
+          --warn-bg: #fdf3e0;
+          --warn-ink: #7a5a12;
+          --danger: #b3402e;
+          --danger-bg: #fdecea;
+          --shadow: 0 2px 14px rgba(34, 48, 43, .08);
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap { max-width: 880px; margin: 0 auto; padding: 20px 16px 64px; }
+
+      /* ---------- header ---------- */
+      .brand { text-align: center; padding: 18px 0 6px; }
+      .brand h1 { margin: 4px 0 2px; font-size: 30px; font-weight: 700; letter-spacing: .02em; }
+      .brand h1 .paren { font-size: 16px; font-weight: 600; color: var(--ink-soft); letter-spacing: .02em; }
+      .brand .sub { margin-top: 10px; font-size: 14px; color: var(--ink-soft); }
+      .brand .sub b { color: var(--accent); font-weight: 600; }
+      .intro { max-width: 640px; margin: 14px auto 0; font-size: 15px; color: var(--ink-soft); text-align: center; }
+
+      .err-banner {
+        margin: 18px auto 0; max-width: 640px;
+        background: var(--danger-bg); color: var(--danger);
+        border: 1px solid var(--line); border-radius: var(--radius);
+        padding: 10px 14px; font-size: 14px; text-align: center;
+        display: none;
+      }
+      .err-banner.show { display: block; }
+
+      /* ---------- cards & steps ---------- */
+      .card {
+        background: var(--surface); border: 1px solid var(--line);
+        border-radius: var(--radius); box-shadow: var(--shadow);
+        padding: 20px; margin-bottom: 16px;
+      }
+      .step-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+      .step-num {
+        flex: none; width: 26px; height: 26px; border-radius: 50%;
+        background: var(--accent); color: var(--accent-ink);
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: 14px; font-weight: 700; transform: translateY(4px);
+      }
+      .step-head h2 { margin: 0; font-size: 18px; }
+      .step-head .hint { margin-left: auto; font-size: 13px; color: var(--ink-soft); }
+
+      .choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      @media (max-width: 560px) { .choice-grid { grid-template-columns: 1fr; } }
+      .choice {
+        text-align: left; border: 1.5px solid var(--line); background: var(--surface);
+        border-radius: var(--radius); padding: 14px 16px; cursor: pointer; color: var(--ink);
+        font: inherit; width: 100%;
+      }
+      .choice .t { font-size: 16.5px; font-weight: 700; display: block; }
+      .choice .d { font-size: 13.5px; color: var(--ink-soft); display: block; margin-top: 2px; }
+      .choice[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+
+      /* ---------- stars ---------- */
+      .stars { display: flex; gap: 6px; justify-content: center; padding: 6px 0 2px; }
+      .star {
+        border: none; background: transparent; cursor: pointer; padding: 4px 2px;
+        font-size: 44px; line-height: 1; color: var(--line);
+      }
+      .star.lit { color: var(--gold); }
+      .star:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+      @media (max-width: 560px) { .star { font-size: 40px; } }
+      .star-label { text-align: center; font-size: 15px; font-weight: 700; min-height: 24px; margin: 2px 0 0; }
+      .star-hint { text-align: center; font-size: 13px; color: var(--ink-soft); margin: 0; }
+
+      /* ---------- form ---------- */
+      .field { margin-bottom: 14px; }
+      .field label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 5px; }
+      .field label .opt { font-weight: 400; color: var(--ink-soft); font-size: 12.5px; }
+      .field input, .field textarea {
+        width: 100%; padding: 10px 12px; border: 1.5px solid var(--line);
+        border-radius: 10px; background: var(--surface); color: var(--ink);
+        font: inherit; font-size: 15.5px;
+      }
+      .field textarea { min-height: 76px; resize: vertical; }
+      .field input:focus, .field textarea:focus, .choice:focus-visible {
+        outline: 2px solid var(--accent); outline-offset: 2px;
+      }
+
+      .submit-btn {
+        width: 100%; padding: 14px; border: none; border-radius: var(--radius);
+        background: var(--accent); color: var(--accent-ink);
+        font-size: 17px; font-weight: 700; cursor: pointer; min-height: 52px;
+      }
+      .submit-btn:disabled { opacity: .45; cursor: not-allowed; }
+      .ghost-btn {
+        padding: 10px 18px; border-radius: 999px; border: 1.5px solid var(--accent);
+        background: transparent; color: var(--accent); font-weight: 700; cursor: pointer; font-size: 15px;
+        text-decoration: none; display: inline-block;
+      }
+      .ghost-btn:hover { background: var(--accent-soft); }
+
+      /* ---------- result ---------- */
+      .result { display: none; }
+      .result.show { display: block; }
+      .result .ok-badge {
+        display: inline-flex; align-items: center; gap: 8px;
+        background: var(--accent-soft); color: var(--accent);
+        border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 15px;
+      }
+      .result .ok-badge.warn { background: var(--warn-bg); color: var(--warn-ink); }
+      .result h2 { margin: 14px 0 6px; font-size: 22px; }
+      .result p { margin: 0 0 10px; font-size: 15.5px; }
+      .result .note { font-size: 13.5px; color: var(--ink-soft); }
+      .review-btn {
+        display: block; width: 100%; padding: 14px; border: none; border-radius: var(--radius);
+        background: var(--accent); color: var(--accent-ink); text-align: center;
+        font-size: 17px; font-weight: 700; text-decoration: none; min-height: 52px; line-height: 1.4;
+      }
+      .review-btn .small { display: block; font-size: 13px; font-weight: 400; opacity: .9; }
+      .comment-box {
+        background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px;
+        padding: 12px 14px; font-size: 14.5px; margin: 10px 0; white-space: pre-wrap; word-break: break-word;
+      }
+      .btn-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+      .linklike { background: none; border: none; padding: 0; color: var(--accent); font: inherit; font-size: 14px; cursor: pointer; text-decoration: underline; }
+
+      footer { text-align: center; color: var(--ink-soft); font-size: 13px; margin-top: 30px; }
+      footer a { color: var(--accent); }
+      .hidden { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+
+      <header class="brand">
+        <h1>Harmony TCM Wellness <span class="paren">(Youwei Feng Acupuncture &amp; TCM Clinic)</span></h1>
+        <p class="sub">How was your visit?</p>
+      </header>
+      <p class="intro">Thank you for visiting us. Please take a moment to tell us how your visit went.
+        Your rating stays on this page &mdash; we don&rsquo;t store it, and we don&rsquo;t show it to anyone.</p>
+      <div class="err-banner" id="err-banner" role="alert"></div>
+
+      <div id="feedback-form">
+        <!-- Step 1: clinic -->
+        <div class="card" id="step-clinic">
+          <div class="step-head"><span class="step-num">1</span><h2>Which clinic did you visit?</h2></div>
+          <div class="choice-grid" role="group" aria-label="Clinic">
+            <button type="button" class="choice" data-clinic="london" aria-pressed="false">
+              <span class="t">London</span>
+              <span class="d">279 Wharncliffe Rd N #220, London, ON N6H 2C2</span>
+            </button>
+            <button type="button" class="choice" data-clinic="goderich" aria-pressed="false">
+              <span class="t">Goderich</span>
+              <span class="d">62A West St, Goderich, ON N7A 2K3</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 2: stars -->
+        <div class="card" id="step-stars">
+          <div class="step-head"><span class="step-num">2</span><h2>How would you rate your visit?</h2></div>
+          <div class="stars" role="radiogroup" aria-label="Rate your visit from 1 to 5 stars">
+            <button type="button" class="star" data-stars="1" role="radio" aria-checked="false" aria-label="1 star — Poor">&#9733;</button>
+            <button type="button" class="star" data-stars="2" role="radio" aria-checked="false" aria-label="2 stars — Fair">&#9733;</button>
+            <button type="button" class="star" data-stars="3" role="radio" aria-checked="false" aria-label="3 stars — OK">&#9733;</button>
+            <button type="button" class="star" data-stars="4" role="radio" aria-checked="false" aria-label="4 stars — Very good">&#9733;</button>
+            <button type="button" class="star" data-stars="5" role="radio" aria-checked="false" aria-label="5 stars — Excellent">&#9733;</button>
+          </div>
+          <p class="star-label" id="star-label"></p>
+          <p class="star-hint">Tap a star &mdash; 1 is poor, 5 is excellent.</p>
+        </div>
+
+        <!-- Step 3: optional comment -->
+        <div class="card" id="step-comment">
+          <div class="step-head"><span class="step-num">3</span><h2>Tell us more <span class="hint">(optional)</span></h2></div>
+          <div class="field">
+            <label for="f-comment">Anything you&rsquo;d like us to know? <span class="opt">(optional)</span></label>
+            <textarea id="f-comment" placeholder="e.g. What went well, or what could have been better"></textarea>
+          </div>
+          <div class="field">
+            <label for="f-name">Your name <span class="opt">(optional &mdash; only needed if you&rsquo;d like us to follow up)</span></label>
+            <input id="f-name" type="text" autocomplete="name" placeholder="e.g. Jane Smith" />
+          </div>
+          <button class="submit-btn" id="submit-btn" type="button">Submit feedback</button>
+        </div>
+      </div>
+
+      <!-- Result: good rating (4-5 stars) -->
+      <div class="card result" id="result-good" role="status">
+        <span class="ok-badge">Thank you!</span>
+        <h2>We&rsquo;re glad you had a good visit.</h2>
+        <p id="good-text">Your kind words mean a lot to us &mdash; and they help other people find the care they need.</p>
+        <p>Would you share your experience on Google? It only takes a minute.</p>
+        <a class="review-btn" id="google-review-btn" href="#" target="_blank" rel="noopener">Leave a Google review<span class="small" id="google-review-sub"></span></a>
+        <p class="note">This opens the Google Maps page for the clinic you visited &mdash; tap &ldquo;Write a review&rdquo; there. You&rsquo;ll need to be signed in to Google.</p>
+        <div id="good-comment-wrap" class="hidden">
+          <p style="margin-bottom:4px;"><strong>Your comment:</strong></p>
+          <div class="comment-box" id="good-comment"></div>
+          <button class="ghost-btn" id="copy-comment-btn" type="button">Copy my comment</button>
+          <span class="note" id="copy-note"></span>
+          <p class="note">You can paste it into your Google review if you like.</p>
+        </div>
+        <div class="btn-row">
+          <a class="ghost-btn" href="booking.html">Book your next visit</a>
+          <button class="linklike" id="change-good" type="button">Change my feedback</button>
+        </div>
+      </div>
+
+      <!-- Result: low rating (1-3 stars) -->
+      <div class="card result" id="result-low" role="status">
+        <span class="ok-badge warn">Thank you for telling us</span>
+        <h2>We&rsquo;re sorry your visit wasn&rsquo;t what you hoped for.</h2>
+        <p>Your feedback goes <strong>directly to the clinic</strong> &mdash; it is not posted anywhere, and no one else sees it. We read every message and will follow up if you leave your name.</p>
+        <a class="review-btn" id="private-mail-btn" href="#">Send my feedback to the clinic privately</a>
+        <p class="note">This opens your email app with a message addressed to the clinic &mdash; your rating and comment are already filled in. Just press Send. If your device has no email app, email us directly at <a href="mailto:acupunctureyouwei@gmail.com">acupunctureyouwei@gmail.com</a>.</p>
+        <div class="btn-row">
+          <a class="ghost-btn" href="booking.html">Book another visit</a>
+          <button class="linklike" id="change-low" type="button">Change my feedback</button>
+        </div>
+      </div>
+
+      <footer>
+        <p>&copy; Harmony TCM Wellness &middot; <a href="privacy.html">Privacy Policy</a> &middot; Questions? <a href="mailto:acupunctureyouwei@gmail.com">Email the clinic</a></p>
+      </footer>
+    </div>
+
+    <script>
+      'use strict';
+      /* ==================== FEEDBACK — CLINIC GOOGLE REVIEW LINKS ====================
+         Each link opens that clinic's own Google Maps profile (verified Google CID).
+         From the profile the patient taps "Write a review" — one tap away.
+         UPGRADE (one-line change each): replace a CID link with the clinic's Google
+         Business Profile short review link (g.page/r/.../review, from the GBP dashboard
+         "Get more reviews") or the direct review link
+         https://search.google.com/local/writereview?placeid=ChIJ...
+         once the ChIJ Place ID is copied from the GBP dashboard / Place ID Finder.
+         The numeric CID does NOT work in the writereview?placeid= link — only the
+         ChIJ Place ID does — so do not just paste the CID there. */
+      var REVIEW_LINKS = {
+        london:   'https://maps.google.com/?cid=943109770574838',
+        goderich: 'https://maps.google.com/?cid=973067363830849'
+      };
+      var CLINIC_INFO = {
+        london:   { name: 'London',   address: '279 Wharncliffe Rd N #220, London, ON N6H 2C2' },
+        goderich: { name: 'Goderich', address: '62A West St, Goderich, ON N7A 2K3' }
+      };
+      var CLINIC_EMAIL = 'acupunctureyouwei@gmail.com';
+      var STAR_LABELS = { 1: 'Poor', 2: 'Fair', 3: 'OK', 4: 'Very good', 5: 'Excellent' };
+      var GOOD_MIN = 4; /* 4-5 stars: guide to Google. 1-3 stars: private feedback only. */
+
+      var state = { clinic: null, stars: 0 };
+
+      function $(id) { return document.getElementById(id); }
+      function showErr(msg) {
+        var b = $('err-banner');
+        b.textContent = msg;
+        b.classList.add('show');
+        b.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      function hideErr() { $('err-banner').classList.remove('show'); }
+
+      /* ---------- clinic picker ---------- */
+      var clinicBtns = Array.prototype.slice.call(document.querySelectorAll('[data-clinic]'));
+      function selectClinic(key) {
+        state.clinic = key;
+        clinicBtns.forEach(function (b) {
+          b.setAttribute('aria-pressed', b.getAttribute('data-clinic') === key ? 'true' : 'false');
+        });
+      }
+      clinicBtns.forEach(function (b) {
+        b.addEventListener('click', function () { hideErr(); selectClinic(b.getAttribute('data-clinic')); });
+      });
+
+      /* ---------- stars ---------- */
+      var starBtns = Array.prototype.slice.call(document.querySelectorAll('.star'));
+      function selectStars(n) {
+        state.stars = n;
+        starBtns.forEach(function (b) {
+          var v = parseInt(b.getAttribute('data-stars'), 10);
+          b.classList.toggle('lit', v <= n);
+          b.setAttribute('aria-checked', v === n ? 'true' : 'false');
+        });
+        $('star-label').textContent = n ? n + ' star' + (n > 1 ? 's' : '') + ' — ' + STAR_LABELS[n] : '';
+      }
+      starBtns.forEach(function (b) {
+        b.addEventListener('click', function () { hideErr(); selectStars(parseInt(b.getAttribute('data-stars'), 10)); });
+      });
+
+      /* ---------- pre-select clinic from ?clinic=london|goderich ---------- */
+      try {
+        var q = new URLSearchParams(window.location.search).get('clinic');
+        if (q === 'london' || q === 'goderich') { selectClinic(q); }
+      } catch (e) { /* ignore — no pre-selection */ }
+
+      /* ---------- submit ---------- */
+      $('submit-btn').addEventListener('click', function () {
+        if (!state.clinic) { showErr('Please choose which clinic you visited.'); return; }
+        if (!state.stars) { showErr('Please tap a star to rate your visit.'); return; }
+        hideErr();
+        var comment = $('f-comment').value.trim();
+        var name = $('f-name').value.trim();
+        $('feedback-form').classList.add('hidden');
+
+        if (state.stars >= GOOD_MIN) {
+          /* Good rating: guide to THAT clinic's Google review page. */
+          var info = CLINIC_INFO[state.clinic];
+          $('google-review-btn').href = REVIEW_LINKS[state.clinic];
+          $('google-review-sub').textContent = 'Google Maps · ' + info.name + ' clinic — ' + info.address;
+          if (comment) {
+            $('good-comment').textContent = comment;
+            $('good-comment-wrap').classList.remove('hidden');
+          } else {
+            $('good-comment-wrap').classList.add('hidden');
+          }
+          $('result-good').classList.add('show');
+        } else {
+          /* Low rating: private path only — never show the Google link. */
+          var info2 = CLINIC_INFO[state.clinic];
+          var subject = 'Private patient feedback — ' + info2.name + ' clinic — ' + state.stars + ' star' + (state.stars > 1 ? 's' : '');
+          var body = 'Clinic: ' + info2.name + ' — ' + info2.address + '\n'
+            + 'Rating: ' + state.stars + ' out of 5 stars (' + STAR_LABELS[state.stars] + ')\n'
+            + 'Name: ' + (name || 'Not given') + '\n\n'
+            + 'Comments:\n' + (comment || '(No comment left)') + '\n';
+          $('private-mail-btn').href = 'mailto:' + CLINIC_EMAIL
+            + '?subject=' + encodeURIComponent(subject)
+            + '&body=' + encodeURIComponent(body);
+          $('result-low').classList.add('show');
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+
+      /* ---------- copy comment (good path) ---------- */
+      $('copy-comment-btn').addEventListener('click', function () {
+        var text = $('good-comment').textContent;
+        function done(ok) { $('copy-note').textContent = ok ? 'Copied.' : 'Copy didn\u2019t work — long-press the text to copy it.'; }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+        } else { done(false); }
+      });
+
+      /* ---------- change my feedback ---------- */
+      function resetForm() {
+        $('result-good').classList.remove('show');
+        $('result-low').classList.remove('show');
+        $('feedback-form').classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      $('change-good').addEventListener('click', resetForm);
+      $('change-low').addEventListener('click', resetForm);
+    </script>
+  </body>
+</html>

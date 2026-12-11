@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="light" />
     <link rel="icon" href="data:," />
     <!-- v51：可安装版（PWA）——加到主屏幕后像 App 一样独立打开 -->
     <link rel="manifest" href="/admin-manifest.json" />
@@ -18,12 +18,12 @@
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
 
       :root {
-        --bg: #f6f4ef;
-        --surface: #ffffff;
-        --surface-2: #efeae0;
-        --ink: #22302b;
-        --ink-soft: #5a6a63;
-        --line: #ddd6c8;
+        --bg: #FFF8E1;
+        --surface: #FFFDF5;
+        --surface-2: #FFF3D6;
+        --ink: #000000;
+        --ink-soft: #3d3d3d;
+        --line: #e8dcc0;
         --accent: #1f6f5c;
         --accent-ink: #ffffff;
         --accent-soft: #e2efe9;
@@ -36,20 +36,20 @@
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #141a17;
-          --surface: #1e2622;
-          --surface-2: #262f2a;
-          --ink: #e8ece9;
-          --ink-soft: #a7b3ac;
-          --line: #39443e;
-          --accent: #4cb696;
-          --accent-ink: #0e1a15;
-          --accent-soft: #23352d;
-          --warn-bg: #3a2f16;
-          --warn-ink: #e8c97a;
-          --danger: #e07a63;
-          --danger-bg: #3a201b;
-          --shadow: 0 2px 14px rgba(0,0,0,.35);
+          --bg: #FFF8E1;
+          --surface: #FFFDF5;
+          --surface-2: #FFF3D6;
+          --ink: #000000;
+          --ink-soft: #3d3d3d;
+          --line: #e8dcc0;
+          --accent: #1f6f5c;
+          --accent-ink: #ffffff;
+          --accent-soft: #e2efe9;
+          --warn-bg: #fdf3e0;
+          --warn-ink: #7a5a12;
+          --danger: #b3402e;
+          --danger-bg: #fdecea;
+          --shadow: 0 2px 14px rgba(34, 48, 43, .08);
         }
       }
       /* v103：问诊表分区块颜色（浅色/深色各一套；疼痛区块复用 --danger/--danger-bg）；日期范围高亮同此 */
@@ -62,11 +62,11 @@
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --intake-blue: #7aa7d9; --intake-blue-bg: #1d2c3d;
-          --intake-green: #7fc98f; --intake-green-bg: #1e3325;
-          --intake-purple: #b39ddb; --intake-purple-bg: #2b2340;
-          --intake-amber: #d9b45b; --intake-amber-bg: #33291a;
-          --dr-sel: #3b82f6; --dr-in: #1e3a5f;
+          --intake-blue: #2563a8; --intake-blue-bg: #e9f1fa;
+          --intake-green: #2e7d32; --intake-green-bg: #e9f5ec;
+          --intake-purple: #6a4fa3; --intake-purple-bg: #f0eaf8;
+          --intake-amber: #8a6d1b; --intake-amber-bg: #faf3e3;
+          --dr-sel: #2563eb; --dr-in: #dbeafe;
         }
       }
       * { box-sizing: border-box; }
@@ -1887,7 +1887,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v162";
+        var APP_VERSION = "v163";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";

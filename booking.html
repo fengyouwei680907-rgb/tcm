@@ -3,19 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="light" />
     <link rel="icon" href="data:," />
     <title>Book an Appointment · Harmony TCM Wellness</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
 
       :root {
-        --bg: #f6f4ef;
-        --surface: #ffffff;
-        --surface-2: #efeae0;
-        --ink: #22302b;
-        --ink-soft: #5a6a63;
-        --line: #ddd6c8;
+        --bg: #FFF8E1;
+        --surface: #FFFDF5;
+        --surface-2: #FFF3D6;
+        --ink: #000000;
+        --ink-soft: #3d3d3d;
+        --line: #e8dcc0;
         --accent: #1f6f5c;
         --accent-ink: #ffffff;
         --accent-soft: #e2efe9;
@@ -28,20 +28,20 @@
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #141a17;
-          --surface: #1e2622;
-          --surface-2: #262f2a;
-          --ink: #e8ece9;
-          --ink-soft: #a7b3ac;
-          --line: #39443e;
-          --accent: #4cb696;
-          --accent-ink: #0e1a15;
-          --accent-soft: #23352d;
-          --warn-bg: #3a2f16;
-          --warn-ink: #e8c97a;
-          --danger: #e07a63;
-          --danger-bg: #3a201b;
-          --shadow: 0 2px 14px rgba(0,0,0,.35);
+          --bg: #FFF8E1;
+          --surface: #FFFDF5;
+          --surface-2: #FFF3D6;
+          --ink: #000000;
+          --ink-soft: #3d3d3d;
+          --line: #e8dcc0;
+          --accent: #1f6f5c;
+          --accent-ink: #ffffff;
+          --accent-soft: #e2efe9;
+          --warn-bg: #fdf3e0;
+          --warn-ink: #7a5a12;
+          --danger: #b3402e;
+          --danger-bg: #fdecea;
+          --shadow: 0 2px 14px rgba(34, 48, 43, .08);
         }
       }
       * { box-sizing: border-box; }
@@ -230,6 +230,14 @@
 
       footer { text-align: center; color: var(--ink-soft); font-size: 13px; margin-top: 30px; }
       .hidden { display: none !important; }
+
+      /* v145：姓名联想下拉（老病人脱敏显示，点选填入电话/邮箱） */
+      .name-suggest { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); margin-top: 6px; overflow: hidden; }
+      .name-suggest.hidden { display: none; }
+      .name-suggest button { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 10px 12px; font: inherit; color: var(--ink); cursor: pointer; }
+      .name-suggest button:last-child { border-bottom: 0; }
+      .name-suggest button:hover { background: var(--surface-2); }
+      .name-suggest .ns-sub { display: block; font-size: 13px; color: var(--ink-soft); }
     </style>
   </head>
   <body>
@@ -286,7 +294,8 @@
             <div class="two-col">
               <div class="field">
                 <label for="f-name">Full name *</label>
-                <input id="f-name" type="text" autocomplete="name" placeholder="e.g. Jane Smith" />
+                <input id="f-name" type="text" autocomplete="off" placeholder="e.g. Jane Smith" />
+                <div id="name-suggest" class="name-suggest hidden"></div>
                 <div class="err" id="e-name">Please enter your name</div>
               </div>
               <div class="field">
@@ -752,6 +761,8 @@
            v126：也可按电话查（只留电话的病人同样以记录为准）。 */
         function applyPatientType(res) {
           if (!res || res.ok !== true) return;
+          /* v145：老病人就诊原因预填和上次一样（只填空，不覆盖已选）。 */
+          if (res.patientType !== "new" && res.lastComplaint) prefillComplaint(res.lastComplaint);
           var isNew = (res.patientType === "new");
           var note = $("first-visit-note");
           if (isNew && state.isFirstVisit === false) {
@@ -799,6 +810,62 @@
         }
         $("f-email").addEventListener("blur", checkPatientTypeByEmail);
         $("f-phone").addEventListener("blur", checkPatientTypeByPhone);
+        /* v145：就诊原因预填（上次主诉选项勾上、Other 描述填入；只填空）。 */
+        function prefillComplaint(lc) {
+          if (!lc) return;
+          var anyChecked = document.querySelectorAll("#complaint-list input[type=checkbox]:checked").length > 0 ||
+            $("f-complaint-other").checked || $("f-complaint-other-text").value.trim();
+          if (anyChecked) return;
+          (lc.options || []).forEach(function (opt) {
+            document.querySelectorAll("#complaint-list input[type=checkbox]").forEach(function (cb) {
+              if (cb.value === opt) cb.checked = true;
+            });
+          });
+          if (lc.other) {
+            $("f-complaint-other").checked = true;
+            var t = $("f-complaint-other-text");
+            t.disabled = false;
+            t.value = lc.other;
+          }
+        }
+        /* v145：姓名联想——输入 ≥3 字符防抖查老病人，列表只显示脱敏电话/邮箱，
+           点选后填入完整电话/邮箱、预填上次主诉并触发新老判定。查不到不阻塞。 */
+        var nameSuggestTimer = null, nameSuggestSeq = 0;
+        function hideNameSuggest() { $("name-suggest").classList.add("hidden"); $("name-suggest").innerHTML = ""; }
+        $("f-name").addEventListener("input", function () {
+          var q = $("f-name").value.trim();
+          clearTimeout(nameSuggestTimer);
+          if (q.length < 3) { hideNameSuggest(); return; }
+          nameSuggestTimer = setTimeout(function () {
+            var seq = ++nameSuggestSeq;
+            apiGet("nameSuggest", { q: q }).then(function (res) {
+              if (seq !== nameSuggestSeq || !res || res.ok !== true || !res.patients || !res.patients.length) { hideNameSuggest(); return; }
+              var box = $("name-suggest");
+              box.innerHTML = "";
+              res.patients.forEach(function (pt) {
+                var btn = document.createElement("button");
+                btn.type = "button";
+                var sub = [pt.maskedPhone, pt.maskedEmail].filter(Boolean).join(" · ");
+                btn.textContent = pt.name;
+                if (sub) { var sp = document.createElement("span"); sp.className = "ns-sub"; sp.textContent = sub; btn.appendChild(sp); }
+                btn.addEventListener("click", function () {
+                  $("f-name").value = pt.name;
+                  if (pt.phone) $("f-phone").value = pt.phone;
+                  if (pt.email) $("f-email").value = pt.email;
+                  hideNameSuggest();
+                  if (pt.lastComplaint) prefillComplaint(pt.lastComplaint);
+                  state.emailChecked = ""; state.phoneChecked = "";
+                  checkPatientTypeByEmail();
+                  checkPatientTypeByPhone();
+                });
+                box.appendChild(btn);
+              });
+              box.classList.remove("hidden");
+            }).catch(function () { hideNameSuggest(); });
+          }, 300);
+        });
+        $("f-name").addEventListener("blur", function () { setTimeout(hideNameSuggest, 200); });
+
 
         /* ---------- complaint: multi-select + Other ---------- */
         function renderComplaintOptions() {
@@ -913,7 +980,7 @@
            键带版本号，格式一变旧缓存即丢弃；读写全包 try/catch，localStorage 不可用时
            静默走网络（fail-open）。v142：dates 回包带 hours（后端 handleDates_ 追加），
            旧缓存无 hours 时预告版时间表画不出、自动退回原有流程。 */
-        var CACHE_VERSION = "v144";
+        var CACHE_VERSION = "v145";
         var DATES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
         var DATES_CACHE_PREFIX = "hmtcm-booking-" + CACHE_VERSION + ":dates:";
         var LAST_CLINIC_KEY = "hmtcm-booking-" + CACHE_VERSION + ":last-clinic";
