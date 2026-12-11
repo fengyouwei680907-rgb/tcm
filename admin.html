@@ -1887,7 +1887,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v158";
+        var APP_VERSION = "v159";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -2344,7 +2344,10 @@
           $("block-date").value = $("admin-date").value;
           $("wl-date").value = todayToronto();
           $("wl-filter-date").value = todayToronto();
-          apiGet("config").then(function (res) {
+          /* v159：首屏 config + authStatus 合并一发 bootstrap（省一次往返）；
+             bootstrap 失败（旧后端/网络）回落原来的 config、authStatus 两发，行为不变。
+             预约列表仍只凭会话令牌、不等角色校验，与 bootstrap 并行发。 */
+          function onConfigRes(res) {
             if (res && res.ok === true) {
               state.doctors = (res.doctors || []).filter(function (d) { return d.enabled !== false; });
               if (Array.isArray(res.clinics) && res.clinics.length) state.clinics = res.clinics;
@@ -2360,31 +2363,48 @@
             }
             initTravelBuffer_(); /* v158：保存按钮绑定不依赖 config 回包 */
             fillSelects();
-          }).catch(function () { initTravelBuffer_(); fillSelects(); });
-          if (!getSession()) {
+          }
+          function onConfigFail() { initTravelBuffer_(); fillSelects(); }
+          function onAuthRes(res) {
+            if (res && res.ok === true) {
+              state.role = res.role;
+              state.userName = res.name;
+              state.userAccount = res.account;
+              applyRoleUI();
+              if (state.adminLoaded) { renderCurrentView(); renderBlocks(); }
+              /* v96 F3：候补名单与后台账号不在登录时拉，首次打开对应设置分类时再拉 */
+              loadServices();
+              loadHours(); /* v26：营业时间 */
+              loadDayHours(); /* v109：按日营业时间 */
+            } else {
+              clearSession();
+              askLogin();
+            }
+          }
+          function bootFallback_() {
+            apiGet("config").then(onConfigRes).catch(onConfigFail);
+            if (hadSession) {
+              apiGet("authStatus", { sessionToken: getSession() }).then(onAuthRes)
+                .catch(function () { askLogin(); });
+            }
+          }
+          var hadSession = !!getSession();
+          if (!hadSession) {
             askLogin();
           } else {
-            /* 性能：预约列表只凭会话令牌，不等角色校验——与 authStatus 并行发，省一次往返。
+            /* 性能：预约列表只凭会话令牌，不等角色校验——与 bootstrap 并行发，省一次往返。
                角色回来后按角色重渲染一次（备注/付款按钮按角色显示；若列表还没回来，
                loadAdmin 自己的回包渲染时角色已就位，不用重渲染）。 */
             loadAdmin();
-            apiGet("authStatus", { sessionToken: getSession() }).then(function (res) {
-              if (res && res.ok === true) {
-                state.role = res.role;
-                state.userName = res.name;
-                state.userAccount = res.account;
-                applyRoleUI();
-                if (state.adminLoaded) { renderCurrentView(); renderBlocks(); }
-                /* v96 F3：候补名单与后台账号不在登录时拉，首次打开对应设置分类时再拉 */
-                loadServices();
-                loadHours(); /* v26：营业时间 */
-                loadDayHours(); /* v109：按日营业时间 */
-              } else {
-                clearSession();
-                askLogin();
-              }
-            }).catch(function () { askLogin(); });
           }
+          apiGet("bootstrap", hadSession ? { sessionToken: getSession() } : {}).then(function (res) {
+            if (res && res.ok === true && res.config && res.auth) {
+              onConfigRes(res.config);
+              if (hadSession) onAuthRes(res.auth);
+            } else {
+              bootFallback_();
+            }
+          }).catch(bootFallback_);
         }
 
         function fillSelects() {
