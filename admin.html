@@ -1536,9 +1536,10 @@
         <h2 id="form-view-title">病人表单</h2>
         <button type="button" class="day-btn modal-close-x" id="form-view-close">✕ 关闭</button>
         <p id="form-view-meta"></p>
-        <!-- v104：问诊表中英文切换（只问诊表显示；点一下切换，语言记 localStorage） -->
+        <!-- v164：问诊表顶部醒目「翻译成中文」按钮（只读与编辑视图都显示；中文为在线翻译显示，
+             不存译文，再点「切回英文」回英文/编辑视图；语言记 localStorage） -->
         <div id="form-view-lang-wrap" style="display:none;text-align:right;margin:2px 0 8px;">
-          <button type="button" class="day-btn" id="form-view-lang" style="padding:5px 12px;font-size:13px;">EN | 中文</button>
+          <button type="button" class="day-btn" id="form-view-lang" style="padding:10px 20px;font-size:15px;font-weight:700;">翻译成中文</button>
         </div>
         <!-- v117：问诊表与保险授权原地直接改（管理者/医生改问诊表，管理者/医生/前台改保险授权；v136 医生也可改保险授权）
              打开表单就直接是可改的表单，改完点保存；不用编辑按钮。底部另有一组保存按钮，翻到底也能存。
@@ -1887,7 +1888,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v163";
+        var APP_VERSION = "v164";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -13460,10 +13461,13 @@
         }
         /* v104：问诊表当前打开的表单（语言切换时直接重渲染，不用重新拉接口） */
         var currentViewForm = null;
+        /* v164：中文只读视图状态——编辑中点「翻译成中文」切到中文只读表（题面词典 +
+           自由文字在线翻，不存译文），未保存改动先收进 intakePendingEdit，点「切回英文」
+           回编辑表单时原样带回，不丢。 */
+        var intakeZhView = false;
+        var intakePendingEdit = null;
         function renderIntakeLangBtn() {
-          $("form-view-lang").innerHTML = intakeLang() === "zh"
-            ? 'EN | <span class="intake-lang-on">中文</span>'
-            : '<span class="intake-lang-on">EN</span> | 中文';
+          $("form-view-lang").textContent = intakeLang() === "zh" ? "切回英文" : "翻译成中文";
         }
         /* v100-fix2：问诊表顶部主诉横幅（最近一次预约 K 列优先，否则问诊表 chiefComplaint）。
            只读表与编辑表单共用——v117 原地改后管理者/医生打开即是编辑表单，横幅不能丢。 */
@@ -13521,19 +13525,21 @@
             " · 签名 " + (f.signature || "") + "（" + (f.signedAt || "") + "）";
           currentViewForm = f;
           intakeEditShown = false;
+          intakeZhView = false;
+          intakePendingEdit = null;
           insuranceEditShown = false;
           blankFormShown = false;
           $("form-view-edit-bar").style.display = "none";
           $("form-view-edit-bar-bottom").style.display = "none";
-          /* v104：只有问诊表显示语言切换按钮（编辑模式下不显示，编辑按英文字段值） */
+          /* v164：问诊表顶部「翻译成中文」按钮只读/编辑都显示；已记中文时打开即中文只读表，
+             点「切回英文」回英文（可编辑者回编辑表单）。 */
           $("form-view-lang-wrap").style.display = f.formType === "intake" ? "" : "none";
           renderIntakeLangBtn();
-          /* v117：原地直接改，改的地方就是看的地方（2026-12-07 用户定）——问诊表 + 管理者/医生、
-             保险授权 + 管理者/医生/前台，打开即是可改表单，不用点编辑按钮、不用去病人信息区改；
-             前台看问诊表时仍是只读展示。v136：医生也可改保险授权（canDo("insuranceEdit") 对齐后端 v130）。
-             v131：已提交的治疗同意 / 隐私同意 / 收费授权 + 管理者/医生，打开即是 v130 空白同意书
-             编辑器（用现有内容预填），改完点保存走 savePatientForm 原地更新；前台仍只读。 */
-          if (f.formType === "intake" && canDo("intakeEdit")) renderIntakeEditForm(f);
+          if (f.formType === "intake" && intakeLang() === "zh") {
+            intakeZhView = true;
+            renderFormViewBody(f);
+          }
+          else if (f.formType === "intake" && canDo("intakeEdit")) renderIntakeEditForm(f);
           else if (f.formType === "insurance" && canDo("insuranceEdit")) renderInsuranceEditForm(f);
           else if ((f.formType === "consent-treatment" || f.formType === "consent-privacy" || f.formType === "policies") && canDo("intakeEdit")) renderBlankConsentForm(f);
           else renderFormViewBody(f);
@@ -13558,12 +13564,37 @@
             $("form-view-modal").classList.remove("show");
           });
         }
-        $("form-view-close").addEventListener("click", function () { currentViewForm = null; intakeEditShown = false; insuranceEditShown = false; blankFormShown = false; $("form-view-edit-bar-bottom").style.display = "none"; $("form-view-modal").classList.remove("show"); });
-        /* v104：问诊表中英文切换——换语言、记 localStorage、直接重渲染当前表单 */
+        $("form-view-close").addEventListener("click", function () { currentViewForm = null; intakeEditShown = false; intakeZhView = false; intakePendingEdit = null; insuranceEditShown = false; blankFormShown = false; $("form-view-edit-bar-bottom").style.display = "none"; $("form-view-modal").classList.remove("show"); });
+        /* v164：「翻译成中文 / 切回英文」——中文为在线翻译只读显示（不存译文）；
+           编辑中切中文先收未保存改动，切回英文回编辑表单原样带回。 */
         $("form-view-lang").addEventListener("click", function () {
-          setIntakeLang(intakeLang() === "zh" ? "en" : "zh");
-          renderIntakeLangBtn();
-          if (currentViewForm && !intakeEditShown && !insuranceEditShown) renderFormViewBody(currentViewForm); /* v117：编辑中不重渲染（会盖掉编辑表单） */
+          if (!currentViewForm || currentViewForm.formType !== "intake") return;
+          if (intakeLang() === "zh") {
+            setIntakeLang("en");
+            renderIntakeLangBtn();
+            if (intakeZhView && canDo("intakeEdit")) {
+              intakeZhView = false;
+              var merged = Object.assign({}, currentViewForm.content || {}, intakePendingEdit || {});
+              intakePendingEdit = null;
+              renderIntakeEditForm(Object.assign({}, currentViewForm, { content: merged }));
+            } else {
+              intakeZhView = false;
+              if (!insuranceEditShown) renderFormViewBody(currentViewForm);
+            }
+          } else {
+            setIntakeLang("zh");
+            renderIntakeLangBtn();
+            if (intakeEditShown) {
+              intakePendingEdit = collectIntakeEdit();
+              intakeEditShown = false;
+              $("form-view-edit-bar").style.display = "none";
+              $("form-view-edit-bar-bottom").style.display = "none";
+            }
+            intakeZhView = true;
+            renderFormViewBody(Object.assign({}, currentViewForm, {
+              content: Object.assign({}, currentViewForm.content || {}, intakePendingEdit || {})
+            }));
+          }
         });
 
         /* ---------- v117：问诊表原地直接改（管理者+医生；前台不可） ----------
@@ -13795,7 +13826,10 @@
             if (String(c[INTAKE_PREV_ACUPUNCTURE_KEYS[i]] || "").trim()) { intakeEditPrevKey = INTAKE_PREV_ACUPUNCTURE_KEYS[i]; break; }
           }
           intakeEditShown = true;
-          $("form-view-lang-wrap").style.display = "none";
+          intakeZhView = false;
+          /* v164：编辑视图同样显示顶部「翻译成中文」按钮 */
+          $("form-view-lang-wrap").style.display = "";
+          renderIntakeLangBtn();
           $("form-view-edit-bar").style.display = "";
           $("form-view-edit-bar-bottom").style.display = "";
           $("form-view-edit-note").textContent = "问诊表可直接修改，改完点保存。姓名、电话、地址、生日等一般信息请在病人资料区改，这里只改临床内容。";
@@ -14172,6 +14206,8 @@
           var f = { id: null, formType: formType, email: patientPanel.email, name: patientPanel.name, content: {}, isNew: true };
           currentViewForm = f;
           intakeEditShown = false;
+          intakeZhView = false;
+          intakePendingEdit = null;
           insuranceEditShown = false;
           blankFormShown = false;
           $("form-view-title").textContent = shortLabel || "病人表单";
@@ -14183,7 +14219,8 @@
           $("form-view-edit-bar-bottom").style.display = "none";
           $("form-view-body").innerHTML = "";
           $("form-view-modal").classList.add("show");
-          if (formType === "intake" && canDo("intakeEdit")) renderIntakeEditForm(f);
+          if (formType === "intake" && intakeLang() === "zh") { intakeZhView = true; $("form-view-lang-wrap").style.display = ""; renderIntakeLangBtn(); renderFormViewBody(f); }
+          else if (formType === "intake" && canDo("intakeEdit")) renderIntakeEditForm(f);
           else if (formType === "insurance" && canDo("insuranceEdit")) renderInsuranceEditForm(f);
           else if (BLANK_CONSENT_FIELDS[formType]) renderBlankConsentForm(f);
           else renderFormViewBody(f);

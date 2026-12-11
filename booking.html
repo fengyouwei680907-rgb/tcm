@@ -311,9 +311,10 @@
               <div class="err" id="e-contact">Please provide a phone number or an email address — at least one is needed for confirmations and reminders</div>
             </div>
             <p style="font-size:13px;color:var(--ink-soft);margin:-4px 0 12px;">Phone or email — please provide at least one so we can send your confirmation and reminders.</p>
-            <!-- v140：性别与年龄（选填；只填空写进病人资料表，问诊表是权威来源；不填也能约） -->
-            <div class="two-col">
-              <div class="field">
+            <!-- v140：性别与年龄（选填；只填空写进病人资料表，问诊表是权威来源；不填也能约）。
+                 v146：识别为老病人且资料库已填时，对应字段不再显示（各自独立）。 -->
+            <div class="two-col" id="age-gender-row">
+              <div class="field" id="gender-field">
                 <label for="f-gender">Gender <span class="opt">(optional)</span></label>
                 <select id="f-gender">
                   <option value="">Select one</option>
@@ -322,7 +323,7 @@
                   <option>Other</option>
                 </select>
               </div>
-              <div class="field">
+              <div class="field" id="age-field">
                 <label for="f-age">Age <span class="opt">(optional)</span></label>
                 <input id="f-age" type="number" min="0" max="120" step="1" inputmode="numeric" placeholder="e.g. 34" />
               </div>
@@ -759,8 +760,45 @@
 
         /* v20：按邮箱查新/老病人判定（patientType），与自报不一致时以记录为准并切换服务列表；
            v126：也可按电话查（只留电话的病人同样以记录为准）。 */
+        /* v146：识别老病人后，年龄/性别已填则不再显示（各自独立；都没填照常显示收集）。
+           identifiedIdentity 是隐藏时的姓名|邮箱|电话快照：病人改了任一项导致识别失效，
+           字段恢复显示（已填值保留在 DOM，不丢）；新病人不隐藏。 */
+        var identifiedIdentity = "";
+        function currentIdentity() {
+          return $("f-name").value.trim().toLowerCase() + "|" +
+            $("f-email").value.trim().toLowerCase() + "|" +
+            $("f-phone").value.replace(/\D/g, "");
+        }
+        function setAgeGenderVisibility(hasAge, hasGender) {
+          $("age-field").classList.toggle("hidden", !!hasAge);
+          $("gender-field").classList.toggle("hidden", !!hasGender);
+          $("age-gender-row").classList.toggle("hidden", !!hasAge && !!hasGender);
+        }
+        function hideFilledAgeGender(hasAge, hasGender) {
+          setAgeGenderVisibility(hasAge, hasGender);
+          identifiedIdentity = (hasAge || hasGender) ? currentIdentity() : "";
+        }
+        function showAgeGender() {
+          setAgeGenderVisibility(false, false);
+          identifiedIdentity = "";
+        }
+        ["f-name", "f-email", "f-phone"].forEach(function (id) {
+          $(id).addEventListener("input", function () {
+            if (identifiedIdentity && currentIdentity() !== identifiedIdentity) {
+              showAgeGender();
+              state.emailChecked = ""; state.phoneChecked = "";
+            }
+          });
+        });
         function applyPatientType(res) {
           if (!res || res.ok !== true) return;
+          /* v146：老病人年龄/性别已填则隐藏；判定为新病人时恢复显示，
+             除非刚由姓名联想点选识别（同一身份快照，资料库确有记录）。 */
+          if (res.patientType !== "new") {
+            hideFilledAgeGender(res.hasAge, res.hasGender);
+          } else if (!identifiedIdentity || currentIdentity() !== identifiedIdentity) {
+            showAgeGender();
+          }
           /* v145：老病人就诊原因预填和上次一样（只填空，不覆盖已选）。 */
           if (res.patientType !== "new" && res.lastComplaint) prefillComplaint(res.lastComplaint);
           var isNew = (res.patientType === "new");
@@ -793,13 +831,13 @@
           var email = $("f-email").value.trim().toLowerCase();
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === state.emailChecked) return;
           state.emailChecked = email;
-          apiGetDeduped("patientType", { email: email }).then(applyPatientType).catch(function () { /* 查不到不阻塞预约，后端提交时再校验 */ });
+          apiGetDeduped("patientType", { email: email, name: $("f-name").value.trim() }).then(applyPatientType).catch(function () { /* 查不到不阻塞预约，后端提交时再校验 */ });
         }
         function checkPatientTypeByPhone() {
           var phone = $("f-phone").value.trim();
           if (phone.replace(/\D/g, "").length < 7 || phone === state.phoneChecked) return;
           state.phoneChecked = phone;
-          apiGetDeduped("patientType", { phone: phone }).then(applyPatientType).catch(function () { /* 查不到不阻塞预约，后端提交时再校验 */ });
+          apiGetDeduped("patientType", { phone: phone, name: $("f-name").value.trim() }).then(applyPatientType).catch(function () { /* 查不到不阻塞预约，后端提交时再校验 */ });
         }
         function syncFirstVisitButtons() {
           document.querySelectorAll("#first-visit-grid .choice").forEach(function (c) {
@@ -853,6 +891,8 @@
                   if (pt.phone) $("f-phone").value = pt.phone;
                   if (pt.email) $("f-email").value = pt.email;
                   hideNameSuggest();
+                  /* v146：联想点选即识别老病人，已填的年龄/性别不再显示。 */
+                  hideFilledAgeGender(pt.hasAge, pt.hasGender);
                   if (pt.lastComplaint) prefillComplaint(pt.lastComplaint);
                   state.emailChecked = ""; state.phoneChecked = "";
                   checkPatientTypeByEmail();
@@ -980,7 +1020,7 @@
            键带版本号，格式一变旧缓存即丢弃；读写全包 try/catch，localStorage 不可用时
            静默走网络（fail-open）。v142：dates 回包带 hours（后端 handleDates_ 追加），
            旧缓存无 hours 时预告版时间表画不出、自动退回原有流程。 */
-        var CACHE_VERSION = "v145";
+        var CACHE_VERSION = "v146";
         var DATES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
         var DATES_CACHE_PREFIX = "hmtcm-booking-" + CACHE_VERSION + ":dates:";
         var LAST_CLINIC_KEY = "hmtcm-booking-" + CACHE_VERSION + ":last-clinic";
