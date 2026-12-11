@@ -166,6 +166,12 @@
       .qb-time-grid { display: flex; flex-wrap: wrap; gap: 6px; }
       .qb-time.sel { outline: 2px solid var(--accent); }
       .qb-msg { margin-top: 8px; min-height: 18px; }
+      /* v157-quick-book-confirm：选中后才出现的确认区（已选摘要 + 确认/取消键）；未选时隐藏 */
+      .qb-confirm:empty { display: none; }
+      .qb-confirm { margin-top: 10px; padding: 10px 12px; border: 1.5px solid var(--accent); border-radius: 10px; }
+      .qb-confirm .qb-summary { font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+      .qb-confirm .qb-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+      .qb-confirm .qb-confirm-btn { background: var(--accent); color: var(--accent-ink); }
       /* v93：.collapse-btn 已随“收起”按钮移除 */
       /* 列表 / 日历切换（ClinicSense 日历视图） */
       .view-toggle { display: inline-flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; margin-bottom: 12px; }
@@ -1865,7 +1871,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v156";
+        var APP_VERSION = "v157";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -3400,15 +3406,17 @@
           return null;
         }
         /* v101-quick-book（2026-12-10 用户定）：统一页面预约区“快速预约”——选一天、点一个时间就帮当前病人约好。
+           v157-quick-book-confirm（2026-12-10 用户定）：点时间只选中、不直接约；选中后出现确认区（已选摘要 +
+           “确认预约”按钮），只点确认键才调 adminBook，防误触。再点已选时间取消选中，点别的时间改选。
            仅管理者+前台可见（医生不可见；与代客预约 adminBook 同权，后端 adminBook 再校验一次）。
            时间表先按已加载的营业时间画预告版（按日优先，用 hoursSegmentsForDate；没有按日行回落按周；
            与 computeSlots_ 同一条“最后一个开始时间 ≤ 结束 − 服务时长”口径），再调病人端公开的 slots 接口
-           修正（被约/封时段/满房变灰）。点时间即调现有 adminBook（idempotencyKey/notify/policyAgreed 口径与
+           修正（被约/封时段/满房变灰）。点“确认预约”才调现有 adminBook（idempotencyKey/notify/policyAgreed 口径与
            代约表单一致），成功后沿用 optimisticAdminBook_ 乐观插单 + refreshAdminData 确认。
            块状态放 qbState_，renderUnifiedDetail 每次重建 DOM 都按它恢复（日期/服务/已选/提示不丢）。 */
         var qbState_ = { key: "", date: "", service: "", serviceSet: false, type: "", typeSource: "appointments", typeFetched: false,
           notify: true, policyAgreed: true,
-          fetchedFor: "", slotsSeq: 0, slotsByClinic: {}, booked: {}, pending: null, lastBooked: null, hint: "", err: "" };
+          fetchedFor: "", slotsSeq: 0, slotsByClinic: {}, booked: {}, selected: null, pending: null, lastBooked: null, hint: "", err: "" };
         function qbCanUse_() { return state.role === "管理者" || state.role === "前台"; }
         function qbDoctor_() { return (state.doctors && state.doctors[0]) ? state.doctors[0].name : ""; }
         function qbPatient_() { return { name: patientPanel.name || "", phone: patientPanel.phone || "", email: patientPanel.email || "" }; }
@@ -3471,10 +3479,12 @@
             if (qbState_.serviceSet) return; /* 用户已手动选过服务，不动 */
             qbState_.service = qbDefaultService_(t);
             qbState_.slotsByClinic = {};
+            qbState_.selected = null; /* 服务换了，之前选的时间作废 */
             var sel = $("qb-service");
             if (sel) sel.value = qbState_.service;
             qbFetchSlots_();
             qbRenderTimes_();
+            qbRenderConfirm_();
           }).catch(function () { /* 保持就地推断的默认值 */ });
         }
         function qbNowMinutes_() {
@@ -3528,12 +3538,13 @@
               if (!res || res.ok !== true) return;
               var map = qbState_.slotsByClinic[g.clinic] = qbState_.slotsByClinic[g.clinic] || {};
               (res.slots || []).forEach(function (s) { map[s.time] = (s.available !== false); });
-              /* 刚点中的时间回包后变不可约：提示一句并清除已选（在途的 adminBook 回包仍以它自己的结果为准）。 */
-              if (qbState_.pending && qbState_.pending.clinic === g.clinic && map[qbState_.pending.time] === false) {
+              /* 刚选中的时间回包后变不可约：提示一句并清除已选（在途的 adminBook 回包仍以它自己的结果为准）。 */
+              if (qbState_.selected && qbState_.selected.clinic === g.clinic && map[qbState_.selected.time] === false) {
                 qbState_.hint = "这个时间刚被约走了，换一个";
-                qbState_.pending = null;
+                qbState_.selected = null;
               }
               qbRenderTimes_();
+              qbRenderConfirm_();
               qbRenderMsg_();
             }).catch(function () { /* 修正失败静默：预告版仍可点，提交时后端最终校验 */ });
           });
@@ -3607,8 +3618,8 @@
               var booked = ((qbState_.booked[date + "|" + g.clinic] || {})[t.time] === true);
               var unavailable = t.past || corr === false || booked;
               b.disabled = unavailable || !!qbState_.pending;
-              if (qbState_.pending && qbState_.pending.clinic === g.clinic && qbState_.pending.time === t.time) b.classList.add("sel");
-              b.addEventListener("click", function () { qbBook_(g.clinic, t.time); });
+              if (qbState_.selected && qbState_.selected.clinic === g.clinic && qbState_.selected.time === t.time) b.classList.add("sel");
+              b.addEventListener("click", function () { qbSelect_(g.clinic, t.time); });
               grid.appendChild(b);
             });
             grp.appendChild(grid);
@@ -3636,10 +3647,67 @@
           });
           renderUnifiedHistory();
         }
-        /* 点时间即预约：直接调现有 adminBook（无电话无邮箱的病人也能约，通知静默跳过，沿用 adminBook 口径；
-           已取消/爽约的病人不拦截，沿用 adminBook 口径）。一次只约一单，提交期间时间按钮全禁。 */
-        function qbBook_(clinic, time) {
+        /* v157：点时间只选中（再点一次取消选中，点别的时间改选），不调创建接口；确认区点“确认预约”才约。
+           选中后确认区显示已选摘要供核对；提交期间时间按钮全禁，一次只约一单。 */
+        function qbSelect_(clinic, time) {
           if (qbState_.pending) return;
+          if (qbState_.selected && qbState_.selected.clinic === clinic && qbState_.selected.time === time) {
+            qbState_.selected = null; /* 再点已选时间：取消选中，确认键消失 */
+          } else {
+            qbState_.selected = { clinic: clinic, time: time };
+            qbState_.err = "";
+            qbState_.hint = "";
+          }
+          qbRenderTimes_();
+          qbRenderConfirm_();
+          qbRenderMsg_();
+        }
+        /* 确认区：已选时显示日期/时间/诊所/服务/病人摘要 + 确认/取消按钮；未选时为空。 */
+        function qbRenderConfirm_(container) {
+          var el = container || $("qb-confirm");
+          if (!el) return;
+          el.innerHTML = "";
+          var sel = qbState_.selected;
+          if (!sel) return;
+          var p = qbPatient_();
+          var contact = [p.phone, p.email].filter(function (x) { return x; }).join(" / ");
+          var sum = document.createElement("div");
+          sum.className = "qb-summary";
+          sum.textContent = "已选：" + Number(qbState_.date.slice(5, 7)) + "月" + Number(qbState_.date.slice(8, 10)) + "日 " +
+            weekdayCn(qbState_.date) + " " + sel.time + " · " + (CLINIC_LABEL[sel.clinic] || sel.clinic) + " · " + qbState_.service +
+            " · " + p.name + (contact ? "（" + contact + "）" : "");
+          el.appendChild(sum);
+          var acts = document.createElement("div");
+          acts.className = "qb-actions";
+          var ok = document.createElement("button");
+          ok.type = "button";
+          ok.id = "qb-confirm-btn";
+          ok.className = "pay-btn qb-confirm-btn";
+          ok.textContent = qbState_.pending ? "正在预约…" : "确认预约";
+          ok.disabled = !!qbState_.pending;
+          ok.addEventListener("click", function () { qbConfirm_(); });
+          acts.appendChild(ok);
+          var cancel = document.createElement("button");
+          cancel.type = "button";
+          cancel.id = "qb-cancel-btn";
+          cancel.className = "pay-btn danger";
+          cancel.textContent = "取消";
+          cancel.disabled = !!qbState_.pending;
+          cancel.addEventListener("click", function () {
+            qbState_.selected = null;
+            qbRenderTimes_();
+            qbRenderConfirm_();
+          });
+          acts.appendChild(cancel);
+          el.appendChild(acts);
+        }
+        /* 点“确认预约”才真正创建：调现有 adminBook（无电话无邮箱的病人也能约，通知静默跳过，沿用 adminBook 口径；
+           已取消/爽约的病人不拦截，沿用 adminBook 口径）。一次只约一单，提交期间时间按钮全禁。 */
+        function qbConfirm_() {
+          if (qbState_.pending) return;
+          var sel = qbState_.selected;
+          if (!sel) return;
+          var clinic = sel.clinic, time = sel.time;
           var p = qbPatient_();
           if (!p.name) {
             qbState_.err = "病人姓名为空，无法预约。";
@@ -3657,6 +3725,7 @@
           qbState_.err = "";
           qbState_.lastBooked = null;
           qbRenderTimes_();
+          qbRenderConfirm_();
           qbRenderMsg_();
           apiPost({
             action: "adminBook", sessionToken: getSession(),
@@ -3672,6 +3741,7 @@
             if (res && res.ok === true) {
               qbState_.hint = "";
               qbState_.err = "";
+              qbState_.selected = null; /* 约成后清除已选，确认区消失 */
               qbState_.lastBooked = { clinic: clinic, date: qbState_.date, start: time };
               /* 该时间已被本单占去：修正表里直接标不可约，再后台重拉一次 slots 确认。 */
               (qbState_.slotsByClinic[clinic] = qbState_.slotsByClinic[clinic] || {})[time] = false;
@@ -3684,21 +3754,31 @@
               refreshAdminData();
               qbFetchSlots_();
               qbRenderTimes_();
+              qbRenderConfirm_();
               qbRenderMsg_();
             } else if (res && (isSessionError(res) || res.error === "forbidden")) {
               handleAdminError(res, "快速预约失败");
               qbRenderTimes_();
+              qbRenderConfirm_();
               qbRenderMsg_();
             } else {
-              qbState_.err = ADMIN_BOOK_ERR[(res && res.error) || ""] ||
+              var errCode = (res && res.error) || "";
+              qbState_.err = ADMIN_BOOK_ERR[errCode] ||
                 ("创建失败" + (res && res.error ? "：" + res.error : "，请再试一次。"));
+              /* 时段类错误（已被约满/不在档上/当天不营业/过去日期）：该时段已不可约，清除已选、
+                 确认区消失，用户必须重选；报错文案本身已提示“请换个时间”。网络/会话类错误保留已选可重试。 */
+              if (errCode === "slot_taken" || errCode === "invalid_slot" || errCode === "closed" || errCode === "date_in_past") {
+                qbState_.selected = null;
+              }
               qbRenderTimes_();
+              qbRenderConfirm_();
               qbRenderMsg_();
             }
           }).catch(function () {
             qbState_.pending = null;
             qbState_.err = "网络异常，请再试一次。";
             qbRenderTimes_();
+            qbRenderConfirm_();
             qbRenderMsg_();
           });
         }
@@ -3718,6 +3798,7 @@
             qbState_.slotsSeq = 0;
             qbState_.slotsByClinic = {};
             qbState_.booked = {};
+            qbState_.selected = null;
             qbState_.pending = null;
             qbState_.lastBooked = null;
             qbState_.hint = "";
@@ -3730,6 +3811,7 @@
               qbState_.type = t2;
               qbState_.service = qbDefaultService_(t2);
               qbState_.slotsByClinic = {};
+              qbState_.selected = null; /* 服务换了，之前选的时间作废 */
               qbState_.fetchedFor = "";
             }
           }
@@ -3753,8 +3835,10 @@
             if (!dateIn.value) return;
             qbState_.date = dateIn.value;
             qbState_.slotsByClinic = {};
+            qbState_.selected = null; /* 日期换了，之前选的时间作废 */
             qbFetchSlots_();
             qbRenderTimes_();
+            qbRenderConfirm_();
           });
           ctrls.appendChild(dateIn);
           var svcSel = document.createElement("select");
@@ -3771,8 +3855,10 @@
             qbState_.service = svcSel.value;
             qbState_.serviceSet = true;
             qbState_.slotsByClinic = {};
+            qbState_.selected = null; /* 服务换了，之前选的时间作废 */
             qbFetchSlots_();
             qbRenderTimes_();
+            qbRenderConfirm_();
           });
           ctrls.appendChild(svcSel);
           var notifyLab = document.createElement("label");
@@ -3798,11 +3884,16 @@
           times.id = "qb-times";
           times.className = "qb-times";
           wrap.appendChild(times);
+          var confirm = document.createElement("div");
+          confirm.id = "qb-confirm";
+          confirm.className = "qb-confirm";
+          wrap.appendChild(confirm);
           var msg = document.createElement("div");
           msg.id = "qb-msg";
           msg.className = "qb-msg";
           wrap.appendChild(msg);
           qbRenderTimes_(times);
+          qbRenderConfirm_(confirm);
           qbRenderMsg_(msg);
           /* 修正：日期/服务就位后拉 slots（同病人+日期+服务只拉一次，重渲染不重复拉）。 */
           var fetchedFor = qbState_.key + "|" + qbState_.date + "|" + qbState_.service;
