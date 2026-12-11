@@ -748,7 +748,7 @@
         .pay-form .pay-note input[type="text"] { flex: 1 1 120px; min-width: 0; }
         /* v87：手机版日历表头显示；旧表头的日导航与诊所下拉由新表头接管，隐藏（医生筛选/新建预约/刷新仍保留） */
         #mobile-cal-head { display: block; }
-        .admin-head h2, .admin-head #prev-week, .admin-head #day-label, .admin-head #next-week, .admin-head #today-btn, .admin-head #month-expand-btn, .admin-head #admin-clinic { display: none; }
+        .admin-head h2, .admin-head #prev-week, .admin-head #day-label, .admin-head #next-week, .admin-head #admin-clinic { display: none; }
         /* v88：手机版没有列表视图——切换器只剩日历与周视图 */
         #view-toggle-list { display: none; }
         .report-day-nav { display: contents; } /* v70：窄屏取消 ‹ 今天 › 分组，恢复原来换行 */
@@ -916,8 +916,8 @@
           <button type="button" class="day-btn" id="prev-week" aria-label="上一天">‹</button>
           <button type="button" class="day-label" id="day-label" aria-label="选择日期（打开月历）"></button>
           <button type="button" class="day-btn" id="next-week" aria-label="下一天">›</button>
-          <button type="button" class="day-btn" id="today-btn">今天</button>
-          <button type="button" class="day-btn" id="month-expand-btn" aria-expanded="false">展开 ▾</button>
+          <!-- v162（用户 2026-12-11 截图确认）：去掉「今天」「展开」两按钮；
+               月历入口保留在日期标题（day-label）与手机版日历按钮上。 -->
           <select id="admin-clinic" aria-label="选择诊所">
             <option value="">全部诊所</option>
           </select>
@@ -1887,7 +1887,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v161";
+        var APP_VERSION = "v162";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -2608,9 +2608,6 @@
           var g = $("month-grid");
           if (!g) return;
           g.classList.add("hidden");
-          var btn = $("month-expand-btn");
-          btn.textContent = "展开 ▾";
-          btn.setAttribute("aria-expanded", "false");
         }
         function toggleMonthGrid() {
           var g = $("month-grid");
@@ -2618,9 +2615,6 @@
             monthGridView = null; /* v59：每次打开月历回到本月 */
             renderMonthGrid();
             g.classList.remove("hidden");
-            var btn = $("month-expand-btn");
-            btn.textContent = "收起 ▴";
-            btn.setAttribute("aria-expanded", "true");
           } else {
             collapseMonthGrid();
           }
@@ -2777,10 +2771,6 @@
           if (next <= forwardLimit()) setAdminDate(next);
         });
         $("day-label").addEventListener("click", toggleMonthGrid);
-        $("today-btn").addEventListener("click", function () {
-          setAdminDate(todayToronto());
-        });
-        $("month-expand-btn").addEventListener("click", toggleMonthGrid);
         /* v87：手机版日历表头接线（与旧表头同逻辑：TODAY 回今天、日历按钮开日期选择、月份箭头换月、诊所下拉走同一筛选） */
         $("mch-today").addEventListener("click", function () {
           setAdminDate(todayToronto());
@@ -12878,7 +12868,7 @@
           /* v131：主诉 Severity/Nature 进问诊表（后端补写 + 前端两键；旧数据缺键只读表显示“—”） */
           painSeverity: "Pain severity", painNature: "Pain nature",
           medications: "Current medications", allergies: "Allergies", surgeries: "Surgeries / serious accidents",
-          conditions: "Health conditions", conditionsOther: "Other conditions",
+          conditions: "Health conditions", conditionsOther: "Other conditions", reasonOther: "Other reason (described)",
           pregnant: "Pregnant or possibly pregnant", menopause: "Menopause status", menstruation: "Menstruation",
           children: "Number of children", births: "Births",
           familyHistory: "Family health history", anythingElse: "Your health in general — anything else we should know", painAggravatingRelieving: "What makes the pain worse or better?",
@@ -13333,6 +13323,7 @@
           var cc = intakeTextOf(c.chiefComplaint);
           if (cc.trim() && cc.trim() !== String(topComplaint || "").trim()) s1 += intakeRow("Chief complaint", cc, "intake-hl");
           s1 += intakeChipsRow("What brings you in?", c.reasonForVisit, "intake-hl");
+          s1 += intakeRow("Other reason (described)", c.reasonOther, "");
           s1 += intakeRow("Treated for this reason before", c.treatedBefore, "");
           /* v129：Reason For Visit 新字段（只读；滑杆显示数字，数组拼逗号/chips，painArea 显示部位名；空值不显示该行） */
           /* v129：坐标分键存 painAreaX/painAreaY，拼成 {name,x,y} 再显示；无坐标时只显示部位名 */
@@ -13416,7 +13407,7 @@
           var consumed = ["fullName", "firstName", "lastName", "address", "city", "postalCode", "cellPhone", "homePhone", "workPhone",
             "reminderPref", "province", "country", "employmentStatus", "communications", "email", "emergencyName", "emergencyPhone",
             "physicianName", "physicianPhone", "referralSource", "referralOther", "referredBy",
-            "chiefComplaint", "reasonForVisit", "treatedBefore", "goals",
+            "chiefComplaint", "reasonForVisit", "reasonOther", "treatedBefore", "goals",
             "painLocation", "painNow", "painWorst", "painLeast", "painSensations", "painPattern", "painOnset", "painCause",
             "otherProviders", "aggravatingFactors", "relievingFactors",
             /* v131：Severity/Nature 已在 §2 展示，不再进“其他补充”兜底 */
@@ -13586,17 +13577,19 @@
            病人资料区带入与修改，见 renderPatientPanel；问诊表编辑器只留临床内容）。 */
         var INTAKE_EDIT_FIELDS = [
           { sec: "Chief Complaint & Reason for Visit · 主诉与来诊原因", fields: [
-            { key: "chiefComplaint", label: "Chief complaint (main problem today)", type: "text" },
+            { key: "chiefComplaint", label: "Chief complaint (synthesized from reason + Other, read-only)", type: "readonly" },
             { key: "reasonForVisit", label: "What brings you in? Select all that apply", type: "checks", opts: "reasonForVisit", fallback: ["Relieve pain", "Relieve tension", "Relieve stress", "Relieve anxiety", "Improve mobility", "Improve quality of life (sleep, mood, etc.)", "Relaxation", "Other"] },
-            { key: "treatedBefore", label: "Have you been treated for this reason before?", type: "select", fallback: ["Yes", "No", "Unsure"] },
-            { key: "goals", label: "Treatment goals (what would you like to improve?)", type: "text" },
+            { key: "reasonOther", label: "If Other, please describe (optional)", type: "text" },
+            /* Version 107: removed questions stay visible read-only. */
+            { key: "treatedBefore", label: "Have you been treated for this reason before? (old field, read-only)", type: "readonly" },
+            { key: "goals", label: "Treatment goals (old field, read-only)", type: "readonly" },
             /* v153：v129 12 键（与病人端 forms.html 同源；painArea 下拉 17 项；
                painNow/painWorst/painBest 为滑杆，未触碰不提交）。 */
             { key: "painArea", label: "Primary area of pain / tension", type: "select", fallback: ["Head", "Neck", "Left shoulder", "Right shoulder", "Upper back", "Lower back", "Hip", "Left elbow", "Right elbow", "Left wrist", "Right wrist", "Left knee", "Right knee", "Left ankle", "Right ankle", "Left foot", "Right foot"] },
             { key: "painNow", label: "Pain intensity now (0–10)", type: "range" },
             { key: "painStartDate", label: "How long has the pain been going on? (approximately when did it start?)", type: "text" },
-            { key: "painAggravatingRelieving", label: "What makes the pain worse or better? (optional)", type: "area" },
-            { key: "otherPractitioners", label: "Other healthcare practitioners seen (optional; select all that apply)", type: "checks", fallback: ["Physician", "Massage therapist", "Physical therapist", "Chiropractor", "Acupuncturist", "Other"] }
+            { key: "painAggravatingRelieving", label: "What makes the pain worse or better? (old field, read-only)", type: "readonly" },
+            { key: "otherPractitioners", label: "Other healthcare practitioners seen (old field, read-only)", type: "readonly" }
           ]},
           { sec: "Pain (old fields, read-only) · 疼痛旧字段（只读）", fields: [
             /* v153：旧疼痛键只读展示（不写回）；painLeast 已合并进 painBest，不再单列。 */
@@ -13629,7 +13622,7 @@
             { key: "surgeries", label: "Surgeries / serious accidents (what + year)", type: "area" }
           ]},
           { sec: "Health Conditions · 健康状况", fields: [
-            { key: "conditions", label: "Health conditions (tick any)", type: "checks", opts: "healthConditions" },
+            { key: "conditions", label: "Health conditions (tick any)", type: "checks", opts: "healthConditions", fallback: ["Currently pregnant", "Pacemaker / implanted device", "Bleeding disorder / blood thinners", "Cancer", "Diabetes", "High blood pressure", "Heart problems", "Epilepsy / seizures"] },
             { key: "conditionsOther", label: "Other conditions (optional)", type: "text" }
           ]},
           { sec: "Women Only · 仅女性", fields: [
@@ -13640,8 +13633,8 @@
             { key: "births", label: "Births (optional)", type: "select", fallback: ["Natural", "Caesarean section"] }
           ]},
           { sec: "Other · 其他补充", fields: [
-            { key: "familyHistory", label: "Family health history (optional)", type: "area" },
-            { key: "anythingElse", label: "Your health in general — anything else we should know? (optional)", type: "area" },
+            { key: "familyHistory", label: "Family health history (old field, read-only)", type: "readonly" },
+            { key: "anythingElse", label: "Anything else we should know? (optional — treatment goals, family health history, your health in general)", type: "area" },
             { key: "generalHealth", label: "General health (old field, read-only)", type: "readonly" }
           ]}
         ];
@@ -13668,6 +13661,7 @@
             return '<label style="display:inline-block;margin:2px 12px 2px 0;font-weight:400;"><input type="checkbox" data-ie-key="' + f.key + '" value="' + escAttr(opt) + '"' + (on ? ' checked' : '') + ' /> ' + escHtml(opt) + '</label>';
           }
           function knownOf(v) {
+            if (Array.isArray(groups)) return groups.indexOf(v) >= 0;
             if (groups) {
               var k = false;
               Object.keys(groups).forEach(function (g) { if (groups[g].indexOf(v) >= 0) k = true; });
@@ -13675,7 +13669,10 @@
             }
             return (f.fallback || []).indexOf(v) >= 0;
           }
-          if (groups) {
+          if (Array.isArray(groups)) {
+            /* Version 107: health conditions are a flat 8-item array. */
+            groups.forEach(function (o) { h += box(o); });
+          } else if (groups) {
             Object.keys(groups).forEach(function (g) {
               h += '<div style="font-weight:700;margin-top:6px;">' + escHtml(g) + '</div><div>';
               groups[g].forEach(function (o) { h += box(o); });
@@ -13713,8 +13710,9 @@
               } else if (f.type === 'checks') {
                 if (f.key === 'conditions') {
                   var groups = state.formOptions && state.formOptions.healthConditions;
-                  if (groups) h += intakeEditChecksHtml(f, val, groups);
-                  else h += '<input type="text" data-ie-key="conditions" data-ie-csv="1" value="' + escAttr(Array.isArray(val) ? val.join(', ') : String(val || '')) + '" placeholder="多个用逗号分隔" />';
+                  /* Version 107: flat array from new backend, grouped from
+                     old backend, built-in 8-item fallback if no config. */
+                  h += intakeEditChecksHtml(f, val, groups || f.fallback);
                 } else {
                   h += intakeEditChecksHtml(f, val, null);
                 }

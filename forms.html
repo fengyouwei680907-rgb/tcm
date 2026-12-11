@@ -219,7 +219,7 @@
           insurance: "Insurance Information & Authorization"
         };
 
-        var state = { token: "", booking: null, formOptions: null, forms: {}, built: {}, savedContent: {}, isNewPatient: false, gender: "", intakePrefill: {}, insuranceChoice: "" };
+        var state = { token: "", booking: null, formOptions: null, forms: {}, built: {}, savedContent: {}, isNewPatient: false, reasonOnlyIntake: false, gender: "", intakePrefill: {}, insuranceChoice: "" };
         var $ = function (id) { return document.getElementById(id); };
 
         function showError(msg) {
@@ -329,66 +329,69 @@
 
         /* ---------- form definitions (content follows 01/04/05/06 docx structure) ---------- */
         /* Intake pagination: 2 questions per page.
-         * Version 104 simplified form: pain block has 5 questions and does not
-         * paginate. Paginated items depend on relevance: female 19 items /
-         * 10 pages, male 14 / 7, unknown gender 15 / 8 (women-only collapsed
-         * as one optional item), using the backend's 4 health-condition groups.
-         * All rendered questions stay in the DOM (hidden pages and collapsed
-         * sections included), so Previous returns with values intact. */
+         * Version 107 second simplification (user 2026-12-11): male 4
+         * questions, female 8 (4 + women-only 4), unknown gender 4 + 1
+         * collapsed women-only item. Pain sub-fields (area / intensity /
+         * duration) expand inside question 1 when "Relieve pain" is
+         * selected and do not count as separate questions. Overlapping
+         * questions removed (chief-complaint text box, treated-before,
+         * goals, family history, aggravating/relieving, other
+         * practitioners); old stored values are preserved on resubmit and
+         * still shown in admin / record draft. All rendered questions stay
+         * in the DOM, so Previous returns with values intact. */
         var INTAKE_PAGE_SIZE = 2;
         var intakePage = 1;
         function intakeItems(o) {
           var items = [];
           function q(section, html, flags) { items.push({ section: section, html: html, info: "", pain: !!(flags && flags.pain), painAnchor: !!(flags && flags.painAnchor) }); }
-          /* v153：§1–§4 一般信息 27 键已删除（改由病人资料带入，不再在问诊表里问）；
-             问诊表从 §5 您的健康状况开始。 */
-          /* Version 104 simplified intake (user approved 2026-12-11):
-             chief complaint/reason wording and options match booking.html;
-             pain is 5 questions; family history is optional/collapsed;
-             general health + anything else is one optional question;
-             women-only questions show only when relevant (unknown gender gets
-             one collapsed optional section). Old removed fields are not
-             rendered here, but backend save preserves them in stored JSON. */
-          q("5. Chief Complaint & Reason for Visit", textHtml("chiefComplaint", "Chief complaint (main problem today)", "", ""));
-          q("5. Chief Complaint & Reason for Visit", checkHtml("reasonForVisit", "What brings you in? Select all that apply", o.reasonForVisit, [], "wide"), { painAnchor: true });
-          q("5. Chief Complaint & Reason for Visit", radioHtml("treatedBefore", "Have you been treated for this reason before?", ["Yes", "No", "Unsure"], ""));
-          q("5. Chief Complaint & Reason for Visit", painAreaHtml(), { pain: true });
-          q("5. Chief Complaint & Reason for Visit", rangeHtml("painNow", "What is the intensity of the pain right now?", ""), { pain: true });
-          q("5. Chief Complaint & Reason for Visit", textHtml("painStartDate", "How long has the pain been going on? (approximately when did it start?)", "", "e.g. 3 weeks ago, or since March"), { pain: true });
-          q("5. Chief Complaint & Reason for Visit", areaHtml("painAggravatingRelieving", "What makes the pain worse or better? (optional)", "", "e.g. worse with sitting; better with heat and rest", 2, "wide"), { pain: true });
-          q("5. Chief Complaint & Reason for Visit", checkHtml("otherPractitioners", "Have you seen other healthcare practitioners about this issue? (optional; select all that apply)", ["Physician", "Massage therapist", "Physical therapist", "Chiropractor", "Acupuncturist", "Other"], [], "wide"), { pain: true });
-          q("5. Chief Complaint & Reason for Visit", textHtml("goals", "Treatment goals (what would you like to improve?)", "", ""));
-          q("6. Medications, Allergies, Surgeries", areaHtml("medications", "Current medications (drug + what it is for)", "", "", 2, "wide"));
-          q("6. Medications, Allergies, Surgeries", textHtml("allergies", "Allergies (drugs, foods, other) — or write “None”", "", ""));
-          q("6. Medications, Allergies, Surgeries", areaHtml("surgeries", "Surgeries / serious accidents (what + year)", "", "", 2, "wide"));
-          Object.keys(o.healthConditions).forEach(function (group, gi) {
-            items.push({
-              section: "7. Health Conditions",
-              html: checkHtml("conditions", group, o.healthConditions[group], [], "wide"),
-              info: gi === 0 ? "Tick any condition you have now or have had in the past." : ""
-            });
-          });
-          q("7. Health Conditions", textHtml("conditionsOther", "Other conditions (optional)", "", ""));
-          var gender = String(state.gender || "").trim().toLowerCase();
-          if (gender === "female" || gender === "女") {
-            q("8. Women Only", radioHtml("pregnant", "Are you, or could you be, pregnant?", ["Yes", "No"], ""));
-            q("8. Women Only", selectHtml("menstruation", "Menstruation", o.menstruation, "", "— Select —"));
-            q("8. Women Only", selectHtml("menopause", "Menopause status (optional)", o.menopause, "", "— Select —"));
-            q("8. Women Only", textHtml("children", "Number of children (optional)", "", ""));
-            q("8. Women Only", radioHtml("births", "Births (optional)", ["Natural", "Caesarean section"], ""));
-          } else if (gender !== "male" && gender !== "男") {
-            q("8. Women Only", '<details class="optional-details" id="women-details"><summary>Women only — open if this applies to you (optional)</summary>' +
-              radioHtml("pregnant", "Are you, or could you be, pregnant?", ["Yes", "No"], "") +
-              selectHtml("menstruation", "Menstruation", o.menstruation, "", "— Select —") +
-              selectHtml("menopause", "Menopause status (optional)", o.menopause, "", "— Select —") +
-              textHtml("children", "Number of children (optional)", "", "") +
-              radioHtml("births", "Births (optional)", ["Natural", "Caesarean section"], "") +
-              "</details>");
+          /* Q1: reason (8 options + Other description) with pain sub-fields. */
+          q("1. Reason for Visit",
+            checkHtml("reasonForVisit", "What brings you in? Select all that apply", o.reasonForVisit, [], "wide") +
+            textHtml("reasonOther", "If Other, please describe (optional)", "", "", "text", "wide") +
+            painBlockHtml([painAreaHtml(),
+              rangeHtml("painNow", "What is the intensity of the pain right now?", ""),
+              textHtml("painStartDate", "How long has the pain been going on? (approximately when did it start?)", "", "e.g. 3 weeks ago, or since March")]));
+          /* Version 107: returning patients who already submitted the full
+             intake only answer the reason for this visit; the rest of their
+             intake stays on file (backend preserves unshown fields). */
+          if (state.reasonOnlyIntake) {
+            items[0].info = "You have completed the full intake form before, so we only need the reason for this visit. It is pre-filled the same as last time — change it if needed.";
+            return items;
           }
-          q("9. Family Health History (optional)", '<details class="optional-details" id="family-history-details"><summary>Family health history (optional)</summary>' +
-            areaHtml("familyHistory", "Serious illness in close family (e.g. cancer, heart disease, diabetes, mental illness)", "", "", 2, "wide") +
-            "</details>");
-          q("10. Your Health in General", areaHtml("anythingElse", "Your health in general — anything else we should know? (optional)", "", "", 3, "wide"));
+          /* Q2: medications / allergies / surgeries in one question. */
+          q("2. Medications, Allergies, Surgeries",
+            areaHtml("medications", "Current medications (drug + what it is for)", "", "", 2, "wide") +
+            textHtml("allergies", "Allergies (drugs, foods, other) — or write “None”", "", "", "text", "wide") +
+            areaHtml("surgeries", "Surgeries / serious accidents (what + year)", "", "", 2, "wide"));
+          /* Q3: 8 safety-critical conditions + Other text. Backend sends a
+             flat array (Version 107); grouped shape from an older backend
+             is flattened so the form still renders during rollout. */
+          var conditionOptions = Array.isArray(o.healthConditions)
+            ? o.healthConditions
+            : Object.keys(o.healthConditions || {}).reduce(function (acc, g) { return acc.concat(o.healthConditions[g]); }, []);
+          items.push({
+            section: "3. Health Conditions",
+            html: checkHtml("conditions", "Health conditions — tick any that apply", conditionOptions, [], "wide") +
+              textHtml("conditionsOther", "Other conditions (optional)", "", "", "text", "wide"),
+            info: "Tick any condition you have now or have had in the past."
+          });
+          /* Q4: goals + family history + general health merged, optional. */
+          q("4. Anything Else (optional)",
+            areaHtml("anythingElse", "Anything else we should know? (optional — treatment goals, family health history, your health in general)", "", "", 3, "wide"));
+          var gender = String(state.gender || "").trim().toLowerCase();
+          var womenFields = [
+            radioHtml("pregnant", "Are you, or could you be, pregnant?", ["Yes", "No"], ""),
+            selectHtml("menstruation", "Menstruation", o.menstruation, "", "— Select —"),
+            selectHtml("menopause", "Menopause status (optional)", o.menopause, "", "— Select —"),
+            textHtml("children", "Number of children (optional)", "", "") +
+              radioHtml("births", "Births (optional)", ["Natural", "Caesarean section"], "")
+          ];
+          if (gender === "female" || gender === "女") {
+            womenFields.forEach(function (html) { q("5. Women Only", html); });
+          } else if (gender !== "male" && gender !== "男") {
+            q("5. Women Only", '<details class="optional-details" id="women-details"><summary>Women only — open if this applies to you (optional)</summary>' +
+              womenFields.join("") + "</details>");
+          }
           return items;
         }
         /* v154: pain block — collapsed by default; shown only when "Relieve pain" is
@@ -396,23 +399,20 @@
            reasonForVisit page so patients can find it; the toggle is disabled
            until "Relieve pain" is selected. Values stay in the DOM while
            collapsed (re-selecting restores them). */
-        function painBlockHtml(painItems) {
+        function painBlockHtml(painFieldHtmls) {
           var h = '<div id="pain-block">' +
             '<button type="button" id="pain-block-toggle" aria-expanded="false" disabled>' +
             '<span class="pain-arrow">▸</span><span>Pain details</span>' +
             '<span class="pain-hint">Select “Relieve pain” above to answer these questions</span>' +
             '</button>' +
             '<div id="pain-block-body"><div class="form-grid">';
-          painItems.forEach(function (it) { h += it.html; });
+          painFieldHtmls.forEach(function (html) { h += html; });
           h += '</div></div></div>';
           return h;
         }
         function intakePagedHtml(o, key) {
           var items = intakeItems(o);
-          /* Pain questions live in the collapsible pain block on the
-             reasonForVisit page; the remaining questions are paginated. */
-          var normal = items.filter(function (it) { return !it.pain; });
-          var pain = items.filter(function (it) { return it.pain; });
+          var normal = items;
           var total = Math.ceil(normal.length / INTAKE_PAGE_SIZE);
           var h = '<div class="intake-pages" data-total="' + total + '">';
           for (var p = 0; p < total; p++) {
@@ -430,10 +430,8 @@
               h += it.html;
             });
             if (gridOpen) h += "</div>";
-            /* Pain block lives on the reasonForVisit page. */
-            if (page.some(function (it) { return it.painAnchor; })) h += painBlockHtml(pain);
             if (p === total - 1) {
-              h += secHtml("11. Confirmation");
+              h += secHtml("6. Confirmation");
               h += infoHtml("I confirm that the information on this form is true and complete to the best of my knowledge. I understand this form becomes part of my patient health record.");
               h += signatureBlockHtml(key);
             }
@@ -685,8 +683,36 @@
                (including empty) so backend knows generalHealth was migrated
                into it and does not resurrect the old separate value. */
             var merged = card.querySelector('[data-field="anythingElse"]');
-            content.anythingElse = merged ? merged.value.trim() : "";
+            if (state.reasonOnlyIntake) {
+              /* Reason-only form for returning patients: unshown questions
+                 are not submitted; the marker tells the backend to preserve
+                 everything already on file. */
+              delete content.anythingElse;
+              content.__reasonOnly = true;
+            } else {
+              content.anythingElse = merged ? merged.value.trim() : "";
+            }
+            /* Version 107: goals / familyHistory merged into anythingElse
+               (prefilled merged); drop the old keys so backend does not
+               resurrect them separately. */
             delete content.generalHealth;
+            delete content.goals;
+            delete content.familyHistory;
+            /* Version 107: chief-complaint text box removed; synthesize
+               chiefComplaint from the multi-select + Other description so
+               downstream readers (record draft, admin banner) keep working.
+               Explicit empty string when nothing selected = deliberate clear. */
+            var reasons = Array.isArray(content.reasonForVisit) ? content.reasonForVisit.slice() : [];
+            var otherDesc = String(content.reasonOther || "").trim();
+            content.chiefComplaint = reasons.map(function (r) {
+              return r === "Other" && otherDesc ? "Other: " + otherDesc : r;
+            }).join("; ");
+            if (otherDesc && reasons.indexOf("Other") < 0) {
+              content.chiefComplaint = content.chiefComplaint
+                ? content.chiefComplaint + "; Other: " + otherDesc
+                : "Other: " + otherDesc;
+            }
+            if (!otherDesc) delete content.reasonOther;
             /* Women-only fields: if rendered, submit explicit values/empties;
                if not rendered for a known male patient, omit them so backend
                preserves any legacy values instead of deleting them. */
@@ -700,14 +726,9 @@
                 content[field] = els[0].value.trim();
               }
             });
-            /* Combined aggravating/relieving textarea replaces the two old
-               checkbox groups when the pain block applies; explicit empty
-               arrays prevent backend legacy preservation from duplicating
-               values already incorporated into the textarea. */
-            if (painRelieveSelected_(card)) {
-              content.painAggravatedBy = [];
-              content.painRelievedBy = [];
-            }
+            /* Version 107: aggravating/relieving question removed; old
+               painAggravatedBy / painRelievedBy / painAggravatingRelieving
+               values are preserved by the backend on resubmit. */
           }
           if (formType === "insurance") {
             if (content.insuranceCompany === "Other" && content.insuranceCompanyOther) {
@@ -746,20 +767,11 @@
           option.textContent = v;
           el.appendChild(option);
         }
-        function combinedPainFactors_(content) {
-          var parts = [];
-          if (String(content.painAggravatingRelieving || "").trim()) parts.push(String(content.painAggravatingRelieving).trim());
-          var worse = Array.isArray(content.painAggravatedBy) ? content.painAggravatedBy.join(", ") : String(content.painAggravatedBy || "").trim();
-          var better = Array.isArray(content.painRelievedBy) ? content.painRelievedBy.join(", ") : String(content.painRelievedBy || "").trim();
-          if (worse) parts.push("Worse with: " + worse);
-          if (better) parts.push("Better with: " + better);
-          return parts.join("; ");
-        }
         function prefillForm(formType, content) {
           var card = $("card-" + formType);
           if (!content) return;
           if (formType === "intake") {
-            ["reasonForVisit", "conditions", "otherPractitioners"].forEach(function (field) {
+            ["reasonForVisit", "conditions"].forEach(function (field) {
               ensureCheckboxValues_(card, field, content[field]);
             });
             ensureSelectValue_(card, "painArea", content.painArea);
@@ -784,16 +796,46 @@
              v153：问诊表不再有 dob / 姓/名输入框，不再拆 dob 与 fullName。 */
           splitDobGroup_(card, content, "policyholderDob", "phDobMonth", "phDobDay", "phDobYear");
           if (formType === "intake") {
+            /* Version 107: anythingElse shows generalHealth + anythingElse
+               + old goals / familyHistory merged (labelled, de-duplicated);
+               submitting migrates them into anythingElse only. */
             var mergedEl = card.querySelector('[data-field="anythingElse"]');
             if (mergedEl) {
-              var general = String(content.generalHealth || "").trim();
-              var anything = String(content.anythingElse || "").trim();
-              mergedEl.value = general && anything && anything.toLowerCase().indexOf(general.toLowerCase()) < 0
-                ? general + "\n" + anything
-                : (anything || general);
+              var parts = [];
+              [content.generalHealth, content.anythingElse].forEach(function (v) {
+                var t = String(v || "").trim();
+                if (t && parts.join("\n").toLowerCase().indexOf(t.toLowerCase()) < 0) parts.push(t);
+              });
+              [["Treatment goals: ", content.goals], ["Family health history: ", content.familyHistory]].forEach(function (pair) {
+                var t = String(pair[1] || "").trim();
+                if (t && parts.join("\n").toLowerCase().indexOf(t.toLowerCase()) < 0) parts.push(pair[0] + t);
+              });
+              mergedEl.value = parts.join("\n");
             }
-            var combinedEl = card.querySelector('[data-field="painAggravatingRelieving"]');
-            if (combinedEl) combinedEl.value = combinedPainFactors_(content);
+            /* Version 107: reasonOther from saved value, else extracted from
+               old chiefComplaint "Other: ..." (free text with no saved
+               multi-select goes to reasonOther with Other checked). */
+            var otherEl = card.querySelector('[data-field="reasonOther"]');
+            if (otherEl && !otherEl.value.trim()) {
+              var cc = String(content.chiefComplaint || "");
+              var m = cc.match(/(?:^|;\s*)Other:\s*([^;]+)/);
+              if (m) {
+                otherEl.value = m[1].trim();
+              } else if (cc.trim()) {
+                /* Free-text parts that are not reason options go to the
+                   description box with Other checked, so resubmitting
+                   round-trips them into chiefComplaint. */
+                var optionValues = Array.from(card.querySelectorAll('input[type="checkbox"][data-field="reasonForVisit"]'))
+                  .map(function (el) { return el.value; });
+                var freeParts = cc.split(";").map(function (x) { return x.trim(); })
+                  .filter(function (x) { return x && optionValues.indexOf(x) < 0; });
+                if (freeParts.length) {
+                  otherEl.value = freeParts.join("; ");
+                  var otherBox = card.querySelector('input[type="checkbox"][data-field="reasonForVisit"][value="Other"]');
+                  if (otherBox) otherBox.checked = true;
+                }
+              }
+            }
           }
           if (formType === "insurance") {
             if (content.policyholderName && !content.planMemberFirstName && !content.planMemberLastName) {
@@ -823,7 +865,7 @@
         function applyIntakePrefill_(card) {
           var prefill = state.intakePrefill || {};
           if (!card || !Object.keys(prefill).length) return;
-          ["reasonForVisit", "otherPractitioners"].forEach(function (field) {
+          ["reasonForVisit"].forEach(function (field) {
             ensureCheckboxValues_(card, field, prefill[field]);
           });
           ensureSelectValue_(card, "painArea", prefill.painArea);
@@ -843,8 +885,6 @@
               }
             });
           });
-          var combinedEl = card.querySelector('[data-field="painAggravatingRelieving"]');
-          if (combinedEl && !combinedEl.value.trim()) combinedEl.value = combinedPainFactors_(prefill);
         }
 
         /* ---------- v129: pain slider wiring (body map removed 2026-12-08 hotfix) ---------- */
@@ -1225,6 +1265,12 @@
             state.booking = st.booking;
             state.forms = st.forms || {};
             state.isNewPatient = st.isNewPatient === true; /* v155：新病人隐藏收费授权卡 */
+            /* Version 107（用户 2026-12-11 补充）：已提交过主问诊表的老病人，
+               之后每次新预约的问诊表只显示就诊原因一题（预填与上次一样）；
+               判定以 formStatus 的 intake.done 为准（按 bookingId 或邮箱+姓名
+               找到已提交主问诊表）；判定不了（未 done）按新病人走完整版，
+               不漏问安全题。 */
+            state.reasonOnlyIntake = !!(state.forms.intake && state.forms.intake.done);
             state.gender = st.gender || "";
             state.intakePrefill = st.intakePrefill || {};
             loadInsuranceChoice_();
