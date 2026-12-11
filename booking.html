@@ -319,7 +319,7 @@
               </div>
             </div>
             <div class="field">
-              <label>What brings you in? <span class="opt">Select all that apply</span></label>
+              <label>What brings you in? Select all that apply</label>
               <div class="check-list" id="complaint-list"></div>
               <div class="check-item" style="margin-top:8px;">
                 <label class="check-label" for="f-complaint-other"><input type="checkbox" id="f-complaint-other" /> <span>Other</span></label>
@@ -344,47 +344,36 @@
               <input id="f-referrer" type="text" placeholder="The friend or family member who referred you" />
             </div>
             <p class="sub-head">A few more details (optional)</p>
+            <!-- Version 104: aligned with simplified intake — duration, one
+                 0-10 pain intensity, and one combined worse/better question.
+                 Cause and pain-quality duplicates were removed. Answers here
+                 prefill the intake form after booking. -->
             <div class="field">
-              <label for="f-cause">Cause</label>
-              <input id="f-cause" type="text" placeholder="e.g. lifting something heavy" />
+              <label for="f-onset">How long has the pain been going on? (approximately when did it start?)</label>
+              <input id="f-onset" type="text" placeholder="e.g. 3 weeks ago, or since March" />
             </div>
             <div class="field">
-              <label for="f-onset">When did it start? How long has it lasted?</label>
-              <input id="f-onset" type="text" placeholder="e.g. 3 weeks ago" />
+              <label for="f-pain-intensity">What is the intensity of the pain right now? (0–10)</label>
+              <select id="f-pain-intensity">
+                <option value="">Select intensity</option>
+                <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option>
+                <option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option>
+              </select>
             </div>
             <div class="field">
-              <label for="f-triggers">What makes it worse? (triggers)</label>
-              <input id="f-triggers" type="text" placeholder="e.g. sitting too long" />
-            </div>
-            <div class="two-col">
-              <div class="field">
-                <label for="f-severity">Severity</label>
-                <select id="f-severity">
-                  <option value="">Select severity</option>
-                  <option>Mild</option>
-                  <option>Moderate</option>
-                  <option>Severe</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="f-nature">What does it feel like?</label>
-                <input id="f-nature" type="text" placeholder="e.g. sharp, dull, aching" />
-              </div>
+              <label for="f-triggers-relieving">What makes the pain worse or better? (optional)</label>
+              <input id="f-triggers-relieving" type="text" placeholder="e.g. worse with sitting; better with heat and rest" />
             </div>
             <div class="field">
-              <label for="f-relieving">What makes it better?</label>
-              <input id="f-relieving" type="text" placeholder="e.g. heat, rest" />
-            </div>
-            <div class="field">
-              <label for="f-medications">Current medications</label>
+              <label for="f-medications">Current medications (drug + what it is for)</label>
               <input id="f-medications" type="text" placeholder="e.g. none, or list them" />
             </div>
             <div class="field">
-              <label for="f-surgery">Past surgeries or accidents</label>
+              <label for="f-surgery">Surgeries / serious accidents (what + year)</label>
               <input id="f-surgery" type="text" placeholder="e.g. none, or describe" />
             </div>
             <div class="field">
-              <label for="f-treatment">Previous treatments for this problem</label>
+              <label for="f-treatment">Have you seen other healthcare practitioners about this issue? (optional)</label>
               <input id="f-treatment" type="text" placeholder="e.g. physiotherapy in 2024" />
             </div>
             <div class="field">
@@ -850,6 +839,10 @@
           list.innerHTML = "";
           var opts = (state.config && state.config.complaintOptions) || [];
           opts.forEach(function (opt) {
+            /* Other is rendered below with its description box; backend now
+               returns it in complaintOptions, so skip it here to avoid a
+               duplicate checkbox. */
+            if (opt === "Other") return;
             var label = document.createElement("label");
             label.className = "check-item";
             var cb = document.createElement("input");
@@ -880,10 +873,10 @@
         syncReferralField();
 
         /*
-         * 把主诉多选 + Other + 问诊字段拼成一个字符串，存进 Sheet 的主诉列。
+         * 把主诉多选 + Other + 简化问诊字段拼成一个字符串，存进 Sheet 的主诉列。
          * 格式：选项用 "; " 连接；Other 写成 "Other: <text>"；
-         * 每个填了的问诊字段写成 "Label: <value>"，空字段跳过。
-         * 例：Back pain; Onset: 3 weeks ago; Cause: lifting; Severity: Moderate
+         * 每个填了的字段写成 "Label: <value>"，空字段跳过。后端解析后预填
+         * forms.html 问诊表，病人不用重复回答。
          */
         function buildComplaintString() {
           var parts = [];
@@ -894,11 +887,8 @@
           if ($("f-complaint-other").checked && otherText) parts.push("Other: " + otherText);
           var labeled = [
             ["Onset", $("f-onset").value.trim()],
-            ["Cause", $("f-cause").value.trim()],
-            ["Triggers", $("f-triggers").value.trim()],
-            ["Severity", $("f-severity").value],
-            ["Nature", $("f-nature").value.trim()],
-            ["Relieving", $("f-relieving").value.trim()],
+            ["Pain intensity", $("f-pain-intensity").value],
+            ["Triggers/relieving", $("f-triggers-relieving").value.trim()],
             ["Medications", $("f-medications").value.trim()],
             ["Surgery/accident history", $("f-surgery").value.trim()],
             ["Treatment history", $("f-treatment").value.trim()]
@@ -967,7 +957,7 @@
            键带版本号，格式一变旧缓存即丢弃；读写全包 try/catch，localStorage 不可用时
            静默走网络（fail-open）。v142：dates 回包带 hours（后端 handleDates_ 追加），
            旧缓存无 hours 时预告版时间表画不出、自动退回原有流程。 */
-        var CACHE_VERSION = "v142";
+        var CACHE_VERSION = "v143";
         var DATES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
         var DATES_CACHE_PREFIX = "hmtcm-booking-" + CACHE_VERSION + ":dates:";
         var LAST_CLINIC_KEY = "hmtcm-booking-" + CACHE_VERSION + ":last-clinic";

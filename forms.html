@@ -163,6 +163,16 @@
       .fee-table th, .fee-table td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; }
       .fee-table th { background: var(--surface-2); }
 
+      /* Version 104 intake simplification: optional sections and consent full
+         text are collapsed by default; key points and action checkboxes stay visible. */
+      .optional-details, .consent-full { border: 1.5px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin: 0 0 14px; background: var(--surface); }
+      .optional-details > summary, .consent-full > summary { cursor: pointer; font-weight: 700; }
+      .optional-details[open] > summary, .consent-full[open] > summary { margin-bottom: 10px; }
+      .key-points { margin: 0 0 12px; padding-left: 20px; font-size: 14.5px; }
+      .key-points li { margin-bottom: 5px; }
+      .gate-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+      .gate-btn { flex: 1; min-width: 180px; padding: 11px 14px; border-radius: var(--radius); border: 1.5px solid var(--accent); background: transparent; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
+      .gate-btn.primary { background: var(--accent); color: var(--accent-ink); }
       footer { text-align: center; color: var(--ink-soft); font-size: 13px; margin-top: 30px; }
       .hidden { display: none !important; }
     </style>
@@ -209,7 +219,7 @@
           insurance: "Insurance Information & Authorization"
         };
 
-        var state = { token: "", booking: null, formOptions: null, forms: {}, built: {}, savedContent: {}, isNewPatient: false };
+        var state = { token: "", booking: null, formOptions: null, forms: {}, built: {}, savedContent: {}, isNewPatient: false, gender: "", intakePrefill: {}, insuranceChoice: "" };
         var $ = function (id) { return document.getElementById(id); };
 
         function showError(msg) {
@@ -318,20 +328,13 @@
         function infoHtml(text) { return '<p class="info-text">' + escHtml(text) + "</p>"; }
 
         /* ---------- form definitions (content follows 01/04/05/06 docx structure) ---------- */
-        /* Intake pagination: 2 questions per page. One question = one
-         * field-builder call (text/radio/check/select/area); Health
-         * Conditions counts as one question per group (8 groups).
-         * v128：51 个问题（§1 按 ClinicSense CONTACT 扩到 19 项）→ 26 页，末页 1 题；
-         * v129：66 个问题（§6 按 ClinicSense Reason For Visit 加 15 项，见映射表）→ 33 页，末页 2 题；
-         * v153：删除 §1–§4 一般信息 27 键（改由病人资料带入），剩 39 个问题 → 20 页，末页 1 题；
-         * v154：§6 的 15 个疼痛问题移出分页，收进可折叠的疼痛区（挂在 reasonForVisit 所在页）；
-         *      24 个问题留在分页里 → 12 页，每页 2 题；疼痛区不占页。
-         * §5 起节号保持原样（§5–§12 不重编）。
-         * 每页两题排成表格两列（.form-grid），长字段占整行（wide）。
-         * All 39 questions stay in the DOM (hidden pages use
-         * display:none; collapsed pain block uses display:none), so collectForm /
-         * prefillForm / submit work unchanged, and Previous returns to any earlier page with
-         * its values intact and editable; submit reads the edited values. Section headers travel with their questions. */
+        /* Intake pagination: 2 questions per page.
+         * Version 104 simplified form: pain block has 5 questions and does not
+         * paginate. Paginated items depend on relevance: female 19 items /
+         * 10 pages, male 14 / 7, unknown gender 15 / 8 (women-only collapsed
+         * as one optional item), using the backend's 4 health-condition groups.
+         * All rendered questions stay in the DOM (hidden pages and collapsed
+         * sections included), so Previous returns with values intact. */
         var INTAKE_PAGE_SIZE = 2;
         var intakePage = 1;
         function intakeItems(o) {
@@ -339,50 +342,53 @@
           function q(section, html, flags) { items.push({ section: section, html: html, info: "", pain: !!(flags && flags.pain), painAnchor: !!(flags && flags.painAnchor) }); }
           /* v153：§1–§4 一般信息 27 键已删除（改由病人资料带入，不再在问诊表里问）；
              问诊表从 §5 您的健康状况开始。 */
-          q("5. Your Health in General", radioHtml("generalHealth", "How would you rate your general health?", o.generalHealth, ""));
-          q("6. Chief Complaint & Reason for Visit", textHtml("chiefComplaint", "Chief complaint (main problem today)", "", ""));
-          q("6. Chief Complaint & Reason for Visit", checkHtml("reasonForVisit", "Reason for visit (select all that apply)", o.reasonForVisit, [], "wide"), { painAnchor: true });
-          q("6. Chief Complaint & Reason for Visit", radioHtml("treatedBefore", "Have you been treated for this reason before?", ["Yes", "No", "Unsure"], ""));
-          /* v129：§6 按 ClinicSense Reason For Visit 重做——reasonForVisit/treatedBefore 后加 15 项
-             （映射表新键共 15 个：疼痛部位下拉 + 3 条 0–10 滑杆 + 疼痛感觉/模式/时间/频率/起病日期/
-             诱因事件/ sudden-gradual / 其他医者/加重因素/缓解因素/受限活动）；新键存 intake content JSON，病人表不加列。
-             身体部位图 2026-12-08 hotfix 取消，改文字下拉。 */
-          /* v154：以下 15 个疼痛问题收进可折叠的疼痛区（不占分页），
-             只有选了 reasonForVisit 的 "Relieve pain" 时才展开显示。 */
-          q("6. Chief Complaint & Reason for Visit", painAreaHtml(), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", rangeHtml("painNow", "What is the intensity of the pain right now?", ""), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", rangeHtml("painWorst", "What is the intensity of the pain at its worst?", ""), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", rangeHtml("painBest", "What is the intensity of the pain at its best?", ""), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", checkHtml("painFeel", "How does the pain feel? (select all that apply)", ["Aching", "Numb", "Throbbing", "Shooting", "Burning", "Sharp", "Dull", "Tingling", "Stabbing", "Cramping", "Other"], [], "wide"), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", radioHtml("painPattern", "Which of these best describes the time pattern of your pain?", ["Intermittent (pain comes and goes)", "Variable (pain changes in intensity)", "Constant (pain is always there)"], ""), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", radioHtml("painWorstTime", "At what time of the day is the pain the worst?", ["Morning", "Afternoon", "Evening", "Overnight", "Unsure"], ""), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", radioHtml("painVaryFreq", "How often does the pain vary?", ["Hourly", "Daily", "Weekly", "Monthly", "Unsure"], ""), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", textHtml("painStartDate", "Approximately when did the pain start?", "", "", "date"), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", selectHtml("painIncident", "Do you remember a specific incident that caused this pain?", ["Fall", "Work related (manual labor)", "Work related (sitting/typing)", "Sports/exercise injury", "Slept funny", "Motor vehicle accident", "Other"], "", "— Select —"), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", radioHtml("painOnsetType", "Was the onset of pain sudden or gradual?", ["Sudden", "Gradual", "Unsure"], ""), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", checkHtml("otherPractitioners", "Have you seen other healthcare practitioners about this issue? (select all that apply)", ["Physician", "Massage therapist", "Physical therapist", "Chiropractor", "Acupuncturist", "Other"], [], "wide"), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", checkHtml("painAggravatedBy", "Pain / discomfort is brought on or made worse by… (select all that apply)", ["Lifting", "Sitting/computer work", "Exercise", "Walking", "Running", "Standing", "Bending", "Squatting", "Going up stairs", "General movement", "Stress", "Other"], [], "wide"), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", checkHtml("painRelievedBy", "Pain / discomfort feels better with… (select all that apply)", ["Rest", "Ice", "Heat", "Stretching/movement", "Anti-inflammatory medication", "Other"], [], "wide"), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", checkHtml("painPrevents", "Does this pain prevent you from participating in…? (select all that apply)", ["Work", "Leisure activities", "Sports/exercise", "Sleep", "Other"], [], "wide"), { pain: true });
-          q("6. Chief Complaint & Reason for Visit", textHtml("goals", "Treatment goals (what would you like to improve?)", "", ""));
-          q("7. Medications, Allergies, Surgeries", areaHtml("medications", "Current medications (drug + what it is for)", "", "", 2, "wide"));
-          q("7. Medications, Allergies, Surgeries", textHtml("allergies", "Allergies (drugs, foods, other) — or write “None”", "", ""));
-          q("7. Medications, Allergies, Surgeries", areaHtml("surgeries", "Surgeries / serious accidents (what + year)", "", "", 2, "wide"));
+          /* Version 104 simplified intake (user approved 2026-12-11):
+             chief complaint/reason wording and options match booking.html;
+             pain is 5 questions; family history is optional/collapsed;
+             general health + anything else is one optional question;
+             women-only questions show only when relevant (unknown gender gets
+             one collapsed optional section). Old removed fields are not
+             rendered here, but backend save preserves them in stored JSON. */
+          q("5. Chief Complaint & Reason for Visit", textHtml("chiefComplaint", "Chief complaint (main problem today)", "", ""));
+          q("5. Chief Complaint & Reason for Visit", checkHtml("reasonForVisit", "What brings you in? Select all that apply", o.reasonForVisit, [], "wide"), { painAnchor: true });
+          q("5. Chief Complaint & Reason for Visit", radioHtml("treatedBefore", "Have you been treated for this reason before?", ["Yes", "No", "Unsure"], ""));
+          q("5. Chief Complaint & Reason for Visit", painAreaHtml(), { pain: true });
+          q("5. Chief Complaint & Reason for Visit", rangeHtml("painNow", "What is the intensity of the pain right now?", ""), { pain: true });
+          q("5. Chief Complaint & Reason for Visit", textHtml("painStartDate", "How long has the pain been going on? (approximately when did it start?)", "", "e.g. 3 weeks ago, or since March"), { pain: true });
+          q("5. Chief Complaint & Reason for Visit", areaHtml("painAggravatingRelieving", "What makes the pain worse or better? (optional)", "", "e.g. worse with sitting; better with heat and rest", 2, "wide"), { pain: true });
+          q("5. Chief Complaint & Reason for Visit", checkHtml("otherPractitioners", "Have you seen other healthcare practitioners about this issue? (optional; select all that apply)", ["Physician", "Massage therapist", "Physical therapist", "Chiropractor", "Acupuncturist", "Other"], [], "wide"), { pain: true });
+          q("5. Chief Complaint & Reason for Visit", textHtml("goals", "Treatment goals (what would you like to improve?)", "", ""));
+          q("6. Medications, Allergies, Surgeries", areaHtml("medications", "Current medications (drug + what it is for)", "", "", 2, "wide"));
+          q("6. Medications, Allergies, Surgeries", textHtml("allergies", "Allergies (drugs, foods, other) — or write “None”", "", ""));
+          q("6. Medications, Allergies, Surgeries", areaHtml("surgeries", "Surgeries / serious accidents (what + year)", "", "", 2, "wide"));
           Object.keys(o.healthConditions).forEach(function (group, gi) {
             items.push({
-              section: "8. Health Conditions",
+              section: "7. Health Conditions",
               html: checkHtml("conditions", group, o.healthConditions[group], [], "wide"),
               info: gi === 0 ? "Tick any condition you have now or have had in the past." : ""
             });
           });
-          q("8. Health Conditions", textHtml("conditionsOther", "Other conditions", "", ""));
-          q("9. Women Only", radioHtml("pregnant", "Are you, or could you be, pregnant?", ["Yes", "No"], ""));
-          q("9. Women Only", selectHtml("menopause", "Menopause status", o.menopause, "", "— Select —"));
-          q("9. Women Only", selectHtml("menstruation", "Menstruation", o.menstruation, "", "— Select —"));
-          q("9. Women Only", textHtml("children", "Number of children", "", ""));
-          q("9. Women Only", radioHtml("births", "Births", ["Natural", "Caesarean section"], ""));
-          q("10. Family Health History", areaHtml("familyHistory", "Serious illness in close family (e.g. cancer, heart disease, diabetes, mental illness)", "", "", 2, "wide"));
-          q("11. Anything Else We Should Know?", areaHtml("anythingElse", "Anything else", "", "", 2, "wide"));
+          q("7. Health Conditions", textHtml("conditionsOther", "Other conditions (optional)", "", ""));
+          var gender = String(state.gender || "").trim().toLowerCase();
+          if (gender === "female" || gender === "女") {
+            q("8. Women Only", radioHtml("pregnant", "Are you, or could you be, pregnant?", ["Yes", "No"], ""));
+            q("8. Women Only", selectHtml("menstruation", "Menstruation", o.menstruation, "", "— Select —"));
+            q("8. Women Only", selectHtml("menopause", "Menopause status (optional)", o.menopause, "", "— Select —"));
+            q("8. Women Only", textHtml("children", "Number of children (optional)", "", ""));
+            q("8. Women Only", radioHtml("births", "Births (optional)", ["Natural", "Caesarean section"], ""));
+          } else if (gender !== "male" && gender !== "男") {
+            q("8. Women Only", '<details class="optional-details" id="women-details"><summary>Women only — open if this applies to you (optional)</summary>' +
+              radioHtml("pregnant", "Are you, or could you be, pregnant?", ["Yes", "No"], "") +
+              selectHtml("menstruation", "Menstruation", o.menstruation, "", "— Select —") +
+              selectHtml("menopause", "Menopause status (optional)", o.menopause, "", "— Select —") +
+              textHtml("children", "Number of children (optional)", "", "") +
+              radioHtml("births", "Births (optional)", ["Natural", "Caesarean section"], "") +
+              "</details>");
+          }
+          q("9. Family Health History (optional)", '<details class="optional-details" id="family-history-details"><summary>Family health history (optional)</summary>' +
+            areaHtml("familyHistory", "Serious illness in close family (e.g. cancer, heart disease, diabetes, mental illness)", "", "", 2, "wide") +
+            "</details>");
+          q("10. Your Health in General", areaHtml("anythingElse", "Your health in general — anything else we should know? (optional)", "", "", 3, "wide"));
           return items;
         }
         /* v154: pain block — collapsed by default; shown only when "Relieve pain" is
@@ -403,9 +409,8 @@
         }
         function intakePagedHtml(o, key) {
           var items = intakeItems(o);
-          /* v154: pain questions leave the page flow and live in the collapsible
-             pain block (rendered on the reasonForVisit page); only the 24
-             non-pain questions are paginated -> 12 pages. */
+          /* Pain questions live in the collapsible pain block on the
+             reasonForVisit page; the remaining questions are paginated. */
           var normal = items.filter(function (it) { return !it.pain; });
           var pain = items.filter(function (it) { return it.pain; });
           var total = Math.ceil(normal.length / INTAKE_PAGE_SIZE);
@@ -425,10 +430,10 @@
               h += it.html;
             });
             if (gridOpen) h += "</div>";
-            /* v154: pain block lives on the reasonForVisit page (page 2). */
+            /* Pain block lives on the reasonForVisit page. */
             if (page.some(function (it) { return it.painAnchor; })) h += painBlockHtml(pain);
             if (p === total - 1) {
-              h += secHtml("12. Confirmation");
+              h += secHtml("11. Confirmation");
               h += infoHtml("I confirm that the information on this form is true and complete to the best of my knowledge. I understand this form becomes part of my patient health record.");
               h += signatureBlockHtml(key);
             }
@@ -465,6 +470,44 @@
           if (body && body.scrollIntoView) body.scrollIntoView();
         }
 
+        /* v101-fix 镜像提示：后台 admin.html 的 CONSENT_DISPLAY_TEXT 按下面三张表
+           （consentTreatmentHtml / consentPrivacyHtml / policiesHtml）原样镜像；
+           改下面任一处措辞时须同步改 admin.html，否则后台与病人端会再次漂移。 */
+        /* Version 104: consent forms show key points and the existing
+           checkbox/choice fields first; the unchanged full legal text is
+           collapsed in <details> and expandable. Field nodes are moved out
+           of the legal text so patients can complete them without expanding. */
+        function consentShellHtml(key, fullHtml) {
+          var points = {
+            "consent-treatment": [
+              "Acupuncture and related therapies use sterile, single-use needles; treatment may also include electro-acupuncture, cupping, moxibustion, auricular acupuncture, or TuiNa.",
+              "Common effects can include soreness, bruising, minor bleeding, light-headedness, or skin marks/irritation; serious risks are rare.",
+              "No result is guaranteed, and you may withdraw consent at any time, including during treatment.",
+              "Please tell your practitioner about infectious diseases and tick only the sensitive areas you agree to."
+            ],
+            "consent-privacy": [
+              "Your personal health information is collected, used, and shared only as described in the full text and as allowed by Ontario PHIPA.",
+              "You may ask to see or correct your record and may withdraw consent, subject to legal limits.",
+              "Use the lock-box fields below if there is information you do not want shared with a particular provider."
+            ],
+            policies: [
+              "Fees are payable at your visit; OHIP does not cover acupuncture, and you are responsible for any amount your benefits plan does not cover.",
+              "Please give at least 24 hours' notice to change or cancel; late cancellations and missed appointments are charged 50% of the discounted appointment fee, with emergency/illness waivers confirmed by the doctor or clinic manager.",
+              "Credit cards will no longer be accepted starting February 1, 2027."
+            ]
+          }[key] || [];
+          var holder = document.createElement("div");
+          holder.innerHTML = fullHtml;
+          var action = document.createElement("div");
+          Array.from(holder.querySelectorAll(".field, .auth-box")).forEach(function (node) {
+            action.appendChild(node);
+          });
+          var h = '<ul class="key-points">';
+          points.forEach(function (point) { h += "<li>" + escHtml(point) + "</li>"; });
+          h += '</ul><details class="consent-full"><summary>Read the full text</summary>' +
+            holder.innerHTML + "</details>" + action.innerHTML;
+          return h;
+        }
         function consentTreatmentHtml(o) {
           var h = "";
           h += infoHtml("Please read this form carefully. Your practitioner will go through it with you and answer your questions before you sign.");
@@ -577,7 +620,7 @@
           h += secHtml("3. Authorization");
           h += '<div class="auth-box"><label><input type="checkbox" data-field="authorization" value="authorized" />' +
             "<span>I authorize Harmony TCM Wellness (Youwei Feng Acupuncture &amp; TCM Clinic) to act on my behalf with my insurer: to verify my coverage, submit claims for my treatments, receive benefit payments directly, and share the information needed for those claims. I understand I remain responsible for any amount my insurer does not pay.</span></label></div>";
-          h += infoHtml("Fields marked * are required (unless you selected “No, I do not have insurance” above).");
+          h += infoHtml("Fields marked * are required only if you would like us to bill your insurance directly.");
           return h;
         }
 
@@ -638,6 +681,33 @@
           composeDobGroup_(content, "phDobMonth", "phDobDay", "phDobYear", "policyholderDob");
           if (formType === "intake") {
             if (state.booking && state.booking.name) content.fullName = state.booking.name;
+            /* Merged general-health question: always submit anythingElse
+               (including empty) so backend knows generalHealth was migrated
+               into it and does not resurrect the old separate value. */
+            var merged = card.querySelector('[data-field="anythingElse"]');
+            content.anythingElse = merged ? merged.value.trim() : "";
+            delete content.generalHealth;
+            /* Women-only fields: if rendered, submit explicit values/empties;
+               if not rendered for a known male patient, omit them so backend
+               preserves any legacy values instead of deleting them. */
+            ["pregnant", "menopause", "menstruation", "children", "births"].forEach(function (field) {
+              var els = card.querySelectorAll('[data-field="' + field + '"]');
+              if (!els.length) return;
+              if (els[0].type === "radio") {
+                var checked = Array.from(els).filter(function (el) { return el.checked; })[0];
+                content[field] = checked ? checked.value : "";
+              } else {
+                content[field] = els[0].value.trim();
+              }
+            });
+            /* Combined aggravating/relieving textarea replaces the two old
+               checkbox groups when the pain block applies; explicit empty
+               arrays prevent backend legacy preservation from duplicating
+               values already incorporated into the textarea. */
+            if (painRelieveSelected_(card)) {
+              content.painAggravatedBy = [];
+              content.painRelievedBy = [];
+            }
           }
           if (formType === "insurance") {
             if (content.insuranceCompany === "Other" && content.insuranceCompanyOther) {
@@ -647,9 +717,53 @@
           }
           return content;
         }
+        function ensureCheckboxValues_(card, field, values) {
+          if (!Array.isArray(values) || !values.length) return;
+          var boxes = Array.from(card.querySelectorAll('input[type="checkbox"][data-field="' + field + '"]'));
+          if (!boxes.length) return;
+          var grid = boxes[0].closest(".check-grid") || boxes[0].parentNode;
+          values.forEach(function (value) {
+            var v = String(value || "").trim();
+            if (!v || boxes.some(function (el) { return el.value === v; })) return;
+            var label = document.createElement("label");
+            var input = document.createElement("input");
+            input.type = "checkbox";
+            input.setAttribute("data-field", field);
+            input.value = v;
+            label.appendChild(input);
+            label.appendChild(document.createTextNode(v + " (previously selected)"));
+            grid.appendChild(label);
+            boxes.push(input);
+          });
+        }
+        function ensureSelectValue_(card, field, value) {
+          var v = String(value || "").trim();
+          if (!v) return;
+          var el = card.querySelector('select[data-field="' + field + '"]');
+          if (!el || Array.from(el.options).some(function (op) { return op.value === v; })) return;
+          var option = document.createElement("option");
+          option.value = v;
+          option.textContent = v;
+          el.appendChild(option);
+        }
+        function combinedPainFactors_(content) {
+          var parts = [];
+          if (String(content.painAggravatingRelieving || "").trim()) parts.push(String(content.painAggravatingRelieving).trim());
+          var worse = Array.isArray(content.painAggravatedBy) ? content.painAggravatedBy.join(", ") : String(content.painAggravatedBy || "").trim();
+          var better = Array.isArray(content.painRelievedBy) ? content.painRelievedBy.join(", ") : String(content.painRelievedBy || "").trim();
+          if (worse) parts.push("Worse with: " + worse);
+          if (better) parts.push("Better with: " + better);
+          return parts.join("; ");
+        }
         function prefillForm(formType, content) {
           var card = $("card-" + formType);
           if (!content) return;
+          if (formType === "intake") {
+            ["reasonForVisit", "conditions", "otherPractitioners"].forEach(function (field) {
+              ensureCheckboxValues_(card, field, content[field]);
+            });
+            ensureSelectValue_(card, "painArea", content.painArea);
+          }
           Object.keys(content).forEach(function (f) {
             var v = content[f];
             var els = card.querySelectorAll('[data-field="' + f + '"]');
@@ -669,6 +783,18 @@
              保险公司不在下拉里时走 Other + 手写。
              v153：问诊表不再有 dob / 姓/名输入框，不再拆 dob 与 fullName。 */
           splitDobGroup_(card, content, "policyholderDob", "phDobMonth", "phDobDay", "phDobYear");
+          if (formType === "intake") {
+            var mergedEl = card.querySelector('[data-field="anythingElse"]');
+            if (mergedEl) {
+              var general = String(content.generalHealth || "").trim();
+              var anything = String(content.anythingElse || "").trim();
+              mergedEl.value = general && anything && anything.toLowerCase().indexOf(general.toLowerCase()) < 0
+                ? general + "\n" + anything
+                : (anything || general);
+            }
+            var combinedEl = card.querySelector('[data-field="painAggravatingRelieving"]');
+            if (combinedEl) combinedEl.value = combinedPainFactors_(content);
+          }
           if (formType === "insurance") {
             if (content.policyholderName && !content.planMemberFirstName && !content.planMemberLastName) {
               var pm = splitName_(content.policyholderName);
@@ -690,6 +816,35 @@
               }
             }
           }
+        }
+
+        /* Version 104: booking chief complaint/details prefill intake.
+           Only empty intake fields are filled; saved intake values win. */
+        function applyIntakePrefill_(card) {
+          var prefill = state.intakePrefill || {};
+          if (!card || !Object.keys(prefill).length) return;
+          ["reasonForVisit", "otherPractitioners"].forEach(function (field) {
+            ensureCheckboxValues_(card, field, prefill[field]);
+          });
+          ensureSelectValue_(card, "painArea", prefill.painArea);
+          Object.keys(prefill).forEach(function (field) {
+            var value = prefill[field];
+            var els = card.querySelectorAll('[data-field="' + field + '"]');
+            var anyChecked = Array.from(els).some(function (x) { return x.checked; });
+            els.forEach(function (el) {
+              if (el.type === "checkbox") {
+                if (!anyChecked && Array.isArray(value) && value.indexOf(el.value) >= 0) el.checked = true;
+              } else if (el.type === "radio") {
+                if (!anyChecked && el.value === value) el.checked = true;
+              } else if (!String(el.value || "").trim() ||
+                         (el.type === "range" && !el.hasAttribute("data-touched"))) {
+                el.value = Array.isArray(value) ? value.join(", ") : String(value || "");
+                if (el.type === "range" && String(value || "").trim()) el.setAttribute("data-touched", "1");
+              }
+            });
+          });
+          var combinedEl = card.querySelector('[data-field="painAggravatingRelieving"]');
+          if (combinedEl && !combinedEl.value.trim()) combinedEl.value = combinedPainFactors_(prefill);
         }
 
         /* ---------- v129: pain slider wiring (body map removed 2026-12-08 hotfix) ---------- */
@@ -776,6 +931,71 @@
           return FORM_ORDER;
         }
 
+        /* Version 104 insurance gating: the full insurance authorization is
+           presented only after the patient says they will use direct billing.
+           Existing submitted insurance forms remain viewable/updatable. */
+        function insuranceStorageKey_() {
+          return state.booking && state.booking.bookingId
+            ? "hmtcm-insurance-direct-billing:" + state.booking.bookingId
+            : "";
+        }
+        function loadInsuranceChoice_() {
+          try {
+            var key = insuranceStorageKey_();
+            state.insuranceChoice = key ? (window.localStorage.getItem(key) || "") : "";
+          } catch (e) { state.insuranceChoice = ""; }
+        }
+        function saveInsuranceChoice_(choice) {
+          state.insuranceChoice = choice || "";
+          try {
+            var key = insuranceStorageKey_();
+            if (!key) return;
+            if (choice) window.localStorage.setItem(key, choice);
+            else window.localStorage.removeItem(key);
+          } catch (e) {}
+        }
+        function insuranceGateNeeded_() {
+          return !(state.forms.insurance && state.forms.insurance.done) && state.insuranceChoice !== "yes";
+        }
+        function insuranceGateHtml_() {
+          if (state.insuranceChoice === "no") {
+            return '<p class="info-text">You told us you will not use insurance direct billing, so this form is not needed.</p>' +
+              '<div class="gate-actions"><button type="button" class="gate-btn" id="insurance-gate-change">Change answer</button></div>';
+          }
+          return '<p class="info-text"><b>Will you use insurance direct billing?</b></p>' +
+            '<p class="info-text">Only complete the insurance authorization if you would like the clinic to bill your insurer directly.</p>' +
+            '<div class="gate-actions">' +
+            '<button type="button" class="gate-btn primary" id="insurance-gate-yes">Yes, use direct billing</button>' +
+            '<button type="button" class="gate-btn" id="insurance-gate-no">No, I will pay myself</button></div>';
+        }
+        function wireInsuranceGate_() {
+          var yes = $("insurance-gate-yes"), no = $("insurance-gate-no"), change = $("insurance-gate-change");
+          if (yes) yes.addEventListener("click", function () {
+            saveInsuranceChoice_("yes");
+            var badge = $("badge-insurance");
+            if (badge) { badge.textContent = "Not completed"; badge.classList.remove("done"); }
+            $("body-insurance").classList.add("hidden");
+            renderStatusList();
+            toggleForm("insurance");
+          });
+          if (no) no.addEventListener("click", function () {
+            saveInsuranceChoice_("no");
+            var badge = $("badge-insurance");
+            if (badge) { badge.textContent = "Not needed"; badge.classList.remove("done"); }
+            $("body-insurance").innerHTML = insuranceGateHtml_();
+            wireInsuranceGate_();
+            renderStatusList();
+          });
+          if (change) change.addEventListener("click", function () {
+            saveInsuranceChoice_("");
+            var badge = $("badge-insurance");
+            if (badge) { badge.textContent = "Optional"; badge.classList.remove("done"); }
+            $("body-insurance").innerHTML = insuranceGateHtml_();
+            wireInsuranceGate_();
+            renderStatusList();
+          });
+        }
+
         /* ---------- render cards ---------- */
         function renderCards() {
           var wrap = $("form-cards");
@@ -794,6 +1014,13 @@
               '<div id="body-' + key + '" class="hidden"></div>';
             wrap.appendChild(card);
             $("toggle-" + key).addEventListener("click", function () { toggleForm(key); });
+            if (key === "insurance" && insuranceGateNeeded_()) {
+              $("badge-insurance").textContent = state.insuranceChoice === "no" ? "Not needed" : "Optional";
+              $("toggle-insurance").textContent = "Hide";
+              $("body-insurance").innerHTML = insuranceGateHtml_();
+              $("body-insurance").classList.remove("hidden");
+              wireInsuranceGate_();
+            }
           });
         }
         function renderStatusList() {
@@ -802,9 +1029,15 @@
           visibleFormOrder().forEach(function (key) {
             var st = state.forms[key] || { done: false };
             var li = document.createElement("li");
-            li.innerHTML = (st.done
-              ? '<span class="done">✓ ' + escHtml(FORM_TITLES[key]) + "</span> — completed" + (st.submittedAt ? " " + escHtml(st.submittedAt) : "")
-              : "○ " + escHtml(FORM_TITLES[key]) + " — not completed");
+            if (key === "insurance" && !st.done && state.insuranceChoice === "no") {
+              li.innerHTML = "— " + escHtml(FORM_TITLES[key]) + " — not needed (not using direct billing)";
+            } else if (key === "insurance" && !st.done && state.insuranceChoice !== "yes") {
+              li.innerHTML = "○ " + escHtml(FORM_TITLES[key]) + " — only if you will use direct billing";
+            } else {
+              li.innerHTML = (st.done
+                ? '<span class="done">✓ ' + escHtml(FORM_TITLES[key]) + "</span> — completed" + (st.submittedAt ? " " + escHtml(st.submittedAt) : "")
+                : "○ " + escHtml(FORM_TITLES[key]) + " — not completed");
+            }
             ul.appendChild(li);
           });
         }
@@ -812,6 +1045,18 @@
         function toggleForm(key) {
           var body = $("body-" + key);
           var btn = $("toggle-" + key);
+          if (key === "insurance" && insuranceGateNeeded_()) {
+            if (!body.classList.contains("hidden")) {
+              body.classList.add("hidden");
+              btn.textContent = state.insuranceChoice === "no" ? "View" : "Answer";
+              return;
+            }
+            body.innerHTML = insuranceGateHtml_();
+            body.classList.remove("hidden");
+            btn.textContent = "Hide";
+            wireInsuranceGate_();
+            return;
+          }
           if (!body.classList.contains("hidden")) {
             body.classList.add("hidden");
             btn.textContent = (state.forms[key] && state.forms[key].done) ? "View / update" : "Fill in";
@@ -825,6 +1070,8 @@
               $("intake-next").addEventListener("click", function () { showIntakePage(intakePage + 1); });
               wirePainFields_(body);
               wirePainBlock_(body);
+            } else if (key === "consent-treatment" || key === "consent-privacy" || key === "policies") {
+              body.innerHTML = consentShellHtml(key, FORM_BUILDERS[key](o)) + signatureBlockHtml(key);
             } else {
               body.innerHTML = FORM_BUILDERS[key](o) + signatureBlockHtml(key);
             }
@@ -845,6 +1092,13 @@
               prefillForm(key, saved.content);
               var sig = $("sig-" + key);
               if (sig && saved.signature) sig.value = saved.signature;
+            }
+            if (key === "intake") applyIntakePrefill_($("card-intake"));
+            if (key === "insurance" && state.insuranceChoice === "yes") {
+              var hasInsEl = body.querySelector('[data-field="hasInsurance"]');
+              var directEl = body.querySelector('[data-field="directBilling"]');
+              if (hasInsEl && !hasInsEl.value) hasInsEl.value = "Yes, I have insurance";
+              if (directEl && !directEl.value) directEl.value = "Yes, submit claims on my behalf";
             }
             /* v129：滑杆数字显示按回填值同步（无回填时滑杆显示 —）。
                v154：回填后按 reasonForVisit 同步疼痛区显隐（已选 Relieve pain 时展开）。 */
@@ -890,8 +1144,10 @@
           if (key === "insurance") {
             var card = $("card-" + key);
             var hasIns = card.querySelector('[data-field="hasInsurance"]');
+            var direct = card.querySelector('[data-field="directBilling"]');
             var hasInsuranceNo = hasIns && /^no/i.test(hasIns.value || "");
-            if (!hasInsuranceNo) {
+            var directBillingYes = direct && /^yes/i.test(direct.value || "");
+            if (directBillingYes && !hasInsuranceNo) {
               var comp = card.querySelector('[data-field="insuranceCompany"]');
               var compOther = card.querySelector('[data-field="insuranceCompanyOther"]');
               var compVal = comp ? comp.value.trim() : "";
@@ -928,6 +1184,7 @@
               return;
             }
             state.forms[key] = { done: true, formId: res.formId, submittedAt: "" };
+            if (key === "insurance") saveInsuranceChoice_("yes");
             var badge = $("badge-" + key);
             badge.textContent = "Completed ✓";
             badge.classList.add("done");
@@ -968,6 +1225,9 @@
             state.booking = st.booking;
             state.forms = st.forms || {};
             state.isNewPatient = st.isNewPatient === true; /* v155：新病人隐藏收费授权卡 */
+            state.gender = st.gender || "";
+            state.intakePrefill = st.intakePrefill || {};
+            loadInsuranceChoice_();
             var b = st.booking;
             $("intro-line").textContent = (b.name || "") + " · " + (b.clinic || "") + " · " +
               (b.date || "") + " " + (b.start || "") + " · " + (b.type || "");

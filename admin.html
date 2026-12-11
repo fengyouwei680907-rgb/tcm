@@ -1887,7 +1887,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v159";
+        var APP_VERSION = "v160";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -12870,7 +12870,7 @@
           conditions: "Health conditions", conditionsOther: "Other conditions",
           pregnant: "Pregnant or possibly pregnant", menopause: "Menopause status", menstruation: "Menstruation",
           children: "Number of children", births: "Births",
-          familyHistory: "Family health history", anythingElse: "Anything else we should know",
+          familyHistory: "Family health history", anythingElse: "Your health in general — anything else we should know", painAggravatingRelieving: "What makes the pain worse or better?",
           sensitiveAreas: "Sensitive areas agreed", notAgreedAreas: "Sensitive areas NOT agreed",
           privacyUses: "Information may be used to", privacyConfirmations: "Confirmations",
           lockboxInfo: "Do NOT share this information", lockboxProvider: "Do NOT share with this provider",
@@ -12904,7 +12904,7 @@
           "Cell phone": "手机", "Email": "邮箱", "Emergency contact name": "紧急联系人",
           "Emergency contact phone": "紧急联系人电话", "Family physician": "家庭医生",
           "Physician phone": "家庭医生电话", "How did you hear about us": "如何知道我们诊所",
-          "Chief complaint": "主诉", "Reason for visit": "来诊原因",
+          "Chief complaint": "主诉", "Reason for visit": "来诊原因", "What brings you in?": "来诊原因",
           "Treated for this reason before": "以前是否因这个原因治疗过", "Treatment goals": "治疗目标",
           /* v129：Reason For Visit 新行标签中文（与 FIELD_LABELS 新增键同文案） */
           "Primary area of pain / tension": "主要疼痛 / 紧张部位",
@@ -12929,7 +12929,7 @@
           "Emergency contact relationship": "与紧急联系人的关系", "Pregnant": "是否怀孕",
           "Menopause status": "更年期状况", "Menstruation": "月经", "Number of children": "子女数",
           "Births": "生育", "Family health history": "家族健康史",
-          "Anything else we should know": "其他需要说明的情况", "Raw content": "原始内容",
+          "Anything else we should know": "其他需要说明的情况", "Your health in general — anything else we should know": "总体健康 / 其他需要说明的情况", "What makes the pain worse or better?": "什么会加重或缓解疼痛？", "General health / anything else": "总体健康 / 其他说明", "Raw content": "原始内容",
           "Referred by:": "介绍人：", "now": "现在", "worst": "最重", "best": "最轻"
         };
         var INTAKE_ZH_VALUE = {
@@ -13321,7 +13321,7 @@
           var s1 = "";
           var cc = intakeTextOf(c.chiefComplaint);
           if (cc.trim() && cc.trim() !== String(topComplaint || "").trim()) s1 += intakeRow("Chief complaint", cc, "intake-hl");
-          s1 += intakeChipsRow("Reason for visit", c.reasonForVisit, "intake-hl");
+          s1 += intakeChipsRow("What brings you in?", c.reasonForVisit, "intake-hl");
           s1 += intakeRow("Treated for this reason before", c.treatedBefore, "");
           /* v129：Reason For Visit 新字段（只读；滑杆显示数字，数组拼逗号/chips，painArea 显示部位名；空值不显示该行） */
           /* v129：坐标分键存 painAreaX/painAreaY，拼成 {name,x,y} 再显示；无坐标时只显示部位名 */
@@ -13339,6 +13339,7 @@
           s1 += intakeChipsRow("Other healthcare practitioners seen", c.otherPractitioners, "");
           s1 += intakeChipsRow("Pain brought on or made worse by", c.painAggravatedBy, "");
           s1 += intakeChipsRow("Pain feels better with", c.painRelievedBy, "");
+          s1 += intakeRow("What makes the pain worse or better?", c.painAggravatingRelieving, "");
           s1 += intakeChipsRow("Pain prevents participation in", c.painPrevents, "");
           s1 += intakeRow("Treatment goals", c.goals, "");
           h += intakeSection("Chief Complaint & Reason for Visit · 主诉与来诊原因", "intake-sec-green", "intake-t-green", s1);
@@ -13372,7 +13373,23 @@
           h += intakeSection("Pain · 疼痛", "intake-sec-red", "intake-t-red", s2);
           /* ③ 健康史（蓝；用药与过敏非空暖底最醒目、空则弱化显示“—”） */
           var s3 = "";
-          s3 += intakeRow("General health", c.generalHealth, "");
+          var generalMerged = "";
+          var generalOld = intakeTextOf(c.generalHealth).trim();
+          var anythingOld = intakeTextOf(c.anythingElse).trim();
+          /* CS 同步的疼痛细节原文已由结构化疼痛行展示，合并行不再重复带出。 */
+          var hasStructuredPain = ["painLocation", "painArea", "painNow", "painWorst", "painLeast", "painBest",
+            "painSensations", "painFeel", "painPattern", "painOnset", "painStartDate", "painCause",
+            "otherProviders", "otherPractitioners", "aggravatingFactors", "relievingFactors",
+            "painAggravatedBy", "painRelievedBy", "painAggravatingRelieving"].some(function (k) {
+              return intakeTextOf(c[k]).trim();
+            });
+          if (hasStructuredPain && /^Reason For Visit — pain details\b/i.test(anythingOld)) anythingOld = "";
+          if (generalOld && anythingOld && anythingOld.toLowerCase().indexOf(generalOld.toLowerCase()) < 0) {
+            generalMerged = generalOld + "; " + anythingOld;
+          } else {
+            generalMerged = anythingOld || generalOld;
+          }
+          s3 += intakeRow("General health / anything else", generalMerged, "");
           s3 += intakeRow("Previous acupuncture experience", intakeFirst(c, INTAKE_PREV_ACUPUNCTURE_KEYS), "");
           s3 += intakeRow("Current medications", c.medications, intakeTextOf(c.medications).trim() ? "intake-alert" : "", true);
           s3 += intakeRow("Allergies", c.allergies, intakeTextOf(c.allergies).trim() ? "intake-alert" : "", true);
@@ -13395,7 +13412,7 @@
             "painSeverity", "painNature",
             /* v129：Reason For Visit 新键已在 §1 展示，不再进“其他补充”兜底 */
             "painArea", "painAreaX", "painAreaY", "painBest", "painFeel", "painWorstTime", "painVaryFreq", "painStartDate", "painIncident",
-            "painOnsetType", "otherPractitioners", "painAggravatedBy", "painRelievedBy", "painPrevents",
+            "painOnsetType", "otherPractitioners", "painAggravatedBy", "painRelievedBy", "painAggravatingRelieving", "painPrevents",
             "generalHealth", "previousAcupuncture", "acupunctureBefore", "acupunctureExperience",
             "medications", "allergies", "surgeries", "conditions", "conditionsOther"];
           var s5 = "";
@@ -13425,10 +13442,9 @@
           /* CS 同步把疼痛细节原文同时写进了 anythingElse 与 pain* 结构化键；结构化行已展示时，anythingElse 的那段文字不再重复显示 */
           var hasPainDetail = ["painLocation", "painNow", "painWorst", "painLeast", "painSensations", "painPattern",
             "painOnset", "painCause", "otherProviders", "aggravatingFactors", "relievingFactors"].some(function (k) { return intakeTextOf(c[k]).trim(); });
-          var ae = intakeTextOf(c.anythingElse);
-          if (ae.trim() && !(hasPainDetail && ae.indexOf("Reason For Visit — pain details") === 0)) {
-            s5 += intakeRow("Anything else we should know", ae, "");
-          }
+          /* anythingElse is merged into the General health / anything else
+             row above; do not repeat it in Other. Legacy CS pain-detail text
+             remains suppressed when structured pain rows are present. */
           Object.keys(c).forEach(function (k) {
             if (consumed.indexOf(k) >= 0) return;
             if (["dob", "gender", "genderOther", "maritalStatus", "occupation", "homePhone", "emergencyRelation",
@@ -13560,30 +13576,31 @@
         var INTAKE_EDIT_FIELDS = [
           { sec: "Chief Complaint & Reason for Visit · 主诉与来诊原因", fields: [
             { key: "chiefComplaint", label: "Chief complaint (main problem today)", type: "text" },
-            { key: "reasonForVisit", label: "Reason for visit (select all that apply)", type: "checks", opts: "reasonForVisit", fallback: ["Relieve pain", "Relieve tension", "Relieve stress", "Relieve anxiety", "Improve mobility", "Improve quality of life (sleep, mood, etc.)", "Relaxation", "Other"] },
+            { key: "reasonForVisit", label: "What brings you in? Select all that apply", type: "checks", opts: "reasonForVisit", fallback: ["Relieve pain", "Relieve tension", "Relieve stress", "Relieve anxiety", "Improve mobility", "Improve quality of life (sleep, mood, etc.)", "Relaxation", "Other"] },
             { key: "treatedBefore", label: "Have you been treated for this reason before?", type: "select", fallback: ["Yes", "No", "Unsure"] },
             { key: "goals", label: "Treatment goals (what would you like to improve?)", type: "text" },
             /* v153：v129 12 键（与病人端 forms.html 同源；painArea 下拉 17 项；
                painNow/painWorst/painBest 为滑杆，未触碰不提交）。 */
             { key: "painArea", label: "Primary area of pain / tension", type: "select", fallback: ["Head", "Neck", "Left shoulder", "Right shoulder", "Upper back", "Lower back", "Hip", "Left elbow", "Right elbow", "Left wrist", "Right wrist", "Left knee", "Right knee", "Left ankle", "Right ankle", "Left foot", "Right foot"] },
             { key: "painNow", label: "Pain intensity now (0–10)", type: "range" },
-            { key: "painWorst", label: "Pain intensity at its worst (0–10)", type: "range" },
-            { key: "painBest", label: "Pain intensity at its best (0–10)", type: "range" },
-            { key: "painFeel", label: "How does the pain feel? (select all that apply)", type: "checks", fallback: ["Aching", "Numb", "Throbbing", "Shooting", "Burning", "Sharp", "Dull", "Tingling", "Stabbing", "Cramping", "Other"] },
-            { key: "painPattern", label: "Time pattern of pain", type: "select", fallback: ["Intermittent (pain comes and goes)", "Variable (pain changes in intensity)", "Constant (pain is always there)"] },
-            { key: "painWorstTime", label: "Time of day pain is worst", type: "select", fallback: ["Morning", "Afternoon", "Evening", "Overnight", "Unsure"] },
-            { key: "painVaryFreq", label: "How often does the pain vary?", type: "select", fallback: ["Hourly", "Daily", "Weekly", "Monthly", "Unsure"] },
-            { key: "painStartDate", label: "Approximately when did the pain start?", type: "date" },
-            { key: "painIncident", label: "Specific incident that caused this pain", type: "select", fallback: ["Fall", "Work related (manual labor)", "Work related (sitting/typing)", "Sports/exercise injury", "Slept funny", "Motor vehicle accident", "Other"] },
-            { key: "painOnsetType", label: "Onset of pain", type: "select", fallback: ["Sudden", "Gradual", "Unsure"] },
-            { key: "otherPractitioners", label: "Other healthcare practitioners seen (select all that apply)", type: "checks", fallback: ["Physician", "Massage therapist", "Physical therapist", "Chiropractor", "Acupuncturist", "Other"] },
-            { key: "painAggravatedBy", label: "Pain brought on or made worse by (select all that apply)", type: "checks", fallback: ["Lifting", "Sitting/computer work", "Exercise", "Walking", "Running", "Standing", "Bending", "Squatting", "Going up stairs", "General movement", "Stress", "Other"] },
-            { key: "painRelievedBy", label: "Pain feels better with (select all that apply)", type: "checks", fallback: ["Rest", "Ice", "Heat", "Stretching/movement", "Anti-inflammatory medication", "Other"] },
-            { key: "painPrevents", label: "Pain prevents participation in (select all that apply)", type: "checks", fallback: ["Work", "Leisure activities", "Sports/exercise", "Sleep", "Other"] }
+            { key: "painStartDate", label: "How long has the pain been going on? (approximately when did it start?)", type: "text" },
+            { key: "painAggravatingRelieving", label: "What makes the pain worse or better? (optional)", type: "area" },
+            { key: "otherPractitioners", label: "Other healthcare practitioners seen (optional; select all that apply)", type: "checks", fallback: ["Physician", "Massage therapist", "Physical therapist", "Chiropractor", "Acupuncturist", "Other"] }
           ]},
           { sec: "Pain (old fields, read-only) · 疼痛旧字段（只读）", fields: [
             /* v153：旧疼痛键只读展示（不写回）；painLeast 已合并进 painBest，不再单列。 */
             { key: "painLocation", label: "Pain location", type: "readonly" },
+            { key: "painWorst", label: "Pain intensity at its worst (0–10)", type: "readonly" },
+            { key: "painBest", label: "Pain intensity at its best (0–10)", type: "readonly" },
+            { key: "painFeel", label: "How does the pain feel?", type: "readonly" },
+            { key: "painPattern", label: "Time pattern of pain", type: "readonly" },
+            { key: "painWorstTime", label: "Time of day pain is worst", type: "readonly" },
+            { key: "painVaryFreq", label: "How often does the pain vary?", type: "readonly" },
+            { key: "painIncident", label: "Specific incident that caused this pain", type: "readonly" },
+            { key: "painOnsetType", label: "Onset of pain", type: "readonly" },
+            { key: "painAggravatedBy", label: "Pain brought on or made worse by", type: "readonly" },
+            { key: "painRelievedBy", label: "Pain feels better with", type: "readonly" },
+            { key: "painPrevents", label: "Pain prevents participation in", type: "readonly" },
             /* v131：主诉 Severity/Nature 进问诊表（后端从预约主诉补写） */
             { key: "painSeverity", label: "Pain severity", type: "text" },
             { key: "painNature", label: "Pain nature", type: "text" },
@@ -13595,7 +13612,6 @@
             { key: "relievingFactors", label: "What makes it better", type: "readonly" }
           ]},
           { sec: "Health History · 健康史", fields: [
-            { key: "generalHealth", label: "How would you rate your general health?", type: "select", opts: "generalHealth", fallback: ["Excellent", "Good", "Fair", "Poor"] },
             { key: "previousAcupuncture", label: "Previous acupuncture experience", type: "prevAcup" },
             { key: "medications", label: "Current medications (drug + what it is for)", type: "area" },
             { key: "allergies", label: "Allergies (drugs, foods, other)", type: "text" },
@@ -13603,18 +13619,19 @@
           ]},
           { sec: "Health Conditions · 健康状况", fields: [
             { key: "conditions", label: "Health conditions (tick any)", type: "checks", opts: "healthConditions" },
-            { key: "conditionsOther", label: "Other conditions", type: "text" }
+            { key: "conditionsOther", label: "Other conditions (optional)", type: "text" }
           ]},
           { sec: "Women Only · 仅女性", fields: [
             { key: "pregnant", label: "Are you, or could you be, pregnant?", type: "select", fallback: ["Yes", "No"] },
-            { key: "menopause", label: "Menopause status", type: "select", opts: "menopause", fallback: ["Pre-menopausal", "Menopausal", "Post-menopausal"] },
+            { key: "menopause", label: "Menopause status (optional)", type: "select", opts: "menopause", fallback: ["Pre-menopausal", "Menopausal", "Post-menopausal"] },
             { key: "menstruation", label: "Menstruation", type: "select", opts: "menstruation", fallback: ["Absent", "Regular", "Irregular", "Painful"] },
-            { key: "children", label: "Number of children", type: "text" },
-            { key: "births", label: "Births", type: "select", fallback: ["Natural", "Caesarean section"] }
+            { key: "children", label: "Number of children (optional)", type: "text" },
+            { key: "births", label: "Births (optional)", type: "select", fallback: ["Natural", "Caesarean section"] }
           ]},
           { sec: "Other · 其他补充", fields: [
-            { key: "familyHistory", label: "Serious illness in close family", type: "area" },
-            { key: "anythingElse", label: "Anything else", type: "area" }
+            { key: "familyHistory", label: "Family health history (optional)", type: "area" },
+            { key: "anythingElse", label: "Your health in general — anything else we should know? (optional)", type: "area" },
+            { key: "generalHealth", label: "General health (old field, read-only)", type: "readonly" }
           ]}
         ];
         /* 下拉选项：config 回来的 formOptions 优先（与后端 FORM_OPTIONS 同源），没拿到时用内置 fallback；
