@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="data:," />
+    <title>Share Your Feedback · Harmony TCM Wellness</title>
+    <meta name="description" content="Rate your care at Harmony TCM Wellness (1–5 stars) and leave a comment for the clinic." />
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+
+      :root {
+        --bg: #FFF8E1;
+        --surface: #FFFDF5;
+        --surface-2: #FFF3D6;
+        --ink: #000000;
+        --ink-soft: #3d3d3d;
+        --line: #e8dcc0;
+        --accent: #1f6f5c;
+        --accent-ink: #ffffff;
+        --accent-soft: #e2efe9;
+        --gold: #b8860b;
+        --warn-bg: #fdf3e0;
+        --warn-ink: #7a5a12;
+        --danger: #b3402e;
+        --danger-bg: #fdecea;
+        --radius: 14px;
+        --shadow: 0 2px 14px rgba(34, 48, 43, .08);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #FFF8E1;
+          --surface: #FFFDF5;
+          --surface-2: #FFF3D6;
+          --ink: #000000;
+          --ink-soft: #3d3d3d;
+          --line: #e8dcc0;
+          --accent: #1f6f5c;
+          --accent-ink: #ffffff;
+          --accent-soft: #e2efe9;
+          --gold: #b8860b;
+          --warn-bg: #fdf3e0;
+          --warn-ink: #7a5a12;
+          --danger: #b3402e;
+          --danger-bg: #fdecea;
+          --shadow: 0 2px 14px rgba(34, 48, 43, .08);
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap { max-width: 640px; margin: 0 auto; padding: 20px 16px 64px; }
+      .brand { text-align: center; padding: 18px 0 6px; }
+      .brand h1 { margin: 4px 0 2px; font-size: 30px; font-weight: 700; letter-spacing: .02em; }
+      .brand .sub { margin-top: 10px; font-size: 14px; color: var(--ink-soft); }
+      .intro { max-width: 560px; margin: 14px auto 0; font-size: 15px; color: var(--ink-soft); text-align: center; }
+      .card {
+        background: var(--surface); border: 1px solid var(--line);
+        border-radius: var(--radius); box-shadow: var(--shadow);
+        padding: 20px; margin-top: 20px;
+      }
+      .card h2 { margin: 0 0 6px; font-size: 18px; text-align: center; }
+      .stars { display: flex; justify-content: center; gap: 6px; margin: 14px 0 4px; }
+      .star-btn {
+        background: none; border: none; cursor: pointer; padding: 4px;
+        font-size: 44px; line-height: 1; color: var(--line);
+      }
+      .star-btn.on { color: var(--gold); }
+      .star-label { text-align: center; min-height: 24px; font-size: 15px; color: var(--ink-soft); }
+      label.comment-label { display: block; margin: 16px 0 6px; font-size: 15px; font-weight: 600; }
+      textarea {
+        width: 100%; min-height: 110px; padding: 10px 12px; font: inherit; font-size: 16px;
+        border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+        color: var(--ink); resize: vertical;
+      }
+      .submit-btn {
+        display: block; width: 100%; margin-top: 18px; padding: 14px;
+        background: var(--accent); color: var(--accent-ink); border: none;
+        border-radius: 10px; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer;
+      }
+      .submit-btn:disabled { opacity: .55; cursor: default; }
+      .err-banner {
+        margin-top: 14px; background: var(--danger-bg); color: var(--danger);
+        border: 1px solid var(--line); border-radius: var(--radius);
+        padding: 10px 14px; font-size: 14px; text-align: center; display: none;
+      }
+      .err-banner.show { display: block; }
+      .done { text-align: center; padding: 12px 0 4px; }
+      .done .big { font-size: 22px; font-weight: 700; margin-bottom: 8px; }
+      .hidden { display: none !important; }
+      footer { text-align: center; margin-top: 28px; font-size: 13px; color: var(--ink-soft); }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="brand">
+        <h1>Harmony TCM Wellness</h1>
+        <p class="sub">Youwei Feng Acupuncture &amp; TCM Clinic</p>
+      </header>
+      <p class="intro">Thank you for your recent visits with us. How are we doing?
+        Your feedback goes directly to our clinic and helps us improve.</p>
+
+      <div class="card" id="feedback-card">
+        <h2>How would you rate your care?</h2>
+        <div class="stars" id="stars" role="radiogroup" aria-label="Rating, 1 to 5 stars">
+          <button type="button" class="star-btn" data-rating="1" role="radio" aria-checked="false" aria-label="1 star">&#9733;</button>
+          <button type="button" class="star-btn" data-rating="2" role="radio" aria-checked="false" aria-label="2 stars">&#9733;</button>
+          <button type="button" class="star-btn" data-rating="3" role="radio" aria-checked="false" aria-label="3 stars">&#9733;</button>
+          <button type="button" class="star-btn" data-rating="4" role="radio" aria-checked="false" aria-label="4 stars">&#9733;</button>
+          <button type="button" class="star-btn" data-rating="5" role="radio" aria-checked="false" aria-label="5 stars">&#9733;</button>
+        </div>
+        <p class="star-label" id="star-label">Tap a star to rate</p>
+        <label class="comment-label" for="comment">Anything you would like to tell us? (optional)</label>
+        <textarea id="comment" maxlength="2000" placeholder="Your comment (optional)"></textarea>
+        <div class="err-banner" id="err"></div>
+        <button type="button" class="submit-btn" id="submit-btn">Send feedback</button>
+      </div>
+
+      <div class="card hidden" id="done-card">
+        <div class="done">
+          <p class="big">Thank you!</p>
+          <p id="done-text">Your feedback has been sent to the clinic. We appreciate you taking the time.</p>
+        </div>
+      </div>
+
+      <footer>Harmony TCM Wellness · London &amp; Goderich</footer>
+    </div>
+
+    <script>
+      (function () {
+        var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
+        var LABELS = { 1: "Poor", 2: "Fair", 3: "OK", 4: "Very good", 5: "Excellent" };
+        var token = "";
+        try {
+          token = new URLSearchParams(window.location.search).get("token") || "";
+        } catch (e) { token = ""; }
+        var rating = 0;
+        var submitting = false;
+
+        function $(id) { return document.getElementById(id); }
+        function showErr(msg) {
+          var el = $("err");
+          el.textContent = msg || "";
+          el.classList.toggle("show", !!msg);
+        }
+        function showDone(already) {
+          $("feedback-card").classList.add("hidden");
+          if (already) {
+            $("done-text").textContent = "You have already shared your feedback with us. Thank you!";
+          }
+          $("done-card").classList.remove("hidden");
+        }
+        function paintStars() {
+          document.querySelectorAll(".star-btn").forEach(function (b) {
+            var n = Number(b.dataset.rating);
+            b.classList.toggle("on", n <= rating);
+            b.setAttribute("aria-checked", n === rating ? "true" : "false");
+          });
+          $("star-label").textContent = rating ? LABELS[rating] : "Tap a star to rate";
+        }
+        document.querySelectorAll(".star-btn").forEach(function (b) {
+          b.addEventListener("click", function () {
+            rating = Number(b.dataset.rating);
+            showErr("");
+            paintStars();
+          });
+        });
+
+        function apiGet(action, params) {
+          var q = Object.keys(params || {}).map(function (k) {
+            return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]);
+          }).join("&");
+          return fetch(BACKEND_URL + "?action=" + action + (q ? "&" + q : ""))
+            .then(function (r) { return r.json(); });
+        }
+        function apiPost(body) {
+          return fetch(BACKEND_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(body)
+          }).then(function (r) { return r.json(); });
+        }
+
+        if (!token) {
+          showErr("This feedback link is incomplete. Please use the link from our email or text message.");
+          $("submit-btn").disabled = true;
+        } else {
+          apiGet("feedbackStatus", { token: token }).then(function (res) {
+            if (res && res.ok && res.alreadySubmitted) showDone(true);
+            else if (!res || !res.ok) {
+              showErr("This feedback link is not valid. Please use the link from our email or text message.");
+              $("submit-btn").disabled = true;
+            }
+          }).catch(function () { /* status check is best-effort; submit still validates the token */ });
+        }
+
+        $("submit-btn").addEventListener("click", function () {
+          if (submitting) return;
+          if (!rating) { showErr("Please tap a star to rate your care first."); return; }
+          submitting = true;
+          $("submit-btn").disabled = true;
+          showErr("");
+          apiPost({
+            action: "submitFeedback",
+            token: token,
+            rating: rating,
+            comment: $("comment").value.trim()
+          }).then(function (res) {
+            submitting = false;
+            if (res && res.ok) { showDone(!!res.alreadySubmitted); return; }
+            $("submit-btn").disabled = false;
+            if (res && res.error === "invalid_token") {
+              showErr("This feedback link is not valid. Please use the link from our email or text message.");
+            } else if (res && res.error === "busy_retry") {
+              showErr("We are busy right now. Please tap Send feedback again in a moment.");
+            } else {
+              showErr("Something went wrong. Please try again.");
+            }
+          }).catch(function () {
+            submitting = false;
+            $("submit-btn").disabled = false;
+            showErr("Network error. Please check your connection and try again.");
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>
