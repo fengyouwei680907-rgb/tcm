@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="诊所后台" />
     <link rel="apple-touch-icon" href="/admin-icon-180.png" />
-    <title>诊所后台 · Harmony TCM Wellness</title>
+    <title>和睦堂工作站</title>
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
 
@@ -81,7 +81,7 @@
       /* v30：预约表全页显示（周视图 7 列要横屏宽度），整站容器放宽；v42：取消上限，预约表与病人页都用到浏览器全宽 */
       .wrap { max-width: none; margin: 0 auto; padding: 20px 16px 64px; }
 
-      /* v63：表头瘦身（仿 ClinicSense 细顶栏）——桌面改成一行细条：左“和睦堂 · Harmony TCM Wellness 诊所后台”，右登录人/改密码/退出登录；不再居中大字 */
+      /* v63：表头瘦身（仿 ClinicSense 细顶栏）——桌面改成一行细条：左“和睦堂工作站”，右登录人/改密码/退出登录；不再居中大字 */
       .brand { text-align: left; padding: 10px 4px 6px; }
       #brand-full { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; }
       .brand .cn { font-size: 15px; letter-spacing: .2em; color: var(--ink-soft); }
@@ -825,7 +825,7 @@
     <div class="wrap">
 
       <header class="brand">
-        <button type="button" id="brand-toggle" aria-expanded="true">和睦堂 · 诊所后台 <span class="chev">▾</span></button>
+        <button type="button" id="brand-toggle" aria-expanded="true">和睦堂工作站 <span class="chev">▾</span></button>
         <div id="brand-full">
           <div class="cn">和 睦 堂</div>
           <h1>Harmony TCM Wellness</h1>
@@ -1865,7 +1865,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v155";
+        var APP_VERSION = "v156";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
