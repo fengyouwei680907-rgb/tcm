@@ -475,7 +475,7 @@
           settings: {},
           clinics: [],          // 该医生有出诊日的诊所
           doctor: null, clinic: null, service: null,  // service 为服务 id
-          days: [],             // dates 接口返回 [{date, weekday, closed}]
+          days: [],             // dates 接口返回 [{date, weekday, closed, hours}]（v142：hours 为按日营业段 [{start, end}] 分钟数，休息日 []）
           datesExpanded: false, // 日期默认只显示一周，点开再展开全部
           dateISO: null, dateLabel: "",
           slot: null,
@@ -962,11 +962,12 @@
 
         /* ---------- step: dates ---------- */
         var dateRow = $("date-row");
-        /* v140 日历缓存：两类数据两种 TTL——dates（哪天开门）localStorage 存 7 天，
+        /* v142 先出时间：两类数据两种 TTL——dates（哪天开门 + 当天营业段 hours）localStorage 存 7 天，
            slots（时段占用）内存 + localStorage 镜像只存 5 分钟（见 slots 段）。
            键带版本号，格式一变旧缓存即丢弃；读写全包 try/catch，localStorage 不可用时
-           静默走网络（fail-open）。 */
-        var CACHE_VERSION = "v140";
+           静默走网络（fail-open）。v142：dates 回包带 hours（后端 handleDates_ 追加），
+           旧缓存无 hours 时预告版时间表画不出、自动退回原有流程。 */
+        var CACHE_VERSION = "v142";
         var DATES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
         var DATES_CACHE_PREFIX = "hmtcm-booking-" + CACHE_VERSION + ":dates:";
         var LAST_CLINIC_KEY = "hmtcm-booking-" + CACHE_VERSION + ":last-clinic";
@@ -1377,6 +1378,70 @@
             })
             .catch(function () { /* 预热失败静默跳过 */ });
         }
+        /* v142 先出时间（2026-12-10 用户定）：两周以后的日期 slots 要等 6–11 秒才出，病人干等。
+           选日后先按 dates 回包里那天的营业时间（hours，按日优先、后端已算好）就地画出预告版时间表——
+           不用等服务器，毫秒级就出；服务器 slots 回包后 renderSlots 再修正（被约/封时段/满房变灰）。
+           hours 缺失（旧缓存）或休息日时返回 false，调用方退回原有“Checking…”流程。
+           提交时后端仍是最终校验（slot_taken），预告版只是显示，不会约重。 */
+        function nowTorontoMinutes() {
+          var parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hour12: false, hour: "2-digit", minute: "2-digit" }).formatToParts(new Date());
+          var h = 0, m = 0;
+          parts.forEach(function (p) { if (p.type === "hour") h = +p.value; if (p.type === "minute") m = +p.value; });
+          return h * 60 + m;
+        }
+        function minutesToHHMM(mins) {
+          return String(Math.floor(mins / 60)).padStart(2, "0") + ":" + String(mins % 60).padStart(2, "0");
+        }
+        function renderInstantSlots() {
+          if (!state.service) return false;
+          var day = null;
+          state.days.forEach(function (d) { if (d.date === state.dateISO) day = d; });
+          if (!day || day.closed || !Array.isArray(day.hours) || day.hours.length === 0) return false;
+          var duration = serviceMinutes();
+          if (!duration) return false;
+          /* 档位与后端 slotStepFor_ 同口径：London 20 分钟，其余用 settings.stepMinutes（Goderich 30 分钟）。 */
+          var step = (state.clinic === "London") ? 20 : ((state.settings && state.settings.stepMinutes) || 30);
+          var isToday = (state.dateISO === todayToronto());
+          var nowMin = isToday ? nowTorontoMinutes() : -1;
+          var seen = {};
+          var times = [];
+          day.hours.forEach(function (seg) {
+            var a = (typeof seg.start === "number") ? seg.start : null;
+            var b = (typeof seg.end === "number") ? seg.end : null;
+            if (a === null || b === null) return;
+            /* 与 computeSlots_ 同一条口径：最后一个开始时间 ≤ 结束 − 服务时长。 */
+            for (var t = a; t + duration <= b; t += step) {
+              if (!seen[t]) { seen[t] = true; times.push(t); }
+            }
+          });
+          if (times.length === 0) return false;
+          slotGrid.innerHTML = "";
+          var anyAvailable = false;
+          times.forEach(function (t) {
+            var hhmm = minutesToHHMM(t);
+            var past = (nowMin >= 0 && t <= nowMin);
+            if (!past) anyAvailable = true;
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "slot";
+            btn.textContent = hhmm;
+            btn.setAttribute("aria-pressed", String(state.slot === hhmm));
+            if (past) { btn.disabled = true; btn.title = "Past"; }
+            btn.addEventListener("click", function () {
+              slotGrid.querySelectorAll(".slot").forEach(function (s2) { s2.setAttribute("aria-pressed", "false"); });
+              btn.setAttribute("aria-pressed", "true");
+              state.slot = hhmm;
+              state.submitErrorHeld = false;
+              hideError();
+              updateSummary();
+            });
+            slotGrid.appendChild(btn);
+          });
+          var info = CLINIC_INFO[state.clinic] || { label: state.clinic };
+          slotNote.textContent = info.label + " · " + state.dateLabel + " — " + serviceName() + " (" + serviceDisplay() + ")." +
+            (anyAvailable ? " Times shown from opening hours — confirming availability…" : " This day is fully booked. Please choose another day.");
+          return true;
+        }
         /* 把 slots 回包渲染成时间按钮与提示（loadSlots 与后台刷新共用；
            已选的时间档重渲染时保持选中态，避免后台刷新把已选的时段打掉）。 */
         function renderSlots(res) {
@@ -1389,11 +1454,14 @@
           /* v81：提交被拒正留着报错时不许清——时段重拉成功也会调到这里，之前就是它把报错悄悄抹掉的。 */
           if (!state.submitErrorHeld) hideError();
           if (res.closed) {
+            /* v142：这天已休息，已选的时间失效，清掉免得提交时才报。 */
+            if (state.slot) { state.slot = null; updateSummary(); }
             slotNote.textContent = "Closed on this day.";
             return;
           }
           var slots = res.slots || [];
           if (slots.length === 0) {
+            if (state.slot) { state.slot = null; updateSummary(); }
             slotNote.textContent = "This day is fully booked. Please choose another day.";
             return;
           }
@@ -1420,6 +1488,21 @@
             });
             slotGrid.appendChild(b);
           });
+          /* v142：已选的时间在最新回包里变不可约（刚被约走）时清除已选、提示重选，避免提交时才报 slot_taken。 */
+          if (state.slot) {
+            var stillOk = false;
+            slots.forEach(function (s) {
+              var t = (typeof s === "string") ? s : s.time;
+              var available = (typeof s === "string") ? true : s.available !== false;
+              if (t === state.slot && available) stillOk = true;
+            });
+            if (!stillOk) {
+              state.slot = null;
+              updateSummary();
+              slotNote.textContent = "That time was just taken. Please choose another time.";
+              return;
+            }
+          }
           var info = CLINIC_INFO[state.clinic] || { label: state.clinic };
           slotNote.textContent = info.label + " · " + state.dateLabel + " — " + serviceName() + " (" + serviceDisplay() + ")." +
             (anyAvailable ? " Greyed-out times are taken." : " This day is fully booked. Please choose another day.");
@@ -1467,8 +1550,11 @@
             refreshSlotsInBackground(params, key, seq);
             return;
           }
-          slotGrid.innerHTML = "";
-          slotNote.textContent = "Checking available times…";
+          /* v142：没缓存时先画预告版时间表（毫秒级），再等服务器 slots 回包修正；画不出时退回原有提示。 */
+          if (!renderInstantSlots()) {
+            slotGrid.innerHTML = "";
+            slotNote.textContent = "Checking available times…";
+          }
           apiGetDeduped("slots", params).then(function (res) {
             if (seq !== slotRequestSeq) return;
             if (res && res.ok === true) writeSlotCacheEntry(key, { at: Date.now(), res: res });
