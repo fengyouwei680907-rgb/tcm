@@ -962,6 +962,7 @@
           <button type="button" class="settings-nav-item" data-section="report-card">统计分析</button>
           <button type="button" class="settings-nav-item" data-section="block-card">封时段</button>
           <button type="button" class="settings-nav-item" data-section="hours-card">营业时间</button>
+          <button type="button" class="settings-nav-item" data-section="booking-settings-card">预约设置</button>
           <button type="button" class="settings-nav-item" data-section="mail-card">邮件</button>
           <button type="button" class="settings-nav-item" data-section="accounts-card">后台账号</button>
           <button type="button" class="settings-nav-item" data-section="help-card">后台能做的事</button>
@@ -1287,6 +1288,21 @@
         <p class="err" id="dayhours-err"></p>
         <p class="err" id="hours-err"></p>
         <p class="ok-note" id="hours-ok">已保存。</p>
+      </div>
+
+      <!-- v158：周六跨店行车缓冲（管理者）——周六上午 Goderich、下午 London，医生开车约 1.5 小时；
+           一边约了，另一边在行车窗口内的时间自动封掉。默认 2 小时，下雪天切 2.5 小时，保存后立即生效。 -->
+      <div class="card" id="booking-settings-card">
+        <h2>预约设置 · Booking settings</h2>
+        <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">周六跨店行车缓冲：同一天两家店都有预约时，医生需要留出开车时间；一边约了，另一边在缓冲内的时间不可约（病人端与后台都拦，后台越权代约只警告）。2026-12-12 核查：Goderich 最晚结束 13:00，London 最早开始 15:30——2 小时缓冲无冲突，2.5 小时缓冲余量为零。</p>
+        <div class="field">
+          <label>周六行车缓冲 · Saturday travel buffer</label>
+          <label style="display:block;font-weight:normal;margin:6px 0;"><input type="radio" name="travel-buffer" value="120" checked /> 2 小时（平时）</label>
+          <label style="display:block;font-weight:normal;margin:6px 0;"><input type="radio" name="travel-buffer" value="150" /> 2.5 小时（下雪）</label>
+        </div>
+        <button type="button" class="btn" id="travel-buffer-save">保存</button>
+        <p class="err" id="travel-buffer-err"></p>
+        <p class="ok-note" id="travel-buffer-ok">已保存。</p>
       </div>
 
       <div class="card" id="bulkmail-card">
@@ -1871,13 +1887,13 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v157";
+        var APP_VERSION = "v158";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
         var CLINIC_LABEL = { London: "伦敦 London", Goderich: "Goderich" };
 
-        var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, complaintOptions: null, noteOptions: null, formTypes: [], formOptions: null, reportData: {}, waitlist: [], servicesAll: [], hours: [], hoursLoaded: false, dayHours: [], dayHoursLoaded: false, adminLoaded: false, weekBookings: [], weekBlocks: [] };
+        var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, complaintOptions: null, noteOptions: null, formTypes: [], formOptions: null, reportData: {}, waitlist: [], servicesAll: [], hours: [], hoursLoaded: false, dayHours: [], dayHoursLoaded: false, adminLoaded: false, weekBookings: [], weekBlocks: [], settings: null };
         /* 封时段日期默认跟随当前查看的预约日期：用户没手动改过封时段日期时，切日期就自动同步；一旦手动改过，就尊重用户自己的选择，不再自动改（2026-12-04：用户本想封 12 月 6 日，表单却默认停在今天 12 月 4 日，封错了日子）。 */
         var blockDateTouched = false;
         function syncBlockDate() {
@@ -1998,6 +2014,7 @@
           { id: "report-card", label: "统计分析", perm: "reports" },
           { id: "block-card", label: "封时段", perm: "block" },
           { id: "hours-card", label: "营业时间", perm: "hours" },
+          { id: "booking-settings-card", label: "预约设置", perm: "accounts" }, /* v158：周六跨店行车缓冲开关（管理者） */
           { id: "mail-card", label: "邮件", perm: "emailLog", cards: ["bulkmail-card", "email-log-card"] }, /* v93：群发邮件 + 邮件记录合并为“邮件”一个分类；两张卡各按自己的权限显示（群发仅管理者，邮件记录管理者+前台） */
           { id: "accounts-card", label: "后台账号", perm: "accounts" },
           { id: "help-card", label: "后台能做的事", perm: null }
@@ -2041,6 +2058,43 @@
              失败时不记已加载，下次打开再试 */
           if (id === "waitlist-card" && !$("settings-page").classList.contains("hidden") && !waitlistLoadedOnce) loadWaitlist();
           if (id === "accounts-card" && canDo("accounts") && !$("settings-page").classList.contains("hidden") && !accountsLoadedOnce) loadAccounts();
+          /* v158：切到预约设置时把 radio 同步成当前缓冲值（config 回来后 state.settings 才有值） */
+          if (id === "booking-settings-card") syncTravelBuffer_();
+        }
+        /* v158：周六跨店行车缓冲开关——把 radio 同步成 state.settings.satTravelBufferMinutes（默认 120）；
+           保存按钮调 updateSetting，成功后更新 state.settings 并显示“已保存”。 */
+        function syncTravelBuffer_() {
+          var v = state.settings && state.settings.satTravelBufferMinutes;
+          var val = (v === 150 || v === "150") ? "150" : "120";
+          document.querySelectorAll("input[name='travel-buffer']").forEach(function (r) { r.checked = (r.value === val); });
+        }
+        function initTravelBuffer_() {
+          var btn = $("travel-buffer-save");
+          if (!btn || btn.dataset.bound) return;
+          btn.dataset.bound = "1";
+          btn.addEventListener("click", function () {
+            var checked = document.querySelector("input[name='travel-buffer']:checked");
+            var val = checked ? Number(checked.value) : 120;
+            var err = $("travel-buffer-err"), ok = $("travel-buffer-ok");
+            if (err) { err.textContent = ""; err.classList.remove("show"); }
+            if (ok) ok.classList.remove("show");
+            btn.disabled = true;
+            apiPost({ action: "updateSetting", sessionToken: getSession(), setting: "satTravelBufferMinutes", value: val }).then(function (res) {
+              btn.disabled = false;
+              if (res && res.ok === true) {
+                if (!state.settings) state.settings = {};
+                state.settings.satTravelBufferMinutes = res.value;
+                if (ok) ok.classList.add("show");
+              } else if (res && (isSessionError(res) || res.error === "forbidden")) {
+                handleAdminError(res, "保存失败");
+              } else {
+                if (err) { err.textContent = "保存失败" + (res && res.error ? "：" + res.error : "，请再试一次。"); err.classList.add("show"); }
+              }
+            }).catch(function () {
+              btn.disabled = false;
+              if (err) { err.textContent = "网络异常，请再试一次。"; err.classList.add("show"); }
+            });
+          });
         }
         function applyRoleUI() {
           /* v48：设置分类的显隐由导航统一管——先按角色藏导航项，再按当前选中分类显示对应板块 */
@@ -2301,9 +2355,12 @@
               state.noteOptions = res.noteOptions || null;
               state.formTypes = res.formTypes || [];
               state.formOptions = res.formOptions || null; /* v117：问诊表编辑用下拉/勾选选项（健康状况分组等） */
+              state.settings = res.settings || null; /* v158：预约设置（周六行车缓冲） */
+              syncTravelBuffer_();
             }
+            initTravelBuffer_(); /* v158：保存按钮绑定不依赖 config 回包 */
             fillSelects();
-          }).catch(function () { fillSelects(); });
+          }).catch(function () { initTravelBuffer_(); fillSelects(); });
           if (!getSession()) {
             askLogin();
           } else {
@@ -3765,9 +3822,9 @@
               var errCode = (res && res.error) || "";
               qbState_.err = ADMIN_BOOK_ERR[errCode] ||
                 ("创建失败" + (res && res.error ? "：" + res.error : "，请再试一次。"));
-              /* 时段类错误（已被约满/不在档上/当天不营业/过去日期）：该时段已不可约，清除已选、
+              /* 时段类错误（已被约满/不在档上/当天不营业/过去日期/跨店车程不足）：该时段已不可约，清除已选、
                  确认区消失，用户必须重选；报错文案本身已提示“请换个时间”。网络/会话类错误保留已选可重试。 */
-              if (errCode === "slot_taken" || errCode === "invalid_slot" || errCode === "closed" || errCode === "date_in_past") {
+              if (errCode === "slot_taken" || errCode === "invalid_slot" || errCode === "closed" || errCode === "date_in_past" || errCode === "travel_conflict") {
                 qbState_.selected = null;
               }
               qbRenderTimes_();
@@ -5380,6 +5437,7 @@
           invalid_clinic: "诊所不对。",
           doctor_not_available: "这位医生不接诊或已停用。",
           closed: "这天不营业。",
+          travel_conflict: "与另一家店的预约之间车程不足（周六跨店须留 2 小时，下雪 2.5 小时），请换个时间。",
           busy_retry: "系统正忙，请再试一次。"
         };
         function fillAdminBookSelects() {
@@ -5716,6 +5774,11 @@
               $("ab-ok").textContent = res.confirmChannel === "sms" ? "已预约 ✓（确认短信已发）" :
                 res.confirmChannel === "email" ? "已预约 ✓（确认邮件已发）" : "已预约 ✓";
               $("ab-ok").classList.add("show");
+              /* v158：越权代约带回 travelWarning（与另一家店车程不足）时，把警告追加显示、
+                 不自动关闭弹窗，让工作人员看到并决定是否保留这单。 */
+              if (res.travelWarning && res.travelWarning.message) {
+                $("ab-ok").textContent += " ⚠ " + res.travelWarning.message;
+              }
               /* v99：建单后失效该病人的 patientDetailCache（新子问诊表已写进表里，旧缓存里没有，
                  不失效则打开面板仍显示旧的单数）；统一页正为该病人开着时重拉一次，新单立即可见。 */
               patientDetailCacheEvict(email, phone, name);
@@ -5726,7 +5789,8 @@
               /* v101-fix3（漂移③）：先乐观插单、名字立即出现，再全量刷新确认/纠正。 */
               optimisticAdminBook_(res, { clinic: $("ab-clinic").value, doctor: $("ab-doctor").value, date: $("ab-date").value, start: abStart, service: $("ab-service").value, name: name, phone: phone, email: email, complaint: $("ab-complaint").value });
               refreshAdminData();
-              setTimeout(closeAdminBook, 800);
+              /* v158：有车程警告时不自动关闭（见上），工作人员看完警告再手动关。 */
+              if (!(res.travelWarning && res.travelWarning.message)) setTimeout(closeAdminBook, 800);
             } else if (res && (isSessionError(res) || res.error === "forbidden")) {
               handleAdminError(res, "创建预约失败");
             } else {
@@ -8246,10 +8310,16 @@
                 var list = Array.isArray(r.conflictWith) ? r.conflictWith : [];
                 var first = list[0] || {};
                 var n = list.length;
-                warn.textContent = "与 " + (first.date || "") + " " + (first.start || "") +
-                  (first.end ? "–" + first.end : "") + " " + (first.name || "") +
-                  (first.type ? "（" + typeLabel(first.type) + "）" : "") +
-                  "的预约时间重叠" + (n > 1 ? "，等 " + n + " 单" : "") + "，是否继续？";
+                /* v158：行车缓冲冲突（kind=travel）时直接显示后端给的中文说明（带“车程不足”与可约时间），
+                   而不是通用“时间重叠”文案；其他冲突仍按原样显示。 */
+                if (first.kind === "travel" && first.label) {
+                  warn.textContent = first.label + "，是否继续？";
+                } else {
+                  warn.textContent = "与 " + (first.date || "") + " " + (first.start || "") +
+                    (first.end ? "–" + first.end : "") + " " + (first.name || "") +
+                    (first.type ? "（" + typeLabel(first.type) + "）" : "") +
+                    "的预约时间重叠" + (n > 1 ? "，等 " + n + " 单" : "") + "，是否继续？";
+                }
                 warn.classList.remove("hidden");
                 confirmArmed = true;
                 saveBtn.textContent = "确认改期";
