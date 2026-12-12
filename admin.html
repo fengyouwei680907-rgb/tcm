@@ -12758,24 +12758,32 @@
           for (var i = 0; i < map.length; i++) if (v.indexOf(map[i][0]) >= 0) return map[i];
           return null;
         }
+        /* v177：辨证多选——每个选中项各匹配一行（去重），单选旧值行为不变 */
+        function bzMatchAll_(map, value) {
+          var out = [];
+          splitList(value || "").forEach(function (item) {
+            var m = bzMatch_(map, item);
+            if (m && out.indexOf(m) < 0) out.push(m);
+          });
+          return out;
+        }
         function generateTcmTexts_(d) {
           normalizeDraft_(d);
           var bz = d.bianzheng;
           function has(v, en) { return String(v || "").indexOf(en) >= 0; }
           var plan = [], cautions = [], selfCare = [];
           /* 气血 + 脏腑治法句（v170 映射表） */
-          var qx = bzMatch_(BZ_QIXUE_MAP, bz.qixue);
-          if (qx) plan.push(qx[1]);
-          var zf = bzMatch_(BZ_ZANGFU_MAP, bz.zangfu);
-          if (zf) plan.push(zf[1]);
+          var qxList = bzMatchAll_(BZ_QIXUE_MAP, bz.qixue);
+          qxList.forEach(function (qx) { plan.push(qx[1]); });
+          var zfList = bzMatchAll_(BZ_ZANGFU_MAP, bz.zangfu);
+          zfList.forEach(function (zf) { plan.push(zf[1]); });
           /* 虚实治法句 */
           if (has(bz.xushi, "Root deficiency")) plan.push("Treat the root deficiency while addressing the branch excess; tonify and drain in balance.");
           else if (has(bz.xushi, "Mixed")) plan.push("Mixed deficiency and excess: tonify what is deficient and drain what is excessive, in balance.");
           else if (has(bz.xushi, "Deficiency")) plan.push("Deficiency pattern: use tonifying technique and avoid over-draining.");
           else if (has(bz.xushi, "Excess")) plan.push("Excess pattern: use draining / reducing technique to clear the excess.");
           /* 经络取穴提示（v170 映射表） */
-          var jl = bzMatch_(BZ_JINGLUO_MAP, bz.jingluo);
-          if (jl) plan.push(jl[1]);
+          bzMatchAll_(BZ_JINGLUO_MAP, bz.jingluo).forEach(function (jl) { plan.push(jl[1]); });
           /* 主诉关键词疗程句 */
           var complaint = String(d.complaint || d.changeDetail || "").toLowerCase();
           if (/pain|ache|sore|stiff|back|neck|shoulder|knee|hip|headache|migraine/.test(complaint)) {
@@ -12798,8 +12806,8 @@
           if (hint("heart")) cautions.push("Heart condition: use gentle stimulation, monitor how the patient feels throughout, and stop treatment if chest discomfort, palpitations or breathlessness occur.");
           if (hint("epilepsy")) cautions.push("Epilepsy: avoid strong stimulation, keep the patient supervised during treatment, and be prepared to stop and assist if a seizure occurs.");
           /* 日常保养：按证保养句 + 通用句 */
-          if (qx && qx[3]) selfCare.push(qx[3]);
-          if (zf && zf[3]) selfCare.push(zf[3]);
+          qxList.forEach(function (qx) { if (qx[3] && selfCare.indexOf(qx[3]) < 0) selfCare.push(qx[3]); });
+          zfList.forEach(function (zf) { if (zf[3] && selfCare.indexOf(zf[3]) < 0) selfCare.push(zf[3]); });
           selfCare.push("Keep warm and sleep regularly.");
           return { plan: plan.join(" "), cautions: cautions.join(" "), selfCare: selfCare.join(" ") };
         }
@@ -12822,9 +12830,9 @@
           normalizeDraft_(d);
           var bz = d.bianzheng, pts = [];
           function add(list) { (list || []).forEach(function (x) { if (pts.indexOf(x) < 0) pts.push(x); }); }
-          var qx = bzMatch_(BZ_QIXUE_MAP, bz.qixue); if (qx) add(qx[2]);
-          var zf = bzMatch_(BZ_ZANGFU_MAP, bz.zangfu); if (zf) add(zf[2]);
-          var jl = bzMatch_(BZ_JINGLUO_MAP, bz.jingluo); if (jl) add(jl[2]);
+          bzMatchAll_(BZ_QIXUE_MAP, bz.qixue).forEach(function (qx) { add(qx[2]); });
+          bzMatchAll_(BZ_ZANGFU_MAP, bz.zangfu).forEach(function (zf) { add(zf[2]); });
+          bzMatchAll_(BZ_JINGLUO_MAP, bz.jingluo).forEach(function (jl) { add(jl[2]); });
           return pts.join("; ");
         }
         /* v165：自动填入——文本域为空或仍等于上次 auto 原文才填，手改过的不覆盖。
@@ -12912,6 +12920,19 @@
             h += '<option value="' + escAttr(opt) + '"' + (opt === selected ? " selected" : "") + ">" + escHtml(opt) + "</option>";
           });
           return h + "</select></div>";
+        }
+        /* v177（用户 2026-12-12）：写病历下拉全部允许多选——改打勾组，
+           值仍存原字段、"; " 连接，后端和旧病历口径不变；旧单选值自动勾上，
+           不在选项里的旧值补一个勾选项保留。 */
+        function multiCheckHtml(group, label, options, selectedStr) {
+          var sel = splitList(selectedStr || "");
+          var opts = (options || []).slice();
+          sel.forEach(function (v) { if (opts.indexOf(v) < 0) opts.push(v); });
+          return checkGroupHtml(group, label, opts, sel);
+        }
+        function readMulti(group, cur) {
+          return document.querySelector('#note-form input[data-group="' + group + '"]')
+            ? readChecked(group).join("; ") : cur;
         }
         /* v167：快捷下拉——每个标题下都有下拉；选中后把选项追加进目标文本框
            （mode=append）或勾上同组复选框（mode=check:组名），下拉随即复位，
@@ -13017,16 +13038,16 @@
         function treatmentBlockHtml(d) {
           var o = state.noteOptions || {};
           var h = '<div class="note-sec">' + escHtml(noteLabel("treatment")) + '</div>';
-          h += selectHtml("nf-position", noteLabel("position"), o.positions || [], d.position, "— Select position —");
+          h += multiCheckHtml("position", noteLabel("position"), o.positions || [], d.position);
           h += checkGroupHtml("methods", noteLabel("methods"), o.treatmentMethods || [], d.methods);
           h += selectHtml("nf-point-group", noteLabel("pointGroup"), Object.keys(o.pointGroups || {}), d.pointGroup, "— No preset group —");
           h += '<div class="field"><label>' + escHtml(noteLabel("points")) + '</label><div class="check-grid" id="nf-points-wrap"></div></div>';
           h += textHtml("nf-points-extra", noteLabel("pointsExtra"), d.pointsExtra, "e.g. Taichong (LV3); Hegu (LI4)");
-          h += selectHtml("nf-side", noteLabel("side"), o.sides || [], d.side, "— Select —");
+          h += multiCheckHtml("side", noteLabel("side"), o.sides || [], d.side);
           h += '<div class="two-col">' + textHtml("nf-retention", noteLabel("retention"), d.retention, "e.g. 20") +
             textHtml("nf-needle-count", noteLabel("needleCount"), d.needleCount, "e.g. 8") + "</div>";
-          h += selectHtml("nf-gauge", noteLabel("gauge"), o.gauges || [], d.gauge, "— Select gauge —");
-          h += selectHtml("nf-response", noteLabel("response"), (noteState.type === "follow" ? o.responseFollow : o.deqi) || [], d.response, "— Select —");
+          h += multiCheckHtml("gauge", noteLabel("gauge"), o.gauges || [], d.gauge);
+          h += multiCheckHtml("response", noteLabel("response"), (noteState.type === "follow" ? o.responseFollow : o.deqi) || [], d.response);
           h += checkGroupHtml("adverse", noteLabel("adverse"), o.adverse || [], d.adverse);
           return h;
         }
@@ -13133,13 +13154,13 @@
           var s = "";
           s += '<div class="note-sec">' + escHtml(noteLabel("tcmSection")) + '</div>';
           s += '<div class="note-subsec">' + escHtml(noteLabel("wangSection")) + '</div>';
-          s += selectHtml("nf-complexion", noteLabel("complexion"), no.complexionOptions, d.complexion, "— Select —"); /* v170：望加脸色 */
+          s += multiCheckHtml("complexion", noteLabel("complexion"), no.complexionOptions, d.complexion);
           s += checkGroupHtml("tongueBody", noteLabel("tongueBody"), o.tongueBody || [], d.tongueBody);
           s += checkGroupHtml("tongueCoating", noteLabel("tongueCoating"), o.tongueCoating || [], d.tongueCoating);
-          s += selectHtml("nf-sublingual", noteLabel("sublingual"), o.sublingualVeins || [], d.sublingual, "— Select —");
+          s += multiCheckHtml("sublingual", noteLabel("sublingual"), o.sublingualVeins || [], d.sublingual);
           s += '<div class="note-subsec">' + escHtml(noteLabel("wenSection")) + '</div>';
-          s += addSelectHtml("nf-wen-quick", noteLabel("wenQuick"), no.wenOptions, "nf-wen", "append");
-          s += textHtml("nf-wen", noteLabel("wen"), d.wen, "Voice strength, cough, breath / body odour…");
+          /* v177：去掉 voice/odour 文本框，闻诊改打勾多选（值仍存 d.wen） */
+          s += multiCheckHtml("wen", noteLabel("wenQuick"), no.wenOptions, d.wen);
           s += '<div class="note-subsec">' + escHtml(noteLabel("wenzhenSection")) + '</div>';
           s += checkGroupHtml("wenzhen", noteLabel("wenzhen"), no.wenzhen, d.wenzhen);
           s += areaHtml("nf-wenzhen-note", noteLabel("wenzhenNote"), d.wenzhenNote, "Details: cold/heat, sweating, sleep, appetite, bowel & urination, mood, energy, thirst…", 2);
@@ -13148,13 +13169,13 @@
           s += textHtml("nf-pulse-note", noteLabel("pulseNote"), d.pulseNote, "e.g. left cun floating, right guan wiry");
           /* 4. 体格检查（下拉四选项+其他，补充文本永远可填） */
           s += '<div class="note-sec">' + escHtml(noteLabel("exam")) + '</div>';
-          s += selectHtml("nf-exam", noteLabel("examChoice"), no.examOptions, d.exam, "— Select —");
+          s += multiCheckHtml("exam", noteLabel("examChoice"), no.examOptions, d.exam);
           s += areaHtml("nf-exam-note", noteLabel("examNote"), d.examNote, "Site, severity, special tests (e.g. straight leg raise), neuro screen…", 2);
           /* 5. 中医辨证四方面（各下拉 4 项、单选可空）+ 自动生成诊断（可改）+ 治疗原则 */
           s += '<div class="note-sec">' + escHtml(noteLabel("bianzhengSection")) + '</div>';
-          s += selectHtml("nf-bz-qixue", noteLabel("bzQixue"), no.bianzheng.qixue, d.bianzheng.qixue, "— Select —");
-          s += selectHtml("nf-bz-zangfu", noteLabel("bzZangfu"), no.bianzheng.zangfu, d.bianzheng.zangfu, "— Select —");
-          s += selectHtml("nf-bz-jingluo", noteLabel("bzJingluo"), no.bianzheng.jingluo, d.bianzheng.jingluo, "— Select —");
+          s += multiCheckHtml("bzQixue", noteLabel("bzQixue"), no.bianzheng.qixue, d.bianzheng.qixue);
+          s += multiCheckHtml("bzZangfu", noteLabel("bzZangfu"), no.bianzheng.zangfu, d.bianzheng.zangfu);
+          s += multiCheckHtml("bzJingluo", noteLabel("bzJingluo"), no.bianzheng.jingluo, d.bianzheng.jingluo);
           /* v167：虚实下拉已去掉（只要三个诊断）；旧病历已存虚实只读显示、保存原样带回不丢 */
           if (d.bianzheng.xushi) {
             s += '<div class="field"><label>' + escHtml(noteLabel("bzXushi")) + '</label>' +
@@ -13168,7 +13189,7 @@
               '<div class="note-pattern-previous" style="font-size:14px;line-height:1.6;">' +
               escHtml(d.pattern.join("; ")) + "</div></div>";
           }
-          s += selectHtml("nf-principle", noteLabel("principle"), o.treatmentPrinciples || [], d.principle, "— Select —");
+          s += multiCheckHtml("principle", noteLabel("principle"), o.treatmentPrinciples || [], d.principle);
           /* 6. 治疗（沿用，下拉齐全） */
           s += treatmentBlockHtml(d);
           /* 7. 自动生成三段（标题下保养快捷下拉 + 可改文本域 + 手动重生成按钮） */
@@ -13211,9 +13232,10 @@
             });
           });
           /* v165：辨证/主诉变更时自动生成（空或等于上次 auto 原文才填，手改不覆盖） */
-          ["nf-bz-qixue", "nf-bz-zangfu", "nf-bz-jingluo"].forEach(function (id) {
-            var el = $(id);
-            if (el) el.addEventListener("change", function () { collectDraft(); applyAutoGen_(false); });
+          ["bzQixue", "bzZangfu", "bzJingluo"].forEach(function (group) {
+            $("note-form").querySelectorAll('input[data-group="' + group + '"]').forEach(function (el) {
+              el.addEventListener("change", function () { collectDraft(); applyAutoGen_(false); });
+            });
           });
           var complaintEl = $("nf-complaint");
           if (complaintEl) complaintEl.addEventListener("change", function () { collectDraft(); applyAutoGen_(false); });
@@ -13249,32 +13271,32 @@
           d.findings = valIf("nf-findings", d.findings);
           d.tongueBody = checkedIf("tongueBody", d.tongueBody);
           d.tongueCoating = checkedIf("tongueCoating", d.tongueCoating);
-          d.sublingual = val("nf-sublingual");
+          d.sublingual = readMulti("sublingual", d.sublingual);
           d.pulse = checkedIf("pulse", d.pulse);
           d.pulseNote = val("nf-pulse-note");
           /* v165：旧 pattern 勾选组退役、只读显示——保存时保留旧值不丢 */
           d.pattern = checkedIf("pattern", d.pattern);
-          d.complexion = valIf("nf-complexion", d.complexion); /* v170 */
-          d.wen = valIf("nf-wen", d.wen);
+          d.complexion = readMulti("complexion", d.complexion);
+          d.wen = readMulti("wen", d.wen);
           d.wenzhen = checkedIf("wenzhen", d.wenzhen);
           d.wenzhenNote = valIf("nf-wenzhen-note", d.wenzhenNote);
-          d.exam = valIf("nf-exam", d.exam);
+          d.exam = readMulti("exam", d.exam);
           d.examNote = valIf("nf-exam-note", d.examNote);
-          d.bianzheng.qixue = valIf("nf-bz-qixue", d.bianzheng.qixue);
-          d.bianzheng.zangfu = valIf("nf-bz-zangfu", d.bianzheng.zangfu);
-          d.bianzheng.jingluo = valIf("nf-bz-jingluo", d.bianzheng.jingluo);
+          d.bianzheng.qixue = readMulti("bzQixue", d.bianzheng.qixue);
+          d.bianzheng.zangfu = readMulti("bzZangfu", d.bianzheng.zangfu);
+          d.bianzheng.jingluo = readMulti("bzJingluo", d.bianzheng.jingluo);
           d.bianzheng.xushi = valIf("nf-bz-xushi", d.bianzheng.xushi);
-          d.principle = valIf("nf-principle", d.principle);
-          d.position = val("nf-position");
+          d.principle = readMulti("principle", d.principle);
+          d.position = readMulti("position", d.position);
           d.methods = checkedIf("methods", d.methods);
           d.pointGroup = val("nf-point-group");
           d.points = readChecked("points");
           d.pointsExtra = val("nf-points-extra");
-          d.side = val("nf-side");
+          d.side = readMulti("side", d.side);
           d.retention = val("nf-retention");
           d.needleCount = val("nf-needle-count");
-          d.gauge = val("nf-gauge");
-          d.response = val("nf-response");
+          d.gauge = readMulti("gauge", d.gauge);
+          d.response = readMulti("response", d.response);
           d.adverse = checkedIf("adverse", d.adverse);
           d.plan = valIf("nf-plan", d.plan);
           d.cautions = valIf("nf-cautions", d.cautions);
