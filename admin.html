@@ -538,7 +538,17 @@
       .pp-fold-head .chev { margin-left: auto; color: var(--ink-soft); flex: none; }
       .pp-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 18px; font-size: 14px; }
       .pp-grid .k { color: var(--ink-soft); }
-      .pp-grid-3 { grid-template-columns: repeat(3, 1fr); } /* 2026-12-10：病人信息区改三列（用户定）；窄屏仍由下面 .pp-grid 媒体查询收回单列 */
+      /* v175预览：病人信息三列对齐修复——每项是“标签+值”两个网格子项，原 repeat(3,1fr)
+         会把标签/值/下一标签排进同一行造成错位；改成三组“标签列+值列”。 */
+      .pp-grid-3 { grid-template-columns: repeat(3, auto minmax(0, 1fr)); align-items: center; }
+      .pp-grid .k { white-space: nowrap; }
+      /* v175预览：客户列表删除按钮弱化（平时灰色，悬停才变红）；删除仍走确认弹窗 */
+      .mini-btn.del-quiet { border-color: var(--line); color: var(--ink-soft); font-weight: 400; }
+      .mini-btn.del-quiet:hover, .mini-btn.del-quiet:focus-visible { border-color: var(--danger); color: var(--danger); }
+      /* v175预览：预约列表/客户列表推荐人小字（数据里有才显示） */
+      .referrer-badge { font-size: 12.5px; color: var(--accent); font-weight: 700; margin-left: 8px; white-space: nowrap; }
+      .pt-referrer { display: block; font-size: 12.5px; color: var(--ink-soft); }
+      .report-more { margin: 6px 0 10px; }
       .pp-totals { font-size: 14.5px; font-weight: 700; }
       .pp-totals .sub { font-weight: 400; color: var(--ink-soft); font-size: 13.5px; }
       .pp-appt { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; margin: 0 0 8px; }
@@ -10807,6 +10817,15 @@
             });
             div.querySelector(".time").textContent = time;
             div.querySelector(".name").textContent = b.name || "";
+            /* v175预览：预约数据带推荐人时在姓名旁显示（方便打折提醒）；
+               后端 bookings 若未返回 referrer/referredBy/referralSource 则不显示，需后端补字段。 */
+            var referrerName = b.referrer || b.referredBy || "";
+            if (referrerName) {
+              var refBadge = document.createElement("span");
+              refBadge.className = "referrer-badge";
+              refBadge.textContent = "推荐人：" + referrerName;
+              div.querySelector(".appt-head").appendChild(refBadge);
+            }
             /* v171：六项 chip 原地改（点行头仍开统一页面；点 chip 在本行下方原位置编辑） */
             div.appendChild(inlineChips_(div, b, !cancelled && !noshow && canDo("reschedule")));
             list.appendChild(div);
@@ -12194,6 +12213,13 @@
             nameBtn.textContent = pt.name || "(无姓名)";
             nameBtn.addEventListener("click", function () { openUnifiedPage(pt.email, pt.name, pt.phone ? { phone: pt.phone } : null); });
             nameTd.appendChild(nameBtn);
+            /* v175预览：客户列表数据带推荐人时在姓名下小字显示；patientList 未返回则不显示，需后端补字段。 */
+            if (pt.referrer) {
+              var refSub = document.createElement("span");
+              refSub.className = "pt-referrer";
+              refSub.textContent = "推荐人：" + pt.referrer;
+              nameTd.appendChild(refSub);
+            }
             tr.appendChild(nameTd);
             var phoneTd = document.createElement("td");
             phoneTd.textContent = pt.phone || "";
@@ -12225,7 +12251,7 @@
               var actTd = document.createElement("td");
               var delBtn = document.createElement("button");
               delBtn.type = "button";
-              delBtn.className = "mini-btn del";
+              delBtn.className = "mini-btn del del-quiet"; /* v175预览：弱化删除按钮，防误点；仍进确认弹窗 */
               delBtn.textContent = "删除";
               delBtn.setAttribute("aria-label", "删除病人 " + (pt.name || ""));
               delBtn.addEventListener("click", function () { openDeletePatientModal(pt); });
@@ -16615,7 +16641,48 @@
           }).catch(function () { showError("网络异常，实收收入没能加载出来，请重试。"); });
         }
 
+        /* v175预览：统计默认排除测试记录（姓名以 Test/测试/Browser Test/SMS Test/发件测试开头）；
+           明细表前端过滤，汇总/收入等后端聚合表无姓名、前端无法排除，需后端同口径过滤。 */
+        function isTestRecordName(name) {
+          return /^\s*(test|测试|browser\s*test|sms\s*test|发件测试)/i.test(String(name || ""));
+        }
+        function filterTestRows(rows) {
+          var all = rows || [];
+          var kept = all.filter(function (r) { return !isTestRecordName(r && r.name); });
+          return { rows: kept, excluded: all.length - kept.length };
+        }
+        var REPORT_PAGE_SIZE = 100; /* v175预览：统计明细先渲染 100 行，点“显示更多”再加 */
+        function reportMoreBtn(key, shown, total) {
+          if (shown >= total) return "";
+          return '<button type="button" class="csv-btn report-more" data-more="' + key +
+            '" data-limit="' + (shown + REPORT_PAGE_SIZE) + '">显示更多（已显示 ' + shown +
+            " / 共 " + total + "）</button>";
+        }
         function wireReportSection(root) {
+          /* v175预览：明细“显示更多”——用已拉回的数据重渲染该区，不重新请求后端 */
+          root.querySelectorAll(".report-more").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+              var key = btn.dataset.more;
+              var limit = parseInt(btn.dataset.limit, 10) || REPORT_PAGE_SIZE;
+              var holder = $("report-sec-" + key);
+              if (!holder || !state.reportData) return;
+              var tmp = document.createElement("div");
+              if (key === "appointments") {
+                var st = holder.querySelector("#report-appt-status");
+                var ct = holder.querySelector("#report-appt-type");
+                tmp.innerHTML = renderReportAppointments(state.reportData.appointments,
+                  st ? st.value : "all", ct ? ct.value : "all", limit);
+              } else if (key === "payments") {
+                tmp.innerHTML = renderReportPayments(state.reportData.payments, limit);
+              } else if (key === "receivables") {
+                tmp.innerHTML = renderReceivables(state.reportData.receivables, limit);
+              } else if (key === "promo") {
+                tmp.innerHTML = renderPromo(state.reportData.promo, limit);
+              } else return;
+              holder.replaceWith(tmp.firstChild);
+              wireReportSection($("report-sec-" + key));
+            });
+          });
           root.querySelectorAll(".csv-btn").forEach(function (btn) {
             btn.addEventListener("click", function () {
               downloadReportCsv(btn.dataset.csv, state.reportData, reportRangeSuffix());
@@ -16691,6 +16758,7 @@
             h += '<tr class="sub"><td>　· ' + escHtml(m.method) + "（" + m.count + ' 笔）</td><td class="num">' + fmtMoney(m.total) + "</td></tr>";
           });
           h += "</tbody></table>";
+          h += '<p class="report-note">v175预览：下方明细表已默认排除测试记录（Test/测试开头）；本汇总与收入等聚合表为后端口径，测试记录需后端一并排除后才完全一致。</p>';
           h += '<p class="report-note">预约金额是应收口径（按折后价合计）；实收收入 = 已约且已付的实收合计 + 已收取消费；付款折扣 = 折后价与实收之差（打折 / 保险未全报时产生）。' + escHtml(r.hstNote) + '。' + escHtml(r.redemptionsNote) + '。</p></div>';
           return h;
         }
@@ -16724,7 +16792,7 @@
           return h;
         }
 
-        function renderReportAppointments(r, status, clientType) {
+        function renderReportAppointments(r, status, clientType, limit) {
           function opt(v, label, cur) {
             return '<option value="' + v + '"' + (cur === v ? " selected" : "") + ">" + label + "</option>";
           }
@@ -16734,54 +16802,92 @@
             '<select id="report-appt-type" aria-label="按新老病人筛选">' +
             opt("all", "全部病人", clientType) + opt("new", "新病人", clientType) + opt("returning", "老病人", clientType) + "</select>" +
             ' <button type="button" class="csv-btn" data-csv="appointments">下载 CSV</button></h3>';
-          if (!r.rows.length) { return h + '<p class="report-note">没有符合条件的预约。</p></div>'; }
+          var filtered = filterTestRows(r.rows); /* v175预览：排除测试记录 */
+          if (!filtered.rows.length) { return h + '<p class="report-note">没有符合条件的预约。</p></div>'; }
+          var shownRows = filtered.rows.slice(0, limit || REPORT_PAGE_SIZE); /* v175预览：分页渲染 */
           h += '<table class="report-table"><thead><tr><th>日期</th><th>姓名</th><th>诊所</th><th>医生</th><th>服务</th><th>状态</th><th>取消类型</th><th class="num">取消费</th><th class="num">折后价</th></tr></thead><tbody>';
-          r.rows.forEach(function (row) {
+          shownRows.forEach(function (row) {
             h += "<tr><td>" + escHtml(row.date) + "</td><td>" + escHtml(row.name) + "</td><td>" + escHtml(row.clinic) + "</td><td>" + escHtml(row.doctor) + "</td><td>" + escHtml(row.service) + "</td><td>" + escHtml(row.status) + "</td><td>" + escHtml(row.cancelType || "") + '</td><td class="num">' + (row.cancelFee ? fmtMoney(row.cancelFee) + (row.cancelFeeStatus ? " " + escHtml(row.cancelFeeStatus) : "") : "") + '</td><td class="num">' + fmtMoney(row.finalPrice) + "</td></tr>";
           });
           h += "</tbody></table>";
-          h += '<p class="report-note">TOTAL ' + r.total + ' 个预约。新 / 老病人按病人资料累计预约次数分（=1 为新病人，&gt;1 为老病人；查不到的算新病人）。</p></div>';
+          h += reportMoreBtn("appointments", shownRows.length, filtered.rows.length);
+          h += '<p class="report-note">TOTAL ' + filtered.rows.length + ' 个预约' +
+            (filtered.excluded ? "（已排除 " + filtered.excluded + " 条测试记录）" : "") +
+            '。新 / 老病人按病人资料累计预约次数分（=1 为新病人，&gt;1 为老病人；查不到的算新病人）。</p></div>';
           return h;
         }
 
-        function renderReportPayments(r) {
+        function renderReportPayments(r, limit) {
           var h = '<div class="report-sec" id="report-sec-payments"><h3>付款 Payments <button type="button" class="csv-btn" data-csv="payments">下载 CSV</button></h3>';
-          if (!r.rows.length) { return h + '<p class="report-note">这段时间没有已付的预约。</p></div>'; }
+          var filtered = filterTestRows(r.rows); /* v175预览：排除测试记录 */
+          if (!filtered.rows.length) { return h + '<p class="report-note">这段时间没有已付的预约。</p></div>'; }
+          var shownRows = filtered.rows.slice(0, limit || REPORT_PAGE_SIZE);
           h += '<table class="report-table"><thead><tr><th>日期</th><th>预约ID</th><th>姓名</th><th>付款方式</th><th class="num">金额</th></tr></thead><tbody>';
-          r.rows.forEach(function (row) {
+          shownRows.forEach(function (row) {
             h += "<tr><td>" + escHtml(row.date) + "</td><td>" + escHtml(row.reference) + "</td><td>" + escHtml(row.name) + "</td><td>" + escHtml(row.method) + '</td><td class="num">' + fmtMoney(row.amount) + "</td></tr>";
           });
-          (r.byMethod || []).forEach(function (m) {
+          /* v175预览：排除了测试记录时，方式小计与总额按过滤后的明细重算，保持表内一致 */
+          var byMethod = r.byMethod || [];
+          var totalPayments = r.totalPayments;
+          if (filtered.excluded) {
+            var agg = {};
+            totalPayments = 0;
+            filtered.rows.forEach(function (row) {
+              var amt = Number(row.amount) || 0;
+              totalPayments += amt;
+              if (!agg[row.method]) agg[row.method] = { method: row.method, count: 0, total: 0 };
+              agg[row.method].count++; agg[row.method].total += amt;
+            });
+            byMethod = Object.keys(agg).map(function (k) { return agg[k]; });
+          }
+          byMethod.forEach(function (m) {
             h += '<tr class="sub"><td></td><td></td><td>' + escHtml(m.method) + "（" + m.count + ' 笔）</td><td></td><td class="num">' + fmtMoney(m.total) + "</td></tr>";
           });
-          h += '<tr class="total"><td></td><td></td><td>TOTAL PAYMENTS</td><td></td><td class="num">' + fmtMoney(r.totalPayments) + "</td></tr>";
+          h += '<tr class="total"><td></td><td></td><td>TOTAL PAYMENTS</td><td></td><td class="num">' + fmtMoney(totalPayments) + "</td></tr>";
           h += "</tbody></table>";
+          h += reportMoreBtn("payments", shownRows.length, filtered.rows.length);
+          if (filtered.excluded) h += '<p class="report-note">已排除 ' + filtered.excluded + ' 条测试记录，合计已按过滤后明细重算。</p>';
           h += '<p class="report-note">只含已约且已付的预约诊费；已取消 / 未到诊的不计入本表。实收收入 = TOTAL PAYMENTS + 已收取消费。</p></div>';
           return h;
         }
 
-        function renderReceivables(r) {
+        function renderReceivables(r, limit) {
           var h = '<div class="report-sec" id="report-sec-receivables"><h3>应收账款 Receivables <button type="button" class="csv-btn" data-csv="receivables">下载 CSV</button></h3>';
-          if (!r.rows.length && !(r.cancelFeeRows && r.cancelFeeRows.length)) { return h + '<p class="report-note">没有未付的过期预约。</p></div>'; }
+          var filtered = filterTestRows(r.rows); /* v175预览：排除测试记录 */
+          var filteredFees = filterTestRows(r.cancelFeeRows || []);
+          if (!filtered.rows.length && !filteredFees.rows.length) { return h + '<p class="report-note">没有未付的过期预约。</p></div>'; }
+          var shownRows = filtered.rows.slice(0, limit || REPORT_PAGE_SIZE);
           h += '<table class="report-table"><thead><tr><th>病人</th><th class="num">1–30 天</th><th class="num">31–60 天</th><th class="num">61–90 天</th><th class="num">90+ 天</th><th class="num">取消费</th><th class="num">合计</th></tr></thead><tbody>';
-          r.rows.forEach(function (row) {
+          shownRows.forEach(function (row) {
             h += "<tr><td>" + escHtml(row.name) + '</td><td class="num">' + fmtMoney(row.d1_30) + '</td><td class="num">' + fmtMoney(row.d31_60) + '</td><td class="num">' + fmtMoney(row.d61_90) + '</td><td class="num">' + fmtMoney(row.d90plus) + '</td><td class="num">' + fmtMoney(row.cancelFee || 0) + '</td><td class="num">' + fmtMoney(row.total) + "</td></tr>";
           });
-          h += '<tr class="total"><td>TOTAL OWING</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">' + fmtMoney(r.totalOwing) + "</td></tr>";
+          /* v175预览：排除了测试记录时 TOTAL OWING 按过滤后行合计重算 */
+          var totalOwing = r.totalOwing;
+          if (filtered.excluded || filteredFees.excluded) {
+            totalOwing = filtered.rows.reduce(function (sum, row) { return sum + (Number(row.total) || 0); }, 0);
+          }
+          h += '<tr class="total"><td>TOTAL OWING</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">' + fmtMoney(totalOwing) + "</td></tr>";
           h += "</tbody></table>";
-          if (r.cancelFeeRows && r.cancelFeeRows.length) {
+          h += reportMoreBtn("receivables", shownRows.length, filtered.rows.length);
+          if (filtered.excluded || filteredFees.excluded) {
+            h += '<p class="report-note">已排除 ' + (filtered.excluded + filteredFees.excluded) + ' 条测试记录，合计已按过滤后明细重算。</p>';
+          }
+          if (filteredFees.rows.length) {
             h += '<p class="report-note">未收取消费明细（已含在 TOTAL OWING 里）：</p>';
             h += '<table class="report-table"><thead><tr><th>日期</th><th>姓名</th><th>取消类型</th><th class="num">金额</th></tr></thead><tbody>';
-            r.cancelFeeRows.forEach(function (x) {
+            filteredFees.rows.slice(0, limit || REPORT_PAGE_SIZE).forEach(function (x) {
               h += "<tr><td>" + escHtml(x.date) + "</td><td>" + escHtml(x.name) + "</td><td>" + escHtml(x.cancelType) + '</td><td class="num">' + fmtMoney(x.amount) + "</td></tr>";
             });
-            h += '<tr class="total"><td></td><td></td><td>未收取消费合计</td><td class="num">' + fmtMoney(r.cancelFeeTotal) + "</td></tr></tbody></table>";
+            var feeTotal = filteredFees.excluded
+              ? filteredFees.rows.reduce(function (sum, x) { return sum + (Number(x.amount) || 0); }, 0)
+              : r.cancelFeeTotal;
+            h += '<tr class="total"><td></td><td></td><td>未收取消费合计</td><td class="num">' + fmtMoney(feeTotal) + "</td></tr></tbody></table>";
           }
           h += '<p class="report-note">只算未付、未取消、日期早于今天的预约；TOTAL OWING 含未收取消费；不受上方日期范围限制。</p></div>';
           return h;
         }
 
-        function renderPromo(r) {
+        function renderPromo(r, limit) {
           var h = '<div class="report-sec" id="report-sec-promo"><h3>优惠码 Promo codes <button type="button" class="csv-btn" data-csv="promo">下载 CSV</button> <button type="button" class="csv-btn" data-csv="promo-details">下载明细 CSV</button></h3>';
           if (!r.rows.length) { return h + '<p class="report-note">这段时间没有用优惠码的预约。</p></div>'; }
           h += '<table class="report-table"><thead><tr><th>优惠码</th><th class="num">使用次数</th><th class="num">折扣总额</th></tr></thead><tbody>';
@@ -16791,13 +16897,17 @@
           h += '<tr class="total"><td>合计</td><td class="num">' + r.totals.uses + '</td><td class="num">' + fmtMoney(r.totals.discount) + "</td></tr>";
           h += "</tbody></table>";
           /* v90：用码病人明细（按约诊日期倒序；老后端没返回 details 时不显示）。 */
-          if (r.details && r.details.length) {
+          var filteredDetails = filterTestRows(r.details || []); /* v175预览：排除测试记录 */
+          if (filteredDetails.rows.length) {
             h += '<h4>用码病人明细</h4>';
             h += '<table class="report-table"><thead><tr><th>日期</th><th>病人</th><th>诊所</th><th>服务</th><th>优惠码</th><th class="num">原价</th><th class="num">折后价</th><th class="num">优惠金额</th></tr></thead><tbody>';
-            r.details.forEach(function (d) {
+            var shownDetails = filteredDetails.rows.slice(0, limit || REPORT_PAGE_SIZE);
+            shownDetails.forEach(function (d) {
               h += "<tr><td>" + escHtml(d.date) + "</td><td>" + escHtml(d.name) + "</td><td>" + escHtml(d.clinic) + "</td><td>" + escHtml(d.service) + "</td><td>" + escHtml(d.promoCode) + '</td><td class="num">' + fmtMoney(d.originalPrice) + '</td><td class="num">' + fmtMoney(d.finalPrice) + '</td><td class="num">' + fmtMoney(d.discount) + "</td></tr>";
             });
             h += "</tbody></table>";
+            h += reportMoreBtn("promo", shownDetails.length, filteredDetails.rows.length);
+            if (filteredDetails.excluded) h += '<p class="report-note">已排除 ' + filteredDetails.excluded + ' 条测试记录（上方按码汇总为后端聚合口径）。</p>';
           }
           h += "</div>";
           return h;
@@ -16852,15 +16962,15 @@
             }
           } else if (key === "appointments") {
             downloadCsv("appointments" + suffix + ".csv", ["日期", "姓名", "诊所", "医生", "服务", "状态", "取消类型", "取消费", "取消费状态", "折后价"],
-              r.rows.map(function (x) { return [x.date, x.name, x.clinic, x.doctor, x.service, x.status, x.cancelType || "", m2(x.cancelFee || 0), x.cancelFeeStatus || "", m2(x.finalPrice)]; }));
+              filterTestRows(r.rows).rows.map(function (x) { /* v175预览：CSV 与页面同口径排除测试记录 */ return [x.date, x.name, x.clinic, x.doctor, x.service, x.status, x.cancelType || "", m2(x.cancelFee || 0), x.cancelFeeStatus || "", m2(x.finalPrice)]; }));
           } else if (key === "payments") {
             downloadCsv("payments" + suffix + ".csv", ["日期", "预约ID", "姓名", "付款方式", "金额"],
-              r.rows.map(function (x) { return [x.date, x.reference, x.name, x.method, m2(x.amount)]; })
+              filterTestRows(r.rows).rows.map(function (x) { return [x.date, x.reference, x.name, x.method, m2(x.amount)]; }) /* v175预览 */
                 .concat((r.byMethod || []).map(function (mm) { return ["", "", mm.method + "（" + mm.count + " 笔）", "", m2(mm.total)]; }))
                 .concat([["", "", "TOTAL PAYMENTS", "", m2(r.totalPayments)]]));
           } else if (key === "receivables") {
             downloadCsv("receivables" + suffix + ".csv", ["病人", "1-30天", "31-60天", "61-90天", "90+天", "取消费", "合计"],
-              r.rows.map(function (x) { return [x.name, m2(x.d1_30), m2(x.d31_60), m2(x.d61_90), m2(x.d90plus), m2(x.cancelFee || 0), m2(x.total)]; })
+              filterTestRows(r.rows).rows.map(function (x) { /* v175预览 */ return [x.name, m2(x.d1_30), m2(x.d31_60), m2(x.d61_90), m2(x.d90plus), m2(x.cancelFee || 0), m2(x.total)]; })
                 .concat([["TOTAL OWING", "", "", "", "", "", m2(r.totalOwing)]]));
           } else if (key === "promo") {
             downloadCsv("promo" + suffix + ".csv", ["优惠码", "使用次数", "折扣总额"],
@@ -16869,7 +16979,7 @@
           } else if (key === "promo-details") {
             /* v90：用码病人明细 CSV（聚合 CSV 原样不动）。 */
             downloadCsv("promo-details" + suffix + ".csv", ["日期", "病人", "诊所", "服务", "优惠码", "原价", "折后价", "优惠金额"],
-              (r.details || []).map(function (x) { return [x.date, x.name, x.clinic, x.service, x.promoCode, m2(x.originalPrice), m2(x.finalPrice), m2(x.discount)]; }));
+              filterTestRows(r.details || []).rows.map(function (x) { /* v175预览 */ return [x.date, x.name, x.clinic, x.service, x.promoCode, m2(x.originalPrice), m2(x.finalPrice), m2(x.discount)]; }));
           } else if (key === "yearly") {
             /* v15：年度对比与日期范围无关，文件名不带范围后缀。 */
             downloadCsv("yearly.csv", ["年份", "收入", "HST", "预约数", "到诊", "取消", "爽约", "到诊率", "收款合计", "礼品卡兑换", "坏账", "平均每到诊收入", "收入同比", "预约同比"],

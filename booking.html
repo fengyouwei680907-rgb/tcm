@@ -230,6 +230,8 @@
 
       footer { text-align: center; color: var(--ink-soft); font-size: 13px; margin-top: 30px; }
       .hidden { display: none !important; }
+      /* v175预览：蜜罐字段（防机器人）——屏幕外隐藏，真人看不见也填不到 */
+      .hp-field { position: absolute; left: -9999px; top: auto; width: 1px; height: 1px; overflow: hidden; }
 
       /* v145：姓名联想下拉（老病人脱敏显示，点选填入电话/邮箱） */
       .name-suggest { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); margin-top: 6px; overflow: hidden; }
@@ -328,6 +330,28 @@
                 <input id="f-age" type="number" min="0" max="120" step="1" inputmode="numeric" placeholder="e.g. 34" />
               </div>
             </div>
+            <!-- v175预览：推荐信息上移到主诉之前；新病人必填来源（含“自己找到/谷歌搜索”），
+                 选朋友/家人时推荐人姓名必填。只对首次来诊显示，老病人不变。 -->
+            <div class="field hidden" id="referral-field">
+              <label for="f-referral-source">How were you referred to us? *</label>
+              <select id="f-referral-source">
+                <option value="">Select one</option>
+                <option>Friend / family member</option>
+                <option>Physician</option>
+                <option>Other healthcare practitioner</option>
+                <option>Google search</option>
+                <option>Internet / social media</option>
+                <option>Advertisement</option>
+                <option>None / I found you myself</option>
+                <option>Other</option>
+              </select>
+              <div class="err" id="e-referral">Please tell us how you heard about us</div>
+            </div>
+            <div class="field hidden" id="referrer-name-field">
+              <label for="f-referrer">Referrer's name *</label>
+              <input id="f-referrer" type="text" placeholder="The friend or family member who referred you" />
+              <div class="err" id="e-referrer">Please enter the name of the person who referred you</div>
+            </div>
             <div class="field">
               <label>What brings you in? Select all that apply</label>
               <div class="check-list" id="complaint-list"></div>
@@ -336,22 +360,26 @@
                 <input type="text" id="f-complaint-other-text" placeholder="Please describe" disabled />
               </div>
             </div>
-            <!-- v54：新病人推荐信息（只对首次来诊显示；下拉选来源，选朋友/家人时再填推荐人姓名） -->
-            <div class="field hidden" id="referral-field">
-              <label for="f-referral-source">How were you referred to us? <span class="opt">(optional)</span></label>
-              <select id="f-referral-source">
-                <option value="">Select one</option>
-                <option>Physician</option>
-                <option>Other healthcare practitioner</option>
-                <option>Friend / family member</option>
-                <option>Internet / social media</option>
-                <option>Advertisement</option>
-                <option>Other</option>
-              </select>
+            <!-- v175预览：紧急联系人（选填）——随单发 emergencyContactName/Phone/Relation，后端需存入病人资料 -->
+            <div class="two-col">
+              <div class="field">
+                <label for="f-emergency-name">Emergency contact name <span class="opt">(optional)</span></label>
+                <input id="f-emergency-name" type="text" autocomplete="off" placeholder="e.g. Jane Smith" />
+              </div>
+              <div class="field">
+                <label for="f-emergency-phone">Emergency contact phone <span class="opt">(optional)</span></label>
+                <input id="f-emergency-phone" type="tel" autocomplete="off" placeholder="519-555-0123" />
+                <div class="err" id="e-emergency-phone">Please enter a valid phone number</div>
+              </div>
             </div>
-            <div class="field hidden" id="referrer-name-field">
-              <label for="f-referrer">Referrer's name <span class="opt">(optional)</span></label>
-              <input id="f-referrer" type="text" placeholder="The friend or family member who referred you" />
+            <div class="field">
+              <label for="f-emergency-relation">Relationship to you <span class="opt">(optional)</span></label>
+              <input id="f-emergency-relation" type="text" autocomplete="off" placeholder="e.g. Spouse, parent, friend" />
+            </div>
+            <!-- v175预览：蜜罐（防机器人）——真人看不见，填了即拦截 -->
+            <div class="hp-field" aria-hidden="true">
+              <label for="f-website">Leave this field blank</label>
+              <input id="f-website" name="website" type="text" tabindex="-1" autocomplete="off" />
             </div>
             <div class="field">
               <label for="f-promo">Promo code <span class="opt">(optional)</span></label>
@@ -450,7 +478,10 @@
           emailChecked: "",     // v20：已查过新/老病人判定的邮箱（避免重复查）
           submitErrorHeld: false, // v81：提交被拒置起的报错正被保留——重拉时段时不许清掉（静默失败根因）
           clinicManual: false,  // 病人自己点过诊所（点过后不再自动切换默认诊所）
-          clinicAutoPicked: false // 已尝试过按今天是否开门自动切诊所（只试一次）
+          clinicAutoPicked: false, // 已尝试过按今天是否开门自动切诊所（只试一次）
+          slotsConfirming: false, // v175预览：当前诊所/日期/服务的时段还在向服务器确认中（确认前不许提交）
+          slotsConfirmedFor: null, // v175预览：已确认的时段组合键（clinic|doctor|date|service）
+          pageLoadedAt: Date.now() // v175预览：打开页面时刻（防机器人最短停留检查）
         };
 
         var $ = function (id) { return document.getElementById(id); };
@@ -942,6 +973,9 @@
           var showName = show && $("f-referral-source").value === "Friend / family member";
           $("referrer-name-field").classList.toggle("hidden", !showName);
           if (!showName) $("f-referrer").value = "";
+          /* v175预览：来源/姓名改选后清掉对应的必填报错 */
+          if (!show || $("f-referral-source").value) $("e-referral").classList.remove("show");
+          if (!showName || $("f-referrer").value.trim()) $("e-referrer").classList.remove("show");
         }
         $("f-referral-source").addEventListener("change", syncReferralField);
         syncReferralField();
@@ -1445,6 +1479,19 @@
         function minutesToHHMM(mins) {
           return String(Math.floor(mins / 60)).padStart(2, "0") + ":" + String(mins % 60).padStart(2, "0");
         }
+        /* v175预览：时段确认门——预告版/过期缓存时段可先选，但当前组合未经服务器
+           fresh 数据确认前不许提交；确认失败（网络/后台刷新失败）时放行（fail-open），
+           后端提交时仍做 slot_taken 最终校验，避免病人被永久卡住。 */
+        function currentSlotKey() {
+          return slotCacheKey(state.clinic, state.doctor, state.dateISO, state.service);
+        }
+        function setSlotsConfirming(on) {
+          state.slotsConfirming = !!on;
+          updateSummary();
+        }
+        function slotsGateOpen() {
+          return !state.slotsConfirming;
+        }
         function renderInstantSlots() {
           if (!state.service) return false;
           var day = null;
@@ -1497,7 +1544,13 @@
         }
         /* 把 slots 回包渲染成时间按钮与提示（loadSlots 与后台刷新共用；
            已选的时间档重渲染时保持选中态，避免后台刷新把已选的时段打掉）。 */
-        function renderSlots(res) {
+        function renderSlots(res, confirmed) {
+          /* v175预览：confirmed=true 表示这份是服务器 fresh 数据（或 5 分钟内新鲜缓存），
+             当前组合确认完成、放开提交；过期缓存先渲染时 confirmed=false，仍在确认中。 */
+          if (confirmed) {
+            state.slotsConfirmedFor = currentSlotKey();
+            state.slotsConfirming = false;
+          }
           slotGrid.innerHTML = "";
           if (!res || res.ok !== true) {
             slotNote.textContent = "";
@@ -1508,14 +1561,16 @@
           if (!state.submitErrorHeld) hideError();
           if (res.closed) {
             /* v142：这天已休息，已选的时间失效，清掉免得提交时才报。 */
-            if (state.slot) { state.slot = null; updateSummary(); }
+            if (state.slot) { state.slot = null; }
             slotNote.textContent = "Closed on this day.";
+            updateSummary();
             return;
           }
           var slots = res.slots || [];
           if (slots.length === 0) {
-            if (state.slot) { state.slot = null; updateSummary(); }
+            if (state.slot) { state.slot = null; }
             slotNote.textContent = "This day is fully booked. Please choose another day.";
+            updateSummary();
             return;
           }
           /* v2 slots：[{time, available}]，available=false 的灰掉、不可点 */
@@ -1553,25 +1608,37 @@
               state.slot = null;
               updateSummary();
               slotNote.textContent = "That time was just taken. Please choose another time.";
+              updateSummary(); /* v175预览：已选被约走时同步提交按钮状态 */
               return;
             }
           }
           var info = CLINIC_INFO[state.clinic] || { label: state.clinic };
           slotNote.textContent = info.label + " · " + state.dateLabel + " — " + serviceName() + " (" + serviceDisplay() + ")." +
             (anyAvailable ? " Greyed-out times are taken." : " This day is fully booked. Please choose another day.");
+          updateSummary(); /* v175预览：确认状态变了，提交按钮/摘要跟着变 */
         }
         /* 后台悄悄重拉 slots：成功后更新缓存；当前选的还是这一组
            （诊所/医生/日期/服务没变）才重渲染，否则只留缓存；失败静默。 */
         function refreshSlotsInBackground(params, key, seq) {
+          /* v175预览：后台刷新失败时放行提交（fail-open），不让过期缓存把病人永久卡住；
+             后端提交时仍做 slot_taken 最终校验。 */
+          function failOpen() {
+            if (seq !== slotRequestSeq) return;
+            if (params.clinic === state.clinic && params.doctor === state.doctor &&
+                params.date === state.dateISO && params.service === state.service) {
+              state.slotsConfirmedFor = key;
+              setSlotsConfirming(false);
+            }
+          }
           apiGetDeduped("slots", params).then(function (res) {
             if (seq !== slotRequestSeq) return;
-            if (!res || res.ok !== true) return;
+            if (!res || res.ok !== true) { failOpen(); return; }
             writeSlotCacheEntry(key, { at: Date.now(), res: res });
             if (params.clinic === state.clinic && params.doctor === state.doctor &&
                 params.date === state.dateISO && params.service === state.service) {
-              renderSlots(res);
+              renderSlots(res, true);
             }
-          }).catch(function () { /* 后台刷新失败静默 */ });
+          }).catch(function () { failOpen(); });
         }
         function loadSlots(keepError) {
           /* v81：keepError=true 时保留提交被拒的报错（报错分支调重拉时传）；其余调用都是用户主动换选择，旧报错失效。 */
@@ -1581,6 +1648,7 @@
             slotGrid.innerHTML = "";
             slotNote.textContent = "Please choose a service above first to see available times.";
             if (!state.submitErrorHeld) hideError();
+            state.slotsConfirming = false; /* v175预览：没选服务谈不上确认 */
             return;
           }
           var seq = ++slotRequestSeq;
@@ -1593,30 +1661,46 @@
           }
           var params = { doctor: state.doctor, clinic: state.clinic, service: state.service, date: state.dateISO };
           if (cached && Date.now() - cached.at <= SLOT_CACHE_TTL) {
-            /* 缓存新鲜（5 分钟内）：直接渲染，不发请求 */
-            renderSlots(cached.res);
+            /* 缓存新鲜（5 分钟内）：直接渲染，不发请求；v175预览：新鲜缓存算已确认 */
+            renderSlots(cached.res, true);
             return;
           }
           if (cached) {
-            /* 缓存过期：先渲染旧的顶着，再后台悄悄重拉一次 */
-            renderSlots(cached.res);
+            /* 缓存过期：先渲染旧的顶着，再后台悄悄重拉一次；
+               v175预览：刷新回来（或失败放行）前不许提交 */
+            state.slotsConfirming = true;
+            renderSlots(cached.res, false);
+            slotNote.textContent += " Confirming availability…";
+            updateSummary();
             refreshSlotsInBackground(params, key, seq);
             return;
           }
           /* v142：没缓存时先画预告版时间表（毫秒级），再等服务器 slots 回包修正；画不出时退回原有提示。 */
+          /* v175预览：预告版时段可先选，服务器确认回来前不许提交 */
+          state.slotsConfirming = true;
           if (!renderInstantSlots()) {
             slotGrid.innerHTML = "";
             slotNote.textContent = "Checking available times…";
           }
+          updateSummary();
           apiGetDeduped("slots", params).then(function (res) {
             if (seq !== slotRequestSeq) return;
-            if (res && res.ok === true) writeSlotCacheEntry(key, { at: Date.now(), res: res });
-            renderSlots(res);
+            if (res && res.ok === true) {
+              writeSlotCacheEntry(key, { at: Date.now(), res: res });
+              renderSlots(res, true);
+            } else {
+              /* v175预览：确认失败放行（后端提交时最终校验），不永久卡住 */
+              state.slotsConfirming = false;
+              renderSlots(res, false);
+              updateSummary();
+            }
           }).catch(function () {
             if (seq !== slotRequestSeq) return;
+            state.slotsConfirming = false; /* v175预览：网络失败放行，不永久卡住 */
             slotGrid.innerHTML = "";
             slotNote.textContent = "";
             showError("Network error. Times could not be loaded. Please refresh and try again.");
+            updateSummary();
           });
         }
 
@@ -1630,8 +1714,12 @@
             summary.innerHTML = "Selected: <b>" + state.doctor + "</b> · <b>" + info.label + "</b> · <b>" +
               serviceName() + " (" + serviceDisplay() + ") · $" + price +
               (state.promo ? " (10% off)" : "") + "</b> · <b>" + state.dateLabel + " " + state.slot + "</b>";
-            /* v11：须勾选知情同意，确认按钮才可点。 */
-            submitBtn.disabled = !$("f-consent").checked;
+            /* v175预览：时段还在确认中时摘要里明说、提交按钮禁用 */
+            if (state.slotsConfirming) {
+              summary.innerHTML += " · <b>Confirming availability…</b>";
+            }
+            /* v11：须勾选知情同意，确认按钮才可点。v175预览：时段确认中也不许点。 */
+            submitBtn.disabled = !$("f-consent").checked || state.slotsConfirming;
           } else {
             summary.textContent = "Please choose a date and time above";
             submitBtn.disabled = true;
@@ -1666,7 +1754,27 @@
           check("e-email", email.length === 0 || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
           /* v11：预约前须勾选知情同意（按钮平时已置灰，这里是兜底校验）。 */
           check("e-consent", $("f-consent").checked);
+          /* v175预览：新病人推荐来源必填；选朋友/家人时推荐人姓名必填（老病人不问）。 */
+          if (state.isFirstVisit === true) {
+            check("e-referral", $("f-referral-source").value.length > 0);
+            check("e-referrer", $("f-referral-source").value !== "Friend / family member" ||
+              $("f-referrer").value.trim().length > 0);
+          }
+          /* v175预览：紧急联系人电话填了就要像个电话（选填，不填不拦）。 */
+          var emergencyPhone = $("f-emergency-phone").value.trim();
+          check("e-emergency-phone", emergencyPhone.length === 0 ||
+            emergencyPhone.replace(/\D/g, "").length >= 7);
           if (!ok || !state.slot) return;
+          /* v175预览：防机器人——蜜罐被填、或打开页面不到 3 秒就提交，通用报错拦截。 */
+          if ($("f-website").value || Date.now() - state.pageLoadedAt < 3000) {
+            showError("Something went wrong. Please check your details and try again.");
+            return;
+          }
+          /* v175预览：时段还在向服务器确认时不许提交（按钮平时已禁用，这里兜底）。 */
+          if (!slotsGateOpen()) {
+            showError("Please wait a moment — we're confirming that this time is still available.");
+            return;
+          }
 
           submitBtn.disabled = true;
           submitBtn.textContent = "Confirming…";
@@ -1695,6 +1803,15 @@
             var referrer = referralSource === "Friend / family member" ? $("f-referrer").value.trim() : "";
             if (referralSource) bookBody.referralSource = referralSource;
             if (referrer) bookBody.referrer = referrer;
+          }
+          /* v175预览：紧急联系人（选填）随单提交；后端需把三项存入病人资料
+             （emergencyName/emergencyPhone/emergencyRelation），旧后端会忽略多余字段。 */
+          var emergencyName = $("f-emergency-name").value.trim();
+          var emergencyRelation = $("f-emergency-relation").value.trim();
+          if (emergencyName || emergencyPhone || emergencyRelation) {
+            bookBody.emergencyContactName = emergencyName;
+            bookBody.emergencyContactPhone = emergencyPhone;
+            bookBody.emergencyContactRelation = emergencyRelation;
           }
           /* v134：busy_retry 重试时按钮显示 "System busy, retrying…"，让病人知道点一次就够了，不用手动连点；失败/成功时文案按原有分支恢复。 */
           apiPost(bookBody, 0, function () { submitBtn.textContent = "System busy, retrying…"; }).then(function (res) {
@@ -1875,6 +1992,8 @@
           $("confirm-card").classList.remove("show");
           $("booking-flow").classList.remove("hidden");
           form.reset();
+          state.pageLoadedAt = Date.now(); /* v175预览：再约一单重新计防机器人停留时间 */
+          syncReferralField();
           $("f-complaint-other-text").disabled = true;
           state.slot = null;
           clearPromo();
