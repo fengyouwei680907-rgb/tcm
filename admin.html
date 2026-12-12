@@ -1058,7 +1058,6 @@
             <button type="button" class="day-btn" id="week-next" aria-label="下一个">›</button>
             <button type="button" class="day-btn" id="week-today">本周</button>
           </div>
-          <div id="week-legend"></div><!-- v176预览：周视图颜色图例（JS 填充） -->
           <div class="week-scroll"><div class="week-grid" id="week-grid"></div></div>
         </div>
         <div class="empty hidden" id="appt-empty">这一天还没有预约。</div>
@@ -3707,8 +3706,6 @@
           wrap.appendChild(note);
           return wrap;
         }
-        /* v176预览：周视图图例只填一次 */
-        (function () { var wl = document.getElementById("week-legend"); if (wl && !wl.firstChild) wl.appendChild(serviceLegendEl()); })();
         /* 初诊（新病人）块上加 NEW 文字标签（颜色仍按服务走，不按新老区分） */
         function isInitialAppt(b) {
           var cat = state.serviceCategory[b.type];
@@ -5232,7 +5229,6 @@
             head.addEventListener("click", function () { openDayHoursModal(date, clinic, doctorF); });
           }
           cal.appendChild(head);
-          cal.appendChild(serviceLegendEl()); /* v176预览：颜色图例 */
           /* v176预览：治疗室列头（两家合看时带诊所名） */
           var roomHead = document.createElement("div");
           roomHead.className = "cal-room-head";
