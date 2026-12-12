@@ -549,6 +549,22 @@
       .referrer-badge { font-size: 12.5px; color: var(--accent); font-weight: 700; margin-left: 8px; white-space: nowrap; }
       .pt-referrer { display: block; font-size: 12.5px; color: var(--ink-soft); }
       .report-more { margin: 6px 0 10px; }
+      /* v176预览：治疗室列头 + 服务颜色图例 + 周视图姓名 + 移动端表格滚动 */
+      .cal-room-head { display: flex; font-size: 12px; font-weight: 700; color: var(--ink-soft); border-top: 1px solid var(--line); border-right: 1px solid var(--line); background: var(--surface-2); }
+      .cal-room-head .rh-gutter { flex: none; }
+      .cal-room-head .rh-room { flex: 1 1 0; min-width: 0; text-align: center; padding: 4px 2px; border-left: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .svc-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-soft); margin: 6px 0 8px; }
+      .svc-legend .lg-item { display: inline-flex; align-items: center; gap: 5px; }
+      .svc-legend .lg-sw { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,.15); flex: none; }
+      .week-appt .nm { font-size: 14px; }
+      .week-appt .nmt { white-space: normal; overflow-wrap: anywhere; }
+      .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .pdb-filter-toggle { margin: 0 0 10px; }
+      @media (max-width: 700px) {
+        .report-table th, .report-table td { padding: 6px 5px; font-size: 13px; }
+        .cal-room-head { font-size: 11px; }
+        .svc-legend { font-size: 11px; gap: 3px 8px; }
+      }
       .pp-totals { font-size: 14.5px; font-weight: 700; }
       .pp-totals .sub { font-weight: 400; color: var(--ink-soft); font-size: 13.5px; }
       .pp-appt { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; margin: 0 0 8px; }
@@ -1042,6 +1058,7 @@
             <button type="button" class="day-btn" id="week-next" aria-label="下一个">›</button>
             <button type="button" class="day-btn" id="week-today">本周</button>
           </div>
+          <div id="week-legend"></div><!-- v176预览：周视图颜色图例（JS 填充） -->
           <div class="week-scroll"><div class="week-grid" id="week-grid"></div></div>
         </div>
         <div class="empty hidden" id="appt-empty">这一天还没有预约。</div>
@@ -1201,12 +1218,14 @@
       <div class="card" id="patient-db-card">
         <h2>客户资料库 · Patients</h2>
         <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">全部病人：按姓名、电话或邮箱搜索，或直接翻看全部。点病人姓名打开病人资料页。来诊次数是病人资料里的累计次数；到诊 / 爽约 / 取消是下面筛选范围内的次数（不筛选时为全部时间的次数）。</p>
+        <!-- v176预览：筛选可折叠，默认只露搜索框，列表首屏可见 -->
+        <button type="button" class="day-btn pdb-filter-toggle" id="pdb-filter-toggle" aria-expanded="false">筛选条件 ▾</button>
         <form id="patient-db-form" novalidate>
           <div class="field">
             <label for="pdb-q">搜索病人（姓名、电话或邮箱）</label>
             <input type="text" id="pdb-q" placeholder="例：张三、519-555-0100 或 zhang@example.com" />
           </div>
-          <div class="field">
+          <div class="field pdb-adv hidden">
             <label>时间段（预约日期）</label>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <input type="date" id="pdb-date-from" aria-label="开始日期" style="max-width:170px;" />
@@ -1218,15 +1237,15 @@
               <select id="pdb-year" aria-label="按年份选择" style="max-width:170px;"><option value="">按年份</option></select>
             </div>
           </div>
-          <div class="field">
+          <div class="field pdb-adv hidden">
             <label for="pdb-clinic">诊所</label>
             <select id="pdb-clinic"><option value="">全部诊所</option></select>
           </div>
-          <div class="field">
+          <div class="field pdb-adv hidden">
             <label for="pdb-doctor">医生</label>
             <select id="pdb-doctor"><option value="">全部医生</option></select>
           </div>
-          <div class="field">
+          <div class="field pdb-adv hidden">
             <label>到诊次数</label>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <input type="number" id="pdb-min-visits" min="0" inputmode="numeric" placeholder="最少" aria-label="最少到诊次数" style="max-width:100px;" />
@@ -1234,7 +1253,7 @@
               <input type="number" id="pdb-max-visits" min="0" inputmode="numeric" placeholder="最多" aria-label="最多到诊次数" style="max-width:100px;" />
             </div>
           </div>
-          <div class="field">
+          <div class="field pdb-adv hidden">
             <label>爽约次数</label>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <input type="number" id="pdb-min-noshow" min="0" inputmode="numeric" placeholder="最少" aria-label="最少爽约次数" style="max-width:100px;" />
@@ -1242,7 +1261,7 @@
               <input type="number" id="pdb-max-noshow" min="0" inputmode="numeric" placeholder="最多" aria-label="最多爽约次数" style="max-width:100px;" />
             </div>
           </div>
-          <div class="field">
+          <div class="field pdb-adv hidden">
             <label>取消次数</label>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <input type="number" id="pdb-min-cancel" min="0" inputmode="numeric" placeholder="最少" aria-label="最少取消次数" style="max-width:100px;" />
@@ -1274,6 +1293,8 @@
       <div class="card" id="report-card">
         <h2>统计分析 · Reports</h2>
         <p style="font-size:13.5px;color:var(--ink-soft);margin:0 0 12px;">仿 ClinicSense 的报表：只看正式预约（不含待上线暂存）。预约金额是应收口径（按折后价合计），不是实收；实收收入见下面的“实收收入”表（按实际收到的钱算，分诊所、分医生，含中药与 HST）；核销目前是 $0。</p>
+        <!-- v176预览：统计控件说明——三套日期控件关系 + 未来预约口径 -->
+        <p style="font-size:13px;color:var(--ink-soft);margin:0 0 10px;">日期说明：「今天 / 最近30天」是快捷范围；「选择日期范围」是自选起止；「实收按月/按年 + 月份/年份」只影响实收收入表。汇总里的预约数含所选范围内尚未到诊的未来预约，不等于已到诊数；实收只算已收到的钱。</p>
         <div class="report-filters">
           <span class="report-day-nav">
             <button type="button" class="range-btn" id="report-day-prev" aria-label="前一天">‹</button>
@@ -2179,6 +2200,12 @@
             b.classList.toggle("active", on);
             if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
           });
+          /* v176预览：顶栏直达按钮与当前分类同步高亮（双入口是用户定的，保留；
+             在客户资料库/统计分析时高亮对应顶栏按钮，不再只亮“设置”） */
+          var pdbBtn = $("page-toggle-patient-db"), repBtn = $("page-toggle-report"), setBtn = $("page-toggle-settings");
+          if (pdbBtn) pdbBtn.classList.toggle("active", adminPage === "settings" && id === "patient-db-card");
+          if (repBtn) repBtn.classList.toggle("active", adminPage === "settings" && id === "report-card");
+          if (setBtn) setBtn.classList.toggle("active", adminPage === "settings" && id !== "patient-db-card" && id !== "report-card");
           /* v49：切到邮件时拉一次邮件记录（设置页可见时才拉；登录时默认分类不是它，不会多请求） */
           if (id === "mail-card" && !$("settings-page").classList.contains("hidden")) loadEmailLog();
           /* v169：切到病人反馈时拉一次列表 */
@@ -2251,7 +2278,11 @@
         function setPage(p) {
           adminPage = p;
           $("page-toggle-appt").classList.toggle("active", p === "appt");
-          $("page-toggle-settings").classList.toggle("active", p === "settings");
+          /* v176预览：设置高亮由 setSettingsSection 按分类细化（客户/统计时亮对应顶栏） */
+          $("page-toggle-settings").classList.toggle("active", p === "settings" && settingsSection !== "patient-db-card" && settingsSection !== "report-card");
+          var pdbB2 = $("page-toggle-patient-db"), repB2 = $("page-toggle-report");
+          if (pdbB2) pdbB2.classList.toggle("active", p === "settings" && settingsSection === "patient-db-card");
+          if (repB2) repB2.classList.toggle("active", p === "settings" && settingsSection === "report-card");
           $("appointments-card").classList.toggle("hidden", p !== "appt");
           $("settings-page").classList.toggle("hidden", p !== "settings");
           var mcPanel = $("monthly-count-result");
@@ -3658,6 +3689,25 @@
           "Extended Acupuncture Treatment": { bg: "#ea580c", fg: "#ffffff" }
         };
         var SERVICE_COLOR_DEFAULT = { bg: "#d6d3d1", fg: "#44403c" };
+        /* v176预览：服务颜色图例（颜色按服务区分）+ 徽章含义说明 */
+        function serviceLegendEl() {
+          var wrap = document.createElement("div");
+          wrap.className = "svc-legend";
+          Object.keys(SERVICE_COLORS).forEach(function (name) {
+            var item = document.createElement("span"); item.className = "lg-item";
+            var sw = document.createElement("span"); sw.className = "lg-sw";
+            sw.style.background = SERVICE_COLORS[name].bg;
+            item.appendChild(sw);
+            item.appendChild(document.createTextNode(typeLabel(name)));
+            wrap.appendChild(item);
+          });
+          var note = document.createElement("span");
+          note.textContent = "灰色 = 已取消/未到诊 · PAID = 已付款 · ✓ Confirmed = 病人已确认";
+          wrap.appendChild(note);
+          return wrap;
+        }
+        /* v176预览：周视图图例只填一次 */
+        (function () { var wl = document.getElementById("week-legend"); if (wl && !wl.firstChild) wl.appendChild(serviceLegendEl()); })();
         /* 初诊（新病人）块上加 NEW 文字标签（颜色仍按服务走，不按新老区分） */
         function isInitialAppt(b) {
           var cat = state.serviceCategory[b.type];
@@ -5175,6 +5225,30 @@
             head.addEventListener("click", function () { openDayHoursModal(date, clinic, doctorF); });
           }
           cal.appendChild(head);
+          cal.appendChild(serviceLegendEl()); /* v176预览：颜色图例 */
+          /* v176预览：治疗室列头（两家合看时带诊所名） */
+          var roomHead = document.createElement("div");
+          roomHead.className = "cal-room-head";
+          var rhGutter = document.createElement("span");
+          rhGutter.className = "rh-gutter";
+          rhGutter.style.width = CAL_GUTTER + "px";
+          roomHead.appendChild(rhGutter);
+          var roomLabels = [];
+          if (openClinics.length) {
+            openClinics.forEach(function (o) {
+              var n = ROOMS_BY_CLINIC[o.clinic] || 0;
+              for (var ri = 1; ri <= n; ri++) roomLabels.push((openClinics.length > 1 ? o.clinic + " " : "") + "治疗室" + ri);
+            });
+          }
+          while (roomLabels.length < rooms) roomLabels.push("治疗室" + (roomLabels.length + 1));
+          roomLabels.slice(0, rooms).forEach(function (label) {
+            var rh = document.createElement("span");
+            rh.className = "rh-room";
+            rh.textContent = label;
+            rh.title = label;
+            roomHead.appendChild(rh);
+          });
+          cal.appendChild(roomHead);
           /* v38：当天完全不营业时整天斜线，并保留“这一天不营业”的小提示 */
           if (!segs.length) {
             var closedNote = document.createElement("div");
@@ -5259,6 +5333,7 @@
             var block = document.createElement("button");
             block.type = "button";
             block.className = "cal-block" + (cancelled ? " cal-cancelled" : "");
+            block.title = (b.name || "") + " · " + typeLabel(b.type) + " · " + (b.start || "") + "–" + (b.end || ""); /* v176预览 */
             if (!cancelled) {
               var sc = SERVICE_COLORS[b.type] || SERVICE_COLOR_DEFAULT;
               block.style.background = sc.bg;
@@ -5320,14 +5395,14 @@
             if (b.payStatus === "已付") {
               var pd = document.createElement("span");
               pd.className = "pd";
-              pd.textContent = "PAID";
+              pd.textContent = "PAID"; pd.title = "已付款";
               nm.appendChild(pd); /* v172：名字行尾徽章 */
             }
             /* v28：已确认的预约，色块上在病人名后加 ✓ Confirmed（已取消/未到诊的不显示） */
             if (b.confirmed && !cancelled) {
               var cf = document.createElement("span");
               cf.className = "cf";
-              cf.textContent = "✓ Confirmed";
+              cf.textContent = "✓ Confirmed"; cf.title = "病人已确认";
               nm.appendChild(cf); /* v172：名字行尾徽章 */
             }
             if (cancelled) {
@@ -5563,6 +5638,7 @@
               block.type = "button";
               block.className = "week-appt" + (cancelled ? " cal-cancelled" : "");
               block.dataset.bookingId = b.bookingId || b.id || "";
+              block.title = (b.name || "") + " · " + typeLabel(b.type) + " · " + (b.start || "") + "–" + (b.end || ""); /* v176预览：姓名截断时悬停看全 */
               if (!cancelled) {
                 var sc = SERVICE_COLORS[b.type] || SERVICE_COLOR_DEFAULT;
                 block.style.background = sc.bg;
@@ -5620,14 +5696,14 @@
               if (b.payStatus === "已付") {
                 var pd = document.createElement("span");
                 pd.className = "pd";
-                pd.textContent = "PAID";
+                pd.textContent = "PAID"; pd.title = "已付款";
                 nm.appendChild(pd); /* v172：名字行尾徽章 */
               }
               /* v28：已确认的预约，色块上加 ✓ Confirmed（已取消/未到诊的不显示） */
               if (b.confirmed && !cancelled) {
                 var cf = document.createElement("span");
                 cf.className = "cf";
-                cf.textContent = "✓ Confirmed";
+                cf.textContent = "✓ Confirmed"; cf.title = "病人已确认";
                 nm.appendChild(cf); /* v172：名字行尾徽章 */
               }
               if (cancelled) {
@@ -6750,13 +6826,13 @@
           if (b.payStatus === "已付") {
             var pd = document.createElement("span");
             pd.className = "paid-badge";
-            pd.textContent = "PAID";
+            pd.textContent = "PAID"; pd.title = "已付款";
             top.appendChild(pd);
           }
           if (b.confirmed && !cancelled && !noshow) {
             var cf = document.createElement("span");
             cf.className = "confirmed-badge";
-            cf.textContent = "✓ Confirmed";
+            cf.textContent = "✓ Confirmed"; cf.title = "病人已确认";
             top.appendChild(cf);
           }
           div.appendChild(top);
@@ -10804,9 +10880,9 @@
             var time = (b.start || "") + (b.end ? " – " + b.end : "");
             /* v79：列表只显示时间和病人名；点整行打开统一页面（不再行内展开详情） */
             /* v28：已确认的预约，病人名后显示蓝色 Confirmed 角标（已取消/未到诊的不显示，确认已失效） */
-            var confirmedBadge = (b.confirmed && !cancelled && !noshow) ? '<span class="confirmed-badge">✓ Confirmed</span>' : "";
+            var confirmedBadge = (b.confirmed && !cancelled && !noshow) ? '<span class="confirmed-badge" title="病人已确认">✓ Confirmed</span>' : "";
             /* v144：列表行病人名旁补 PAID 徽章（日历/周视图色块与详情里已有，列表之前没有）。 */
-            var paidBadge = (b.payStatus === "已付") ? '<span class="paid-badge">PAID</span>' : "";
+            var paidBadge = (b.payStatus === "已付") ? '<span class="paid-badge" title="已付款">PAID</span>' : ""; /* v176预览：徽章加含义提示 */
             div.innerHTML =
               '<button type="button" class="appt-head">' +
               '<span class="time"></span><span class="name"></span>' + paidBadge + confirmedBadge + '</button>';
@@ -12136,17 +12212,31 @@
           $("pdb-max-cancel").value = "";
           patientDbReadFilters();
         }
-        function loadPatientDb() {
+        /* v176预览：客户列表缓存——同筛选/分页先显示缓存再后台刷新；删除等写操作传 force 跳过缓存 */
+        var pdbCache = {};
+        function pdbCacheKey() {
+          return JSON.stringify([patientDb.q, patientDb.page, patientDb.pageSize, patientDb.dateFrom, patientDb.dateTo,
+            patientDb.clinic, patientDb.doctor, patientDb.minVisits, patientDb.maxVisits,
+            patientDb.minNoShow, patientDb.maxNoShow, patientDb.minCancel, patientDb.maxCancel]);
+        }
+        function loadPatientDb(force) {
           if (!getSession()) { askLogin(); return; }
           if (patientDb.loading) return;
           patientDb.loading = true;
+          var cacheKey = pdbCacheKey();
+          var cachedPdb = !force ? pdbCache[cacheKey] : null;
+          if (cachedPdb) {
+            patientDb.total = cachedPdb.total || 0;
+            renderPatientDb(cachedPdb.patients || []);
+            $("patient-db-count").textContent += "（缓存，正在刷新…）";
+          }
           patientDbWriteHash(); /* v96 F2：分页与筛选写进 URL hash */
           /* v96 F4：加载超 1 秒才显示骨架行（快回包不闪）；行数与列数与真实行同几何 */
           var pdbSkelTimer = setTimeout(function () {
-            if (!patientDb.loading) return;
+            if (!patientDb.loading || cachedPdb) return; /* v176预览：有缓存时骨架不盖列表 */
             var body = $("patient-db-body");
             if (!body || body.querySelector(".skel-row")) return;
-            var cols = patientDbIsFront() ? 3 : (canDo("deletePatient") ? 10 : 9); /* v101：管理者多 1 列“操作” */
+            var cols = patientDbIsFront() ? 3 : (canDo("deletePatient") ? 13 : 12); /* v176预览：加 3 列后骨架列数同步 */
             var html = "";
             for (var i = 0; i < 10; i++) {
               html += '<tr class="skel-row" aria-hidden="true">';
@@ -12158,7 +12248,7 @@
           var errEl = $("pdb-err");
           errEl.classList.remove("show");
           errEl.textContent = "";
-          $("patient-db-count").textContent = "加载中……";
+          if (!cachedPdb) $("patient-db-count").textContent = "加载中……"; /* v176预览：有缓存不闪加载中 */
           apiGet("patientList", { q: patientDb.q, page: patientDb.page, pageSize: patientDb.pageSize,
             dateFrom: patientDb.dateFrom, dateTo: patientDb.dateTo, clinic: patientDb.clinic, doctor: patientDb.doctor,
             minVisits: patientDb.minVisits, maxVisits: patientDb.maxVisits,
@@ -12176,6 +12266,7 @@
             patientDb.total = res.total || 0;
             patientDb.page = res.page || 1;
             patientDb.pageSize = res.pageSize || 50;
+            pdbCache[cacheKey] = { total: patientDb.total, patients: res.patients || [], at: Date.now() }; /* v176预览 */
             renderPatientDb(res.patients || []);
           }).catch(function () {
             patientDb.loading = false;
@@ -12191,9 +12282,9 @@
           var front = patientDbIsFront();
           var head = $("patient-db-head");
           head.innerHTML = "";
-          ["姓名", "电话", "邮箱"].concat(front ? [] : ["来诊次数", "到诊", "爽约", "取消", "网上预约", "预付要求"]).concat(canDo("deletePatient") ? ["操作"] : []).forEach(function (label, i) { /* v101：删除列仅管理者（第 10 列） */
+          ["姓名", "电话", "邮箱"].concat(front ? [] : ["推荐人", "紧急联系人", "最近就诊", "来诊次数", "到诊", "爽约", "取消", "网上预约", "预付要求"]) /* v176预览：加推荐人/紧急联系人/最近就诊列（数据有才有值） */.concat(canDo("deletePatient") ? ["操作"] : []).forEach(function (label, i) { /* v101：删除列仅管理者（第 10 列） */
             var th = document.createElement("th");
-            if (!front && i >= 3 && i <= 6) th.className = "num";
+            if (!front && i >= 6 && i <= 9) th.className = "num"; /* v176预览：数字列位置随新列后移 */
             th.textContent = label;
             head.appendChild(th);
           });
@@ -12228,6 +12319,16 @@
             emailTd.textContent = pt.email || "";
             tr.appendChild(emailTd);
             if (!front) {
+              /* v176预览：推荐人/紧急联系人/最近就诊（防御性读多种字段名，无数据留空） */
+              var refTd = document.createElement("td");
+              refTd.textContent = pt.referrer || pt.referredBy || "";
+              tr.appendChild(refTd);
+              var emTd = document.createElement("td");
+              emTd.textContent = [pt.emergencyName || pt.emergencyContact || "", pt.emergencyPhone || "", pt.emergencyRelation || ""].filter(function (x) { return x; }).join(" · ");
+              tr.appendChild(emTd);
+              var lvTd = document.createElement("td");
+              lvTd.textContent = pt.lastVisit || pt.lastAttended || pt.lastAppointment || "";
+              tr.appendChild(lvTd);
               var vcTd = document.createElement("td");
               vcTd.className = "num";
               vcTd.textContent = String(pt.visitCount === undefined || pt.visitCount === null ? "" : pt.visitCount);
@@ -12365,7 +12466,7 @@
             var wasInUnified = !$("unified-page").classList.contains("hidden");
             closeDeletePatientModal();
             if (wasInUnified) closeUnifiedPage();
-            if (!$("settings-page").classList.contains("hidden") && !$("patient-db-card").classList.contains("hidden")) loadPatientDb(); /* v57 同口径：资料库可见时才重拉 */
+            pdbCache = {}; /* v176预览：删除后清缓存 */ if (!$("settings-page").classList.contains("hidden") && !$("patient-db-card").classList.contains("hidden")) loadPatientDb(true);
             /* 列表重拉后该行即消失；不再另弹提示 */
           }).catch(function () {
             btn.disabled = false;
@@ -12395,6 +12496,13 @@
         });
         $("pdb-date-to").addEventListener("change", function () {
           $("pdb-month").value = ""; $("pdb-year").value = "";
+        });
+        /* v176预览：筛选折叠开关 */
+        $("pdb-filter-toggle").addEventListener("click", function () {
+          var open = this.getAttribute("aria-expanded") !== "true";
+          this.setAttribute("aria-expanded", String(open));
+          this.textContent = open ? "筛选条件 ▴" : "筛选条件 ▾";
+          document.querySelectorAll("#patient-db-form .pdb-adv").forEach(function (el) { el.classList.toggle("hidden", !open); });
         });
         $("patient-db-form").addEventListener("submit", function (ev) {
           ev.preventDefault();
@@ -16586,8 +16694,18 @@
           var p = reportParams();
           if (!p.start || !p.end) { showError("请先选好开始和结束日期。"); return; }
           if (p.end < p.start) { showError("结束日期不能早于开始日期。"); return; }
-          $("report-status").textContent = "正在生成报表…";
-          $("report-results").innerHTML = "";
+          /* v176预览：统计缓存——同条件先显示上次结果再后台刷新（5 分钟内） */
+          var reportCacheKey = JSON.stringify([p.start, p.end, p.clinic, p.doctor, p.service, p.granularity, p.groupBy]);
+          var cachedReport = state.reportCache && state.reportCache.key === reportCacheKey &&
+            (Date.now() - state.reportCache.at < 5 * 60 * 1000) ? state.reportCache : null;
+          if (cachedReport) {
+            state.reportData = cachedReport.byType;
+            renderReports(cachedReport.byType, p);
+            $("report-status").textContent = "范围：" + p.start + " 至 " + p.end + "（缓存，正在刷新…）";
+          } else {
+            $("report-status").textContent = "正在生成报表…";
+            $("report-results").innerHTML = "";
+          }
           /* v15：年度对比不按日期范围筛，后端忽略 start/end 与筛选条件。 */
           var types = ["summary", "revenue", "actualRevenue", "appointments", "payments", "receivables", "promo", "yearly"];
           Promise.all(types.map(function (t) {
@@ -16611,6 +16729,7 @@
             var byType = {};
             results.forEach(function (r) { byType[r.type] = r; });
             state.reportData = byType;
+            state.reportCache = { key: reportCacheKey, byType: byType, at: Date.now() }; /* v176预览 */
             renderReports(byType, p);
             $("report-status").textContent = "范围：" + p.start + " 至 " + p.end +
               (p.clinic ? " · " + (CLINIC_LABEL[p.clinic] || p.clinic) : "") +
