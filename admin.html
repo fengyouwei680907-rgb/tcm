@@ -10233,13 +10233,38 @@
             ta.disabled = cancelled || noshow;
             var saved = detail.querySelector(".note-saved");
             var timer = null;
-            ta.addEventListener("change", function () {
+            /* v183（用户 2026-12-12 指示）：病历备注加显式“保存备注”按钮——原来只在失焦时
+               静默自动存，用户不知道存没存。按钮与失焦共用 saveNote，去重避免重复发。 */
+            var lastSavedNote = ta.value;
+            var noteBusy = false;
+            var noteBtn = document.createElement("button");
+            noteBtn.type = "button";
+            noteBtn.className = "pay-btn";
+            noteBtn.textContent = "保存备注";
+            noteBtn.disabled = cancelled || noshow;
+            function saveNote() {
               var bookingId = b.bookingId || b.id;
-              if (!bookingId) return;
+              if (!bookingId || noteBusy) return;
+              if (ta.value === lastSavedNote) {
+                saved.textContent = "已记下 ✓";
+                saved.style.display = "inline";
+                clearTimeout(timer);
+                timer = setTimeout(function () { saved.style.display = "none"; }, 1500);
+                return;
+              }
+              noteBusy = true;
+              noteBtn.disabled = true;
+              noteBtn.textContent = "保存中…";
               saved.classList.remove("err");
-              apiPost({ action: "note", bookingId: bookingId, note: ta.value, sessionToken: getSession() })
+              apiPost({ action: "note", bookingId: bookingId, note: ta.value, sessionToken: getSession() }, 0,
+                function (n) { noteBtn.textContent = "保存中…（后端忙，自动重试 " + n + "）"; })
                 .then(function (res) {
+                  noteBusy = false;
+                  noteBtn.disabled = cancelled || noshow;
+                  noteBtn.textContent = "保存备注";
                   if (res && res.ok === true) {
+                    lastSavedNote = ta.value;
+                    b.note = ta.value;
                     saved.textContent = "已记下 ✓";
                     saved.style.display = "inline";
                     clearTimeout(timer);
@@ -10252,12 +10277,18 @@
                   }
                 })
                 .catch(function () {
+                  noteBusy = false;
+                  noteBtn.disabled = cancelled || noshow;
+                  noteBtn.textContent = "保存备注";
                   saved.textContent = "保存失败，请重试";
                   saved.classList.add("err");
                   saved.style.display = "inline";
                 });
-            });
+            }
+            ta.addEventListener("change", saveNote);
+            noteBtn.addEventListener("click", saveNote);
             detail.appendChild(ta);
+            detail.appendChild(noteBtn);
           }
           /* v79：五份病人表单状态与写病历按钮已分别移到统一页面右侧栏与病历区，预约区不再重复（v7 行删除） */
           /* v9：收款标记（已取消 / 未到诊的预约不显示，后端也会拒绝已取消的）。v22：只给前台/管理者。 */
@@ -10479,7 +10510,13 @@
               mark.type = "button";
               mark.className = "pay-btn";
               mark.textContent = "标记已付";
-              mark.addEventListener("click", function () {
+              /* v184（用户 2026-12-12 指示）：付款区加“保存付款”——填好的数值无论是否全额
+                 都能保存（部分付款也存，后端累计、未付清仍显示未付可继续收）。与标记已付同一提交。 */
+              var savePayBtn = document.createElement("button");
+              savePayBtn.type = "button";
+              savePayBtn.className = "pay-btn";
+              savePayBtn.textContent = "保存付款";
+              function submitPayment_(btn) {
                 var payments = [];
                 PAY_METHODS.forEach(function (mm) {
                   if (payInputs[mm].cb.checked) {
@@ -10500,10 +10537,10 @@
                 /* v125：收据备注填了就随 markPaid 一起提交（留空不传、不清旧备注）。 */
                 var note = noteInput.value.trim();
                 if (note) payBody.receiptNote = note;
-                mark.disabled = true;
+                btn.disabled = true;
                 /* v115：busy_retry 重试时按钮显示“系统正忙，重试中…”，让用户知道点一次就够了，不用手动连点；失败时文案恢复（$0 结清时是“标记已付 · $0 结清”）。 */
-                var markText = mark.textContent;
-                apiPost(payBody, 0, function () { mark.textContent = "系统正忙，重试中…"; })
+                var markText = btn.textContent;
+                apiPost(payBody, 0, function () { btn.textContent = "系统正忙，重试中…"; })
                   .then(function (res) {
                     if (res && res.ok === true) {
                       /* v144（部分付费）：乐观更新改按回包的累计值写（同病人面板收款表单口径）——
@@ -10534,14 +10571,17 @@
                       renderCurrentView();
                       refreshAdminData();
                     }
-                    else { mark.disabled = false; mark.textContent = markText; handleAdminError(res, "标记已付失败"); }
+                    else { btn.disabled = false; btn.textContent = markText; handleAdminError(res, "付款保存失败"); }
                   })
                   .catch(function () {
-                    mark.disabled = false;
-                    mark.textContent = markText;
-                    showError("网络异常，标记没有成功，请再试一次。");
+                    btn.disabled = false;
+                    btn.textContent = markText;
+                    showError("网络异常，付款没有保存，请再试一次。");
                   });
-              });
+              }
+              mark.addEventListener("click", function () { submitPayment_(mark); });
+              savePayBtn.addEventListener("click", function () { submitPayment_(savePayBtn); });
+              payForm.appendChild(savePayBtn);
               payForm.appendChild(mark);
               payRow.appendChild(payForm);
               /* v149（用户 2026-12-09 定）：未付单在详情里加“发票”按钮，与统一页面“发票收据”区的
