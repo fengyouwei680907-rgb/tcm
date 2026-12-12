@@ -1433,6 +1433,7 @@
           <label>周六行车缓冲 · Saturday travel buffer</label>
           <label style="display:block;font-weight:normal;margin:6px 0;"><input type="radio" name="travel-buffer" value="120" checked /> 2 小时（平时）</label>
           <label style="display:block;font-weight:normal;margin:6px 0;"><input type="radio" name="travel-buffer" value="150" /> 2.5 小时（下雪）</label>
+          <label style="display:block;font-weight:normal;margin:6px 0;"><input type="radio" name="travel-buffer" value="180" /> 3 小时（暴雪/冻雨）</label>
         </div>
         <button type="button" class="btn" id="travel-buffer-save">保存</button>
         <p class="err" id="travel-buffer-err"></p>
@@ -2224,7 +2225,7 @@
            保存按钮调 updateSetting，成功后更新 state.settings 并显示“已保存”。 */
         function syncTravelBuffer_() {
           var v = state.settings && state.settings.satTravelBufferMinutes;
-          var val = (v === 150 || v === "150") ? "150" : "120";
+          var val = (v === 150 || v === "150") ? "150" : (v === 180 || v === "180") ? "180" : "120";
           document.querySelectorAll("input[name='travel-buffer']").forEach(function (r) { r.checked = (r.value === val); });
         }
         function initTravelBuffer_() {
