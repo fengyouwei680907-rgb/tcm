@@ -1989,7 +1989,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v173";
+        var APP_VERSION = "v174";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -3042,6 +3042,7 @@
         }
         /* admin 回包写进 state 并重渲染当前视图（loadAdmin 与 refreshAdminData 共用） */
         function applyAdminResponse(res) {
+          normalizeAssessmentEnds_(res.bookings); /* v174：评估显示 1 小时 */
           var sel = $("admin-date").value;
           if (apptView === "week") {
             var mon = weekMonday(sel), sun = shiftDate(mon, 6);
@@ -3618,6 +3619,25 @@
            $80 淡蓝、$100 浅青、$120 淡黄、$150 暖橙、$180 深橙红。
            例外（用户 2026-12-09 定）：针灸电拔罐 $150 改正红 #dc2626 白字，与初诊暖橙区分；“同价同色”规则在此处破例。
            改颜色只改这里。文字颜色按底色选，保证可读（浅底深字、深底白字）。 */
+        /* v174（2026-12-12，用户令）：TCM Assessment 在预约表显示成 1 小时、按评估和针灸处理——
+           旧单存的结束不足开始 + 60 分钟时，显示/详情/编辑一律按 +60 归一（人工改长的保留更晚者）；
+           价格 $80、服务名不变。新单后端 Version 114 直接存 +60。 */
+        function normalizeAssessmentEnd_(b) {
+          if (!b || b.type !== "TCM Assessment") return b;
+          var sm = toMin(b.start), em = toMin(b.end);
+          if (sm !== null && (em === null || em < sm + 60)) b.end = toHHMM(sm + 60);
+          return b;
+        }
+        function normalizeAssessmentEnds_(list) {
+          (list || []).forEach(normalizeAssessmentEnd_);
+          return list;
+        }
+        /* v174：服务时长口径——TCM Assessment 按 60 分钟（服务表 minutes 可能仍 30） */
+        function effectiveServiceMinutes_(svc) {
+          var m = svc ? (parseInt(svc.minutes, 10) || 0) : 0;
+          if (svc && (svc.id === "tcm-assessment" || svc.name === "TCM Assessment")) m = Math.max(m, 60);
+          return m;
+        }
         var SERVICE_COLORS = {
           "TCM Assessment": { bg: "#dbeafe", fg: "#1e40af" },
           "Assessment & Acupuncture Treatment": { bg: "#fdba74", fg: "#7c2d12" },
@@ -3752,8 +3772,7 @@
           return (state.services && state.services[0]) ? state.services[0].name : "";
         }
         function qbServiceMinutes_(name) {
-          var s = qbServiceByName_(name);
-          return s ? (parseInt(s.minutes, 10) || 0) : 0;
+          return effectiveServiceMinutes_(qbServiceByName_(name)); /* v174：评估 60 分钟 */
         }
         /* 新老判定（与后端 getPatientType_ 同口径：最近一次过去的到诊在 730 天内为老病人，否则新病人；
            取消/爽约单不算；用 patientPanel.data.appointments 就地算，不用等网络）。 */
@@ -3943,7 +3962,7 @@
           var exists = patientPanel.data.appointments.some(function (x) { return (x.bookingId || x.id || "") === id; });
           if (exists) return;
           var svc = qbServiceByName_(form.service);
-          var mins = svc ? (parseInt(svc.minutes, 10) || 0) : 0;
+          var mins = effectiveServiceMinutes_(svc); /* v174 */
           var startMin = toMin(form.start);
           patientPanel.data.appointments.push({
             bookingId: id, clinic: form.clinic, doctor: form.doctor, type: form.service,
@@ -6083,7 +6102,7 @@
           if (!id) return false;
           var svc = null;
           (state.services || []).forEach(function (s) { if (s.name === form.service) svc = s; });
-          var mins = svc ? (parseInt(svc.minutes, 10) || 0) : 0;
+          var mins = effectiveServiceMinutes_(svc); /* v174 */
           var startMin = toMin(form.start);
           var end = (startMin !== null && mins > 0) ? toHHMM(startMin + mins) : form.start;
           var nb = {
@@ -6577,6 +6596,7 @@
             patientDetailCacheSet(email, res, phone, name); /* v74：拉回来顺带更新缓存 */
             /* v154：先按旧病人行快照正在编辑未存的输入值，再更新数据重渲染（重渲染会恢复快照，不冲掉正在输入的内容） */
             var keepEdits = ppDirtyContactEdits_(patientPanel.data);
+            normalizeAssessmentEnds_(res && res.appointments); /* v174 */
             patientPanel.data = res;
             renderPatientPanel(res, keepEdits);
             patchBookingsFromPanel(res.appointments || []);
@@ -8289,8 +8309,8 @@
         function serviceMinutesFor_(serviceId, fallback) {
           var s = null;
           (state.services || []).forEach(function (x) { if (x.id === serviceId) s = x; });
-          var m = s ? parseInt(s.minutes, 10) : NaN;
-          return (!isNaN(m) && m > 0) ? m : fallback;
+          var m = effectiveServiceMinutes_(s); /* v174：评估 60 分钟 */
+          return (m > 0) ? m : fallback;
         }
         /* v144：小月历弹出层（同时只开一个；上/下月切换、周标题、点日子即选、任何日子都不拦、选中日高亮；
            点外部或按 Esc 关闭）。 */
