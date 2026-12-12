@@ -5202,8 +5202,11 @@
             else mergedSegs.push([sg[0], sg[1]]);
           });
           segs = mergedSegs;
+          /* v179（用户 2026-12-12）：治疗室列数按诊所自适应，不相加——
+             Goderich 工作时 2 间、London 工作时 3 间，两店合看最多 3 列，
+             上午/下午复用同一批列，不要搞成 5 间。 */
           var rooms = openClinics.length
-            ? openClinics.reduce(function (n, o) { return n + (ROOMS_BY_CLINIC[o.clinic] || 0); }, 0)
+            ? openClinics.reduce(function (n, o) { return Math.max(n, ROOMS_BY_CLINIC[o.clinic] || 0); }, 0)
             : (ROOMS_BY_CLINIC[clinic] || 2);
           /* 标题：日期 + 星期 + 营业时间 + 间数（一家开门只写时间，两家都写“诊所 时间”） */
           var head = document.createElement("div");
@@ -5218,7 +5221,10 @@
           } else {
             hoursTxt = state.hoursLoaded ? "今天不营业" : "（营业时间未填）";
           }
-          head.textContent = date + " " + wd + " · " + hoursTxt + " · " + rooms + " 间治疗室" + (canDo("hours") ? " ⌄" : ""); /* v113：可点开按日设置，加向下箭头标识 */
+          var roomsTxt = openClinics.length > 1
+            ? openClinics.map(function (o) { return o.clinic + " " + (ROOMS_BY_CLINIC[o.clinic] || 0) + " 间"; }).join(" · ")
+            : rooms + " 间治疗室";
+          head.textContent = date + " " + wd + " · " + hoursTxt + " · " + roomsTxt + (canDo("hours") ? " ⌄" : ""); /* v113：可点开按日设置，加向下箭头标识 */
           /* v109：点日期表头设这天的按日营业时间（限能改营业时间的人） */
           if (canDo("hours")) {
             head.style.cursor = "pointer";
@@ -5235,13 +5241,7 @@
           rhGutter.style.width = CAL_GUTTER + "px";
           roomHead.appendChild(rhGutter);
           var roomLabels = [];
-          if (openClinics.length) {
-            openClinics.forEach(function (o) {
-              var n = ROOMS_BY_CLINIC[o.clinic] || 0;
-              for (var ri = 1; ri <= n; ri++) roomLabels.push((openClinics.length > 1 ? o.clinic + " " : "") + "治疗室" + ri);
-            });
-          }
-          while (roomLabels.length < rooms) roomLabels.push("治疗室" + (roomLabels.length + 1));
+          for (var ri = 1; ri <= rooms; ri++) roomLabels.push("治疗室" + ri);
           roomLabels.slice(0, rooms).forEach(function (label) {
             var rh = document.createElement("span");
             rh.className = "rh-room";
