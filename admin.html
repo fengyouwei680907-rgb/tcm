@@ -1989,13 +1989,13 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v172";
+        var APP_VERSION = "v173";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
         var CLINIC_LABEL = { London: "伦敦 London", Goderich: "Goderich" };
 
-        var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, complaintOptions: null, noteOptions: null, formTypes: [], formOptions: null, reportData: {}, waitlist: [], servicesAll: [], hours: [], hoursLoaded: false, dayHours: [], dayHoursLoaded: false, adminLoaded: false, weekBookings: [], weekBlocks: [], settings: null };
+        var state = { doctors: [], clinics: ["London", "Goderich"], bookings: [], blocks: [], services: [], serviceCategory: {}, complaintOptions: null, noteOptions: null, formTypes: [], formOptions: null, reportData: {}, waitlist: [], servicesAll: [], hours: [], hoursLoaded: false, dayHours: [], dayHoursLoaded: false, adminLoaded: false, bookingsDate: "", weekFrom: "", weekBookings: [], weekBlocks: [], settings: null };
         /* 封时段日期默认跟随当前查看的预约日期：用户没手动改过封时段日期时，切日期就自动同步；一旦手动改过，就尊重用户自己的选择，不再自动改（2026-12-04：用户本想封 12 月 6 日，表单却默认停在今天 12 月 4 日，封错了日子）。 */
         var blockDateTouched = false;
         function syncBlockDate() {
@@ -2031,6 +2031,21 @@
         function clearSession() {
           sessionStorage.removeItem(SESSION_KEY);
           localStorage.removeItem(SESSION_KEY_REMEMBER);
+        }
+        /* v173：清预约表数据与 DOM——登录/登出/会话失效/切日期加载前调用，
+           旧日期名字绝不留在新日期标题下（2026-12-12 用户报告登录后显示其他日期名字：
+           loadAdmin 只清 DOM 不清 state，营业时间等回包 renderCurrentView 会把旧
+           state.bookings 重新画出来；登出后旧名字也留在登录弹窗后面）。 */
+        function clearAdminData_(loading) {
+          state.bookings = []; state.blocks = [];
+          state.weekBookings = []; state.weekBlocks = [];
+          state.adminLoaded = false; state.bookingsDate = ""; state.weekFrom = "";
+          ["appt-list", "appt-cal", "week-grid", "block-list"].forEach(function (id) {
+            var el = $(id); if (el) el.innerHTML = "";
+          });
+          var ae = $("appt-empty"); if (ae) ae.classList.add("hidden");
+          var be = $("block-empty"); if (be) be.classList.add("hidden");
+          var ln = $("list-note"); if (ln) ln.textContent = loading ? "正在加载…" : "";
         }
 
         function apiGet(action, params) {
@@ -2080,6 +2095,7 @@
         function handleAdminError(res, fallbackMsg) {
           if (isSessionError(res)) {
             clearSession();
+            clearAdminData_(false); /* v173：会话失效清旧名字，不留在登录弹窗后 */
             askLogin();
             showError(res && res.error === "account_disabled" ? "账号已停用，请联系管理者。" : "登录已失效，请重新登录。");
           } else if (res && res.error === "forbidden") {
@@ -2515,6 +2531,10 @@
               hideLoginModal();
               hideError();
               applyRoleUI();
+              /* v173：登录首屏固定回到今天——页面开着跨夜/之前看过别的日期时，
+                 不把旧日期名字当今天显示。 */
+              $("admin-date").value = todayToronto();
+              clearAdminData_(true);
               loadAdmin();
               /* v96 F3：候补名单与后台账号不在登录时拉，首次打开对应设置分类时再拉 */
               loadServices();
@@ -2536,6 +2556,7 @@
           if (t) apiPost({ action: "logout", sessionToken: t }).catch(function () {});
           clearSession();
           state.role = ""; state.userName = ""; state.userAccount = "";
+          clearAdminData_(false); /* v173：登出清旧名字 */
           applyRoleUI();
           askLogin();
         });
@@ -2584,7 +2605,7 @@
               state.userName = res.name;
               state.userAccount = res.account;
               applyRoleUI();
-              if (state.adminLoaded) { renderCurrentView(); renderBlocks(); }
+              if (state.adminLoaded && state.bookingsDate === $("admin-date").value) { renderCurrentView(); renderBlocks(); } /* v173：数据日期与标题不一致不重渲染 */
               /* v96 F3：候补名单与后台账号不在登录时拉，首次打开对应设置分类时再拉 */
               loadServices();
               loadHours(); /* v26：营业时间 */
@@ -3021,17 +3042,23 @@
         }
         /* admin 回包写进 state 并重渲染当前视图（loadAdmin 与 refreshAdminData 共用） */
         function applyAdminResponse(res) {
+          var sel = $("admin-date").value;
           if (apptView === "week") {
-            state.weekBookings = res.bookings || [];
-            state.weekBlocks = res.blocks || [];
+            var mon = weekMonday(sel), sun = shiftDate(mon, 6);
+            /* v173：回包再按请求范围过滤一次，后端/索引给错日期也不上屏 */
+            state.weekBookings = (res.bookings || []).filter(function (b) { return !b.date || (b.date >= mon && b.date <= sun); });
+            state.weekBlocks = (res.blocks || []).filter(function (bl) { return !bl.date || (bl.date >= mon && bl.date <= sun); });
+            state.weekFrom = mon;
             /* 列表/日历与封时段列表仍按当天显示：从整周数据里切出当天那份 */
-            var sel = $("admin-date").value;
             state.bookings = state.weekBookings.filter(function (b) { return b.date === sel; });
             state.blocks = state.weekBlocks.filter(function (bl) { return bl.date === sel; });
           } else {
-            state.bookings = res.bookings || [];
-            state.blocks = res.blocks || [];
+            /* v173：单日回包只收当天单/封时段（无 date 字段的乐观单保留） */
+            state.bookings = (res.bookings || []).filter(function (b) { return !b.date || b.date === sel; });
+            state.blocks = (res.blocks || []).filter(function (bl) { return !bl.date || bl.date === sel; });
+            state.weekFrom = "";
           }
+          state.bookingsDate = sel;
           state.adminLoaded = true;
           renderCurrentView();
           renderBlocks();
@@ -3111,14 +3138,7 @@
           $("cancel-waitlist-hint").classList.remove("show");
           /* 数据回来之前先清空上一天的列表、藏起“没有预约/没有已封时段”提示，
              只显示“正在加载…”；renderBookings/renderBlocks 会按新数据重新填表并决定显隐 */
-          $("appt-list").innerHTML = "";
-          $("appt-cal").innerHTML = "";
-          var wg = $("week-grid");
-          if (wg) wg.innerHTML = "";
-          $("block-list").innerHTML = "";
-          $("appt-empty").classList.add("hidden");
-          $("block-empty").classList.add("hidden");
-          $("list-note").textContent = "正在加载…";
+          clearAdminData_(true); /* v173：DOM 与 state 一起清，等待期间任何重渲染都画不出旧日期名字 */
           adminFetchWithRetry_().then(function (res) {
             if (!res) return; /* 过期回包（本地变更前发出/已切日期）：静默丢弃，不清“正在加载…” */
             $("list-note").textContent = "";
@@ -5072,7 +5092,8 @@
           var oldScroller = cal.querySelector(".cal-scroll");
           if (oldScroller) prevScroll = oldScroller.scrollTop || 0;
           cal.innerHTML = "";
-          var rows = state.bookings.filter(function (b) { return !isCancelledOnly_(b); }).sort(function (a, b) {
+          var selDate = $("admin-date").value;
+          var rows = state.bookings.filter(function (b) { return (!b.date || b.date === selDate) && !isCancelledOnly_(b); }).sort(function (a, b) { /* v173：只画标题日期当天的单 */
             return (a.start || "") < (b.start || "") ? -1 : 1;
           });
           $("appt-empty").classList.toggle("hidden", rows.length > 0);
@@ -10739,7 +10760,8 @@
         function renderBookings() {
           var list = $("appt-list");
           list.innerHTML = "";
-          var rows = state.bookings.slice().sort(function (a, b) {
+          var selDate = $("admin-date").value;
+          var rows = state.bookings.filter(function (b) { return !b.date || b.date === selDate; }).slice().sort(function (a, b) { /* v173：只画标题日期当天的单 */
             return (a.start || "") < (b.start || "") ? -1 : 1;
           });
           $("appt-empty").classList.toggle("hidden", rows.length > 0);
@@ -10791,7 +10813,8 @@
         function renderBlocks() {
           var list = $("block-list");
           list.innerHTML = "";
-          var rows = (state.blocks || []).slice();
+          var selDate = $("admin-date").value;
+          var rows = (state.blocks || []).filter(function (bl) { return !bl.date || bl.date === selDate; }).slice(); /* v173 */
           $("block-empty").classList.toggle("hidden", rows.length > 0);
           rows.forEach(function (bl) {
             var div = document.createElement("div");
