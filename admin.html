@@ -8805,11 +8805,31 @@
             if (newServiceId && newServiceId !== orig.serviceId) body.service = newServiceId;
             if (newClinic !== orig.clinic) body.clinic = newClinic;
             if (newDoctor !== orig.doctor) body.doctor = newDoctor;
+            /* v182（用户 2026-12-12 反馈：改时间点保存头两次没反应、第三次才提示冲突）：
+               先本地查同诊所同日时间重叠，立刻显示冲突警告并武装确认，不等后端往返；
+               再点一次才带 confirm 发后端。无本地重叠照常保存。 */
+            if (!confirmArmed) {
+              var overlaps = (state.bookings || []).filter(function (x) {
+                if ((x.bookingId || x.id) === (b.bookingId || b.id)) return false;
+                if (x.date !== date || x.clinic !== newClinic) return false;
+                if (isCancelledAppt(x)) return false;
+                var xs = toMin(x.start), xe = toMin(x.end);
+                return xs !== null && xe !== null && xs < endMin && startMin < xe;
+              });
+              if (overlaps.length) {
+                var f0 = overlaps[0];
+                warn.textContent = "与 " + (f0.date || "") + " " + (f0.start || "") + (f0.end ? "–" + f0.end : "") + " " + (f0.name || "") + " 的预约时间重叠" + (overlaps.length > 1 ? "，等 " + overlaps.length + " 单" : "") + "，是否继续？";
+                warn.classList.remove("hidden");
+                confirmArmed = true;
+                saveBtn.textContent = "确认改期";
+                return;
+              }
+            }
             if (confirmArmed) body.confirm = true;
             busy = true;
             setBusy(true);
             saveBtn.textContent = confirmArmed ? "确认改期" : "保存中…";
-            apiPost(body).then(function (r) {
+            apiPost(body, 0, function (n) { saveBtn.textContent = "保存中…（后端忙，自动重试 " + n + "）"; }).then(function (r) {
               if (r && r.ok === true) {
                 busy = false;
                 confirmArmed = false;
