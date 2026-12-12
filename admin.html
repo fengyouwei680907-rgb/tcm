@@ -266,13 +266,18 @@
       .cal-time { position: absolute; left: 0; width: 48px; padding-right: 6px; text-align: right; font-size: 11px; color: var(--ink-soft); transform: translateY(-50%); white-space: nowrap; }
       .cal-colsep { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); }
       .cal-block { position: absolute; overflow: hidden; border-radius: 8px; padding: 4px 6px; text-align: left; cursor: pointer; border: 1px solid rgba(0,0,0,.08); font: inherit; line-height: 1.3; }
-      .cal-block .nm { display: block; font-weight: 700; font-size: 16.5px; /* v166 */ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .cal-block .sv, .cal-block .tm, .cal-block .pd, .cal-block .cf, .cal-block .cd { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      /* v172：PAID/Confirmed 改名字行尾小徽章——原各占一行，v171 加「诊所·医生」行后
+         块高按时长固定+overflow:hidden，第五、六行被挤出块外看不见；徽章不占行高，
+         名字过长时名字省略、徽章 flex:none 不被挤掉。日历块与周视图块同款。 */
+      .cal-block .nm, .week-appt .nm { display: flex; align-items: center; gap: 4px; font-weight: 700; font-size: 16.5px; /* v166 */ white-space: nowrap; overflow: hidden; }
+      .cal-block .nmt, .week-appt .nmt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+      .cal-block .sv, .cal-block .tm, .cal-block .cd { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .week-appt .cd { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .cal-block .pd { font-weight: 800; letter-spacing: .4px; }
-      /* v28：日历块上的已确认标记（✓ Confirmed，与 PAID 同款小字） */
-      .cal-block .cf { font-weight: 800; letter-spacing: .4px; }
-      .cal-block .new-tag { font-size: 10px; font-weight: 800; background: rgba(0,0,0,.22); border-radius: 3px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
+      .cal-block .pd, .week-appt .pd { flex: none; font-size: 10px; font-weight: 800; background: #15803d; color: #fff; border-radius: 4px; padding: 1px 5px; letter-spacing: .5px; }
+      .cal-block .pd.cx, .week-appt .pd.cx { background: #6b7280; }
+      /* v28/v172：已确认标记（✓ Confirmed，蓝色小徽章，与 PAID 同在名字行尾） */
+      .cal-block .cf, .week-appt .cf { flex: none; font-size: 10px; font-weight: 800; background: #1d4ed8; color: #fff; border-radius: 4px; padding: 1px 5px; letter-spacing: .4px; }
+      .cal-block .new-tag { flex: none; font-size: 10px; font-weight: 800; background: rgba(0,0,0,.22); border-radius: 3px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
       /* 日历块颜色按服务区分（SERVICE_COLORS，见脚本）；已取消/未到诊用灰色 */
       .cal-cancelled { background: #e5e7eb; color: #6b7280; opacity: .7; }
       /* v10：候补名单状态标签 */
@@ -738,10 +743,8 @@
       .week-cell.blocked-cell { cursor: default; }
       .week-cell.blocked-cell:hover { background: transparent; }
       .week-appt { position: absolute; overflow: hidden; border-radius: 8px; padding: 4px 6px; text-align: left; cursor: pointer; border: 1px solid rgba(0,0,0,.08); font: inherit; line-height: 1.3; z-index: 2; }
-      .week-appt .nm { display: block; font-weight: 700; font-size: 16.5px; /* v166 */ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .week-appt .sv, .week-appt .tm, .week-appt .pd, .week-appt .cf { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .week-appt .pd, .week-appt .cf { font-weight: 800; letter-spacing: .4px; }
-      .week-appt .new-tag { font-size: 10px; font-weight: 800; background: rgba(0,0,0,.22); border-radius: 3px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
+      .week-appt .sv, .week-appt .tm { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .week-appt .new-tag { flex: none; font-size: 10px; font-weight: 800; background: rgba(0,0,0,.22); border-radius: 3px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
       .week-appt.cal-cancelled { cursor: default; }
       .week-blocked { position: absolute; left: 0; right: 0; background: #111; color: #fff; font-size: 11px; font-weight: 700; padding: 4px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; z-index: 1; }
       /* v107：预约表强制浅色（仿 ClinicSense 白底 + 斜灰线）——v106 只把背景改成 var(--surface)，深色模式下 --surface 是深色，背景仍黑、斜线与黑块都看不清；此处写死浅色值，不跟随深色模式；封时段仍为黑色块 */
@@ -1986,7 +1989,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v171";
+        var APP_VERSION = "v172";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -5227,7 +5230,11 @@
             var nm = document.createElement("span");
             nm.className = "nm";
             nm.dataset.field = "name";
-            nm.textContent = b.name || "";
+            /* v172：名字文本单独包一层省略，PAID/Confirmed 徽章挂名字行尾不占行高 */
+            var nmt = document.createElement("span");
+            nmt.className = "nmt";
+            nmt.textContent = b.name || "";
+            nm.appendChild(nmt);
             /* v33：点病人名开统一页面（只显示该病人）；v154：只有名字也能点开（按名字查），
                姓名邮箱电话三者都空才走色块原来的行为。v171：点名字落到详情名字框原地改。 */
             nm.addEventListener("click", function (ev) {
@@ -5264,20 +5271,20 @@
               var pd = document.createElement("span");
               pd.className = "pd";
               pd.textContent = "PAID";
-              block.appendChild(pd);
+              nm.appendChild(pd); /* v172：名字行尾徽章 */
             }
             /* v28：已确认的预约，色块上在病人名后加 ✓ Confirmed（已取消/未到诊的不显示） */
             if (b.confirmed && !cancelled) {
               var cf = document.createElement("span");
               cf.className = "cf";
               cf.textContent = "✓ Confirmed";
-              block.appendChild(cf);
+              nm.appendChild(cf); /* v172：名字行尾徽章 */
             }
             if (cancelled) {
               var cx = document.createElement("span");
-              cx.className = "pd";
+              cx.className = "pd cx";
               cx.textContent = (b.status || "") === "未到诊" ? "未到诊" : "已取消";
-              block.appendChild(cx);
+              nm.appendChild(cx); /* v172：名字行尾徽章 */
             }
             /* v36：点日历块：打开统一页面（再点一次收起）；点病人名同样打开统一页面 */
             block.addEventListener("click", function () {
@@ -5523,7 +5530,11 @@
               var nm = document.createElement("span");
               nm.className = "nm";
               nm.dataset.field = "name";
-              nm.textContent = b.name || "";
+              /* v172：名字文本单独包一层省略，PAID/Confirmed 徽章挂名字行尾不占行高 */
+              var nmt = document.createElement("span");
+              nmt.className = "nmt";
+              nmt.textContent = b.name || "";
+              nm.appendChild(nmt);
               /* v33：点病人名开统一页面（只显示该病人）；v154：只有名字也能点开（按名字查），
                  姓名邮箱电话三者都空才走色块原来的行为。v171：点名字落到详情名字框原地改。 */
               nm.addEventListener("click", function (ev) {
@@ -5560,20 +5571,20 @@
                 var pd = document.createElement("span");
                 pd.className = "pd";
                 pd.textContent = "PAID";
-                block.appendChild(pd);
+                nm.appendChild(pd); /* v172：名字行尾徽章 */
               }
               /* v28：已确认的预约，色块上加 ✓ Confirmed（已取消/未到诊的不显示） */
               if (b.confirmed && !cancelled) {
                 var cf = document.createElement("span");
                 cf.className = "cf";
                 cf.textContent = "✓ Confirmed";
-                block.appendChild(cf);
+                nm.appendChild(cf); /* v172：名字行尾徽章 */
               }
               if (cancelled) {
                 var cx = document.createElement("span");
-                cx.className = "pd";
+                cx.className = "pd cx";
                 cx.textContent = (b.status || "") === "未到诊" ? "未到诊" : "已取消";
-                block.appendChild(cx);
+                nm.appendChild(cx); /* v172：名字行尾徽章 */
               }
               block.addEventListener("click", function () {
                 /* v124：点色块开统一页面（再点一次收起）；日期/时间直接在页眉下拉改，不再自动展开改期表单（已去掉）。 */
