@@ -10233,13 +10233,38 @@
             ta.disabled = cancelled || noshow;
             var saved = detail.querySelector(".note-saved");
             var timer = null;
-            ta.addEventListener("change", function () {
+            /* v183（用户 2026-12-12 指示）：病历备注加显式“保存备注”按钮——原来只在失焦时
+               静默自动存，用户不知道存没存。按钮与失焦共用 saveNote，去重避免重复发。 */
+            var lastSavedNote = ta.value;
+            var noteBusy = false;
+            var noteBtn = document.createElement("button");
+            noteBtn.type = "button";
+            noteBtn.className = "pay-btn";
+            noteBtn.textContent = "保存备注";
+            noteBtn.disabled = cancelled || noshow;
+            function saveNote() {
               var bookingId = b.bookingId || b.id;
-              if (!bookingId) return;
+              if (!bookingId || noteBusy) return;
+              if (ta.value === lastSavedNote) {
+                saved.textContent = "已记下 ✓";
+                saved.style.display = "inline";
+                clearTimeout(timer);
+                timer = setTimeout(function () { saved.style.display = "none"; }, 1500);
+                return;
+              }
+              noteBusy = true;
+              noteBtn.disabled = true;
+              noteBtn.textContent = "保存中…";
               saved.classList.remove("err");
-              apiPost({ action: "note", bookingId: bookingId, note: ta.value, sessionToken: getSession() })
+              apiPost({ action: "note", bookingId: bookingId, note: ta.value, sessionToken: getSession() }, 0,
+                function (n) { noteBtn.textContent = "保存中…（后端忙，自动重试 " + n + "）"; })
                 .then(function (res) {
+                  noteBusy = false;
+                  noteBtn.disabled = cancelled || noshow;
+                  noteBtn.textContent = "保存备注";
                   if (res && res.ok === true) {
+                    lastSavedNote = ta.value;
+                    b.note = ta.value;
                     saved.textContent = "已记下 ✓";
                     saved.style.display = "inline";
                     clearTimeout(timer);
@@ -10252,12 +10277,18 @@
                   }
                 })
                 .catch(function () {
+                  noteBusy = false;
+                  noteBtn.disabled = cancelled || noshow;
+                  noteBtn.textContent = "保存备注";
                   saved.textContent = "保存失败，请重试";
                   saved.classList.add("err");
                   saved.style.display = "inline";
                 });
-            });
+            }
+            ta.addEventListener("change", saveNote);
+            noteBtn.addEventListener("click", saveNote);
             detail.appendChild(ta);
+            detail.appendChild(noteBtn);
           }
           /* v79：五份病人表单状态与写病历按钮已分别移到统一页面右侧栏与病历区，预约区不再重复（v7 行删除） */
           /* v9：收款标记（已取消 / 未到诊的预约不显示，后端也会拒绝已取消的）。v22：只给前台/管理者。 */
