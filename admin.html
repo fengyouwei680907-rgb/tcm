@@ -14787,6 +14787,18 @@
           }
           return "";
         }
+        /* v181（用户 2026-12-12）：主诉合成框显示修复——chiefComplaint 为空时，
+           用 reasonForVisit 勾选 + reasonOther 现场合成显示（后台代填问诊表时
+           后端不合成，原来一直空白）。已有 chiefComplaint 原样显示，不覆盖。 */
+        function synthChiefComplaint_(c) {
+          var cc = intakeTextOf(c && c.chiefComplaint).trim();
+          if (cc) return cc;
+          var reasons = (c && Array.isArray(c.reasonForVisit)) ? c.reasonForVisit.filter(function (x) { return String(x || "").trim() && String(x).trim() !== "Other"; }) : [];
+          var other = intakeTextOf(c && c.reasonOther).trim();
+          var parts = reasons.slice();
+          if (other) parts.push(other);
+          return parts.join("; ");
+        }
         function intakeRow(label, value, cls, showEmpty, skipOnline) {
           var raw = intakeTextOf(value);
           if (!raw.trim() && !showEmpty) return "";
@@ -14874,7 +14886,7 @@
           var h = intakeHeaderHtml(c);
           /* ① 主诉与来诊原因（绿，首位；主诉已在顶部横幅显示的不再重复） */
           var s1 = "";
-          var cc = intakeTextOf(c.chiefComplaint);
+          var cc = synthChiefComplaint_(c); /* v181 */
           if (cc.trim() && cc.trim() !== String(topComplaint || "").trim()) s1 += intakeRow("Chief complaint", cc, "intake-hl");
           s1 += intakeChipsRow("What brings you in?", c.reasonForVisit, "intake-hl");
           s1 += intakeRow("Other reason (described)", c.reasonOther, "");
@@ -15027,7 +15039,8 @@
         function intakeTopComplaint_(c) {
           var rc = mostRecentComplaint();
           if (rc.complaint) return { text: rc.complaint, src: "最近一次预约 · " + rc.date };
-          if (String(c.chiefComplaint || "").trim()) return { text: String(c.chiefComplaint).trim(), src: "问诊表" };
+          var synthCc = synthChiefComplaint_(c); /* v181 */
+          if (synthCc) return { text: synthCc, src: "问诊表" };
           return null;
         }
         function intakeTopComplaintHtml(tc) {
@@ -15275,7 +15288,7 @@
           INTAKE_EDIT_FIELDS.forEach(function (sec) {
             h += '<h3 style="margin:16px 0 8px;font-size:15px;">' + escHtml(sec.sec) + '</h3>';
             sec.fields.forEach(function (f) {
-              var val = c2[f.key];
+              var val = f.key === 'chiefComplaint' ? synthChiefComplaint_(c2) : c2[f.key]; /* v181 */
               h += '<div class="field"><label>' + escHtml(f.label) + '</label>';
               if (f.type === 'readonly') {
                 h += '<input type="text" value="' + escAttr(val == null ? '' : (Array.isArray(val) ? val.join(", ") : String(val))) + '" disabled />';
