@@ -146,6 +146,36 @@
       .appt-head .name { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
       .appt.open .appt-head .name { text-decoration: none; }
       .appt-head .chev { margin-left: auto; color: var(--ink-soft); font-size: 14px; flex: none; }
+      /* v171：触摸屏化——日列表六项原地改（名字/日期/时间/服务/诊所/医生做成大点击区 chip，
+         点哪项就在该行下方原位置出编辑器；点击区最小 44px 高，iPad Safari 手指可点） */
+      .appt-head { min-height: 44px; align-items: center; }
+      .inline-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+      .inline-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 12px;
+        border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2); color: var(--ink);
+        font: inherit; font-size: 14px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      .inline-chip .chip-k { color: var(--ink-soft); font-size: 12px; flex: none; }
+      .inline-chip .chip-v { font-weight: 700; }
+      .inline-chip.static { cursor: default; }
+      .inline-edit { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin-top: 8px;
+        padding: 10px 12px; border: 1.5px solid var(--accent); border-radius: 10px; background: var(--surface-2);
+        font-size: 14px; width: 100%; box-sizing: border-box; }
+      .inline-edit .ie-label { font-weight: 800; }
+      .inline-edit select, .inline-edit input[type="text"] { min-height: 44px; padding: 6px 10px;
+        border: 1px solid var(--line); border-radius: 8px; font-size: 16px; background: var(--surface); color: var(--ink); }
+      .inline-edit .pay-btn { min-height: 44px; padding: 8px 18px; }
+      .inline-edit .ie-warn { flex-basis: 100%; color: var(--danger); font-weight: 700; }
+      .inline-edit .ie-msg { flex-basis: 100%; color: var(--ink-soft); }
+      .inline-edit .fr-patient-wrap { position: relative; display: inline-flex; }
+      .inline-edit .fr-patient-drop { position: absolute; left: 0; top: calc(100% + 4px); z-index: 60; min-width: 280px;
+        max-width: 360px; max-height: 300px; overflow-y: auto; background: var(--surface); border: 1px solid var(--line);
+        border-radius: 8px; box-shadow: var(--shadow); padding: 4px; box-sizing: border-box; }
+      .inline-edit .fr-patient-item { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 8px;
+        cursor: pointer; border-radius: 6px; }
+      .inline-edit .fr-patient-item:hover { background: var(--surface-2); }
+      .inline-edit .fr-pi-meta { flex: 1; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .inline-edit .fr-pi-type { color: var(--ink-soft); font-size: 12px; white-space: nowrap; }
+      .inline-edit .fr-patient-add { font-weight: 700; border-top: 1px solid var(--line); }
+      .inline-edit .fr-date-wrap { position: relative; display: inline-block; }
       .appt-detail { margin-top: 12px; }
       /* v92：详情页顶部服务下拉（替换原来的服务标签；与通知勾选并排） */
       .appt-detail .top .svc-select { font-size: 13px; padding: 3px 6px; max-width: 250px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
@@ -198,8 +228,11 @@
       .month-grid th { color: var(--ink-soft); font-weight: 400; padding-bottom: 4px; }
       .month-grid td button { width: 100%; border: 0; background: none; color: var(--ink); font: inherit; padding: 6px 0; border-radius: 8px; cursor: pointer; }
       .month-grid td button:hover { background: var(--surface-2); }
-      .month-grid td button.today { color: var(--accent); font-weight: 800; }
+      /* v171：今天日期数字放大+深红突出；选中日绿底；今天=选中日时红底白字大号+绿圈，两态可辨 */
+      .month-grid td button.today { color: #c2410c; background: #fee2e2; font-size: 17px; font-weight: 900; }
       .month-grid td button.sel { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+      .month-grid td button.today.sel { background: #dc2626; color: #fff; font-size: 17px; font-weight: 900;
+        box-shadow: inset 0 0 0 3px var(--accent); }
       .month-grid td button:disabled { opacity: .35; cursor: default; }
       .month-grid .close-row { margin-top: 10px; text-align: right; }
       /* 日历视图：左侧时间轴 + 每间治疗室一列，预约块按开始时间与时长绝对定位 */
@@ -218,7 +251,9 @@
       .mch-day .wd { display: block; font-size: 12px; color: var(--ink-soft); }
       .mch-day .dnum { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; font-size: 15px; font-weight: 700; margin-top: 2px; }
       .mch-day.sel .dnum { background: var(--accent-soft); color: var(--accent); }
-      .mch-day.today .dnum { background: var(--accent); color: var(--accent-ink); }
+      /* v171：今天红圆底+数字放大；今天=选中时红圆底外加绿圈，两态可辨 */
+      .mch-day.today .dnum { background: #dc2626; color: #fff; width: 38px; height: 38px; font-size: 19px; font-weight: 900; }
+      .mch-day.today.sel .dnum { background: #dc2626; color: #fff; box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent); }
       .mch-day:disabled { opacity: .35; cursor: default; }
       .cal-grid { position: relative; border-top: 1px solid var(--line); border-right: 1px solid var(--line); overflow: hidden; cursor: pointer; background: var(--surface); /* v106：日历背景白色（浅色模式纯白） */ }
       /* v45：日历 8:00–20:00 滚动容器（定高 640px，上下滑动，不把整个页面拉长） */
@@ -232,7 +267,8 @@
       .cal-colsep { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); }
       .cal-block { position: absolute; overflow: hidden; border-radius: 8px; padding: 4px 6px; text-align: left; cursor: pointer; border: 1px solid rgba(0,0,0,.08); font: inherit; line-height: 1.3; }
       .cal-block .nm { display: block; font-weight: 700; font-size: 16.5px; /* v166 */ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .cal-block .sv, .cal-block .tm, .cal-block .pd, .cal-block .cf { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .cal-block .sv, .cal-block .tm, .cal-block .pd, .cal-block .cf, .cal-block .cd { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .week-appt .cd { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .cal-block .pd { font-weight: 800; letter-spacing: .4px; }
       /* v28：日历块上的已确认标记（✓ Confirmed，与 PAID 同款小字） */
       .cal-block .cf { font-weight: 800; letter-spacing: .4px; }
@@ -355,7 +391,12 @@
       /* v103：弹窗关闭按钮统一右上方（“✕ 关闭”样式：X + 文字）；标题留出右上空间，不与按钮重叠 */
       .modal { position: relative; }
       .modal > h2 { padding-right: 96px; }
-      .modal-close-x { position: absolute; top: 14px; right: 14px; padding: 6px 12px; font-size: 13.5px; z-index: 1; }
+      /* v171：关闭按钮向下翻动始终可见——原 absolute 随弹窗内容滚走；改 sticky 吸顶右上角
+         （弹窗 .modal 是滚动容器，sticky 在其内吸顶），44px 触摸区、实底防文字透出。
+         DOM 里按钮在标题后：float:right + 负上边距拉回标题行右侧，不多占一行。 */
+      .modal-close-x { position: sticky; top: 0; float: right; margin: -38px -6px 8px 12px;
+        min-height: 44px; min-width: 44px; padding: 8px 14px; font-size: 14px; font-weight: 700;
+        z-index: 5; background: var(--surface); }
       .modal p { margin: 0 0 14px; font-size: 14px; color: var(--ink-soft); }
 
       footer { text-align: center; color: var(--ink-soft); font-size: 13px; margin-top: 30px; }
@@ -403,7 +444,8 @@
       .dr-day:hover { background: var(--surface-2); }
       .dr-day.dr-in { background: var(--dr-in); border-radius: 0; }
       .dr-day.dr-sel { background: var(--dr-sel); color: #fff; font-weight: 700; }
-      .dr-day.dr-today { box-shadow: inset 0 0 0 1.5px var(--accent); }
+      /* v171：报表日期里今天深红放大+红圈 */
+      .dr-day.dr-today { box-shadow: inset 0 0 0 2px #dc2626; color: #c2410c; font-weight: 900; font-size: 15px; }
       .dr-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--ink-soft); }
       .dr-foot span { color: var(--ink); font-weight: 700; }
       .report-sec { margin-top: 20px; }
@@ -475,6 +517,10 @@
       #pp-title { font-size: 24px; font-weight: 800; overflow-wrap: break-word; } /* v166：面板标题姓名加大（原 .card h2 18px） */
       .pp-section { margin: 0 0 18px; }
       /* v150：共用邮箱/电话的关联病人切换条（面板顶部） */
+      /* v171：统一页面关闭条吸顶（页面滚动时关闭按钮始终在可视区右上角） */
+      .pp-back-bar { position: sticky; top: 0; z-index: 6; display: flex; gap: 8px; align-items: center;
+        justify-content: flex-end; margin-bottom: 8px; padding: 6px 0; background: var(--surface); }
+      #pp-back { min-height: 44px; min-width: 44px; padding: 8px 18px; font-size: 14px; }
       .pp-related { margin: 0 0 14px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); font-size: 14px; }
       .pp-del-bar { margin: 0 0 14px; text-align: right; } /* v101：详情页“删除这位病人”按钮行（仅管理者） */
       .pp-related a { color: var(--accent); cursor: pointer; }
@@ -504,13 +550,17 @@
       .mini-form input[type="number"] { width: 96px; }
       /* v144：快速改约表单（ClinicSense 式，一次选好、一次保存）与小月历 */
       .fast-resched { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); font-size: 13.5px; width: 100%; box-sizing: border-box; }
-      .fast-resched select, .fast-resched input[type="text"] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13.5px; background: var(--surface); color: var(--ink); }
+      /* v171：触摸屏化——详情表单控件最小 44px 高、16px 字（iPad Safari 点得准且不自动放大） */
+      .fast-resched select, .fast-resched input[type="text"] { min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 16px; background: var(--surface); color: var(--ink); }
+      .fast-resched .pay-btn { min-height: 44px; padding: 8px 18px; }
+      .fast-resched label { min-height: 44px; }
+      .fast-resched input[type="checkbox"] { width: 22px; height: 22px; }
       .fast-resched .fr-patient { font-weight: 700; font-size: 18px; } /* v166：详情姓名加大 */
       /* v100：换病人可搜索下拉框（输入框 + 悬浮建议列表，复用 .fr-cal 的弹窗样式） */
       .fast-resched .fr-patient-wrap { position: relative; display: inline-flex; }
       .fast-resched .fr-patient-input { font-weight: 700; font-size: 18px; width: 175px; } /* v166 */
       .fast-resched .fr-patient-drop { position: absolute; left: 0; top: calc(100% + 4px); z-index: 60; min-width: 280px; max-width: 360px; max-height: 260px; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); padding: 4px; box-sizing: border-box; }
-      .fast-resched .fr-patient-item { display: flex; align-items: center; gap: 6px; padding: 6px 8px; cursor: pointer; border-radius: 6px; font-weight: 400; }
+      .fast-resched .fr-patient-item { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 8px; cursor: pointer; border-radius: 6px; font-weight: 400; }
       .fast-resched .fr-patient-item:hover { background: var(--surface-2); }
       .fast-resched .fr-patient-item .fr-pi-meta { flex: 1; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .fast-resched .fr-patient-item .fr-pi-type { color: var(--ink-soft); font-size: 12px; white-space: nowrap; }
@@ -520,16 +570,19 @@
       .fast-resched .fr-warn-x { margin-left: 8px; border: none; background: none; color: var(--danger); font-weight: 700; font-size: 16px; line-height: 1; cursor: pointer; padding: 0 4px; } /* v101-fix：换病人常驻警告的手动关闭按钮 */
       .fast-resched .fr-date-wrap { position: relative; display: inline-block; }
       .fast-resched .fr-date { width: 118px; }
-      .fr-cal { position: absolute; left: 0; top: calc(100% + 4px); z-index: 60; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); padding: 8px 10px; width: 248px; box-sizing: border-box; }
+      .fr-cal { position: absolute; left: 0; top: calc(100% + 4px); z-index: 60; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); padding: 8px 10px; width: 320px; max-width: calc(100vw - 48px); box-sizing: border-box; }
       .fr-cal .fr-cal-nav { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
       .fr-cal .fr-cal-nav .fr-cal-label { flex: 1; text-align: center; font-weight: 700; }
-      .fr-cal .fr-cal-nav button { padding: 2px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; }
+      .fr-cal .fr-cal-nav button { min-height: 44px; min-width: 44px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; }
       .fr-cal table { border-collapse: collapse; width: 100%; }
       .fr-cal th, .fr-cal td { text-align: center; padding: 0; font-size: 13px; }
       .fr-cal th { color: var(--ink-soft); font-weight: 400; }
-      .fr-cal td button { width: 100%; padding: 4px 0; border: 0; background: none; color: var(--ink); cursor: pointer; font: inherit; border-radius: 6px; }
+      .fr-cal td button { width: 100%; min-height: 44px; padding: 4px 0; border: 0; background: none; color: var(--ink); cursor: pointer; font: inherit; border-radius: 6px; }
       .fr-cal td button:hover { background: var(--surface-2); }
       .fr-cal td button.fr-sel { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+      /* v171：小月历今天深红放大；今天=选中红底白字+绿圈 */
+      .fr-cal td button.fr-today { color: #c2410c; background: #fee2e2; font-size: 17px; font-weight: 900; }
+      .fr-cal td button.fr-today.fr-sel { background: #dc2626; color: #fff; box-shadow: inset 0 0 0 3px var(--accent); }
       /* v144：收款表单里的已付明细与剩余行 */
       .pay-paid-info, .pay-remaining { font-size: 13.5px; color: var(--ink-soft); }
       .pay-remaining { font-weight: 700; color: var(--ink); }
@@ -675,6 +728,10 @@
       .week-dayhead .wh { display: block; font-size: 11px; font-weight: 400; color: var(--ink-soft); /* v113：CS 式起止时间行 */ }
       .week-dayhead.today { color: var(--accent); }
       .week-dayhead.sel { background: var(--accent-soft); color: var(--accent); }
+      /* v171：周表头今天日期数字放大+深红；选中列绿底保留，两态可辨 */
+      .week-dayhead .dnum { display: block; }
+      .week-dayhead.today .dnum { font-size: 20px; font-weight: 900; color: #c2410c; }
+      .week-dayhead.today.sel .dnum { color: #c2410c; text-decoration: underline; text-underline-offset: 3px; }
       .week-daybody { position: relative; flex: none; }
       .week-cell { height: 45px; border-top: 1px solid var(--line); cursor: pointer; }
       .week-cell:hover { background: var(--surface-2); }
@@ -890,7 +947,8 @@
       <!-- v79：统一页面——点预约后只进这一个页面（ClinicSense 式：左侧五区导航 预约/病人资料/病历/预约记录/发票收据 + 右侧表单状态与冲突提示），不再两级跳转；放在预约表上方，预约表仍在下面可见；v100：新增“预约记录”区（该病人全部预约 + 统计次数） -->
       <div id="unified-page" class="hidden">
         <div class="card">
-          <div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-bottom:8px;">
+          <!-- v171：关闭条 sticky 吸顶，向下翻动始终可见（44px 触摸区） -->
+          <div class="pp-back-bar">
             <button type="button" class="pay-btn" id="pp-back">✕ 关闭</button>
           </div>
           <div class="unified-layout">
@@ -1928,7 +1986,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v169";
+        var APP_VERSION = "v171";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -2888,8 +2946,8 @@
                     b.type = "button";
                     b.textContent = +iso.slice(8, 10);
                     b.dataset.date = iso;
-                    if (iso === sel) b.className = "sel";
-                    else if (iso === today) b.className = "today";
+                    /* v171：今天与选中可同挂两类（原 else-if 今天=选中时只剩 sel，看不出是今天） */
+                    b.className = (iso === sel ? "sel" : "") + (iso === today ? (iso === sel ? " today" : "today") : "");
                     if (iso > limit) b.disabled = true;
                     b.addEventListener("click", function () { setAdminDate(iso); });
                     td.appendChild(b);
@@ -5168,13 +5226,13 @@
             block.style.width = "calc(" + colW + " / " + p.shareTotal + " - 4px)";
             var nm = document.createElement("span");
             nm.className = "nm";
+            nm.dataset.field = "name";
             nm.textContent = b.name || "";
             /* v33：点病人名开统一页面（只显示该病人）；v154：只有名字也能点开（按名字查），
-               姓名邮箱电话三者都空才走色块原来的行为 */
+               姓名邮箱电话三者都空才走色块原来的行为。v171：点名字落到详情名字框原地改。 */
             nm.addEventListener("click", function (ev) {
               if (!b.email && !b.phone && !b.name) return;
-              ev.stopPropagation();
-              openUnifiedPage(b.email, b.name, b);
+              openUnifiedAtField_(b, "name", ev);
             });
             if (!cancelled && isInitialAppt(b)) {
               var nw = document.createElement("span");
@@ -5185,12 +5243,23 @@
             block.appendChild(nm);
             var sv = document.createElement("span");
             sv.className = "sv";
+            sv.dataset.field = "service";
             sv.textContent = typeLabel(b.type);
+            /* v171：点服务/时间/诊所·医生落到详情对应控件原地改（色块塞不下编辑器） */
+            sv.addEventListener("click", function (ev) { openUnifiedAtField_(b, "service", ev); });
             block.appendChild(sv);
             var tm = document.createElement("span");
             tm.className = "tm";
+            tm.dataset.field = "time";
             tm.textContent = fmt12(b.start) + " – " + fmt12(b.end);
+            tm.addEventListener("click", function (ev) { openUnifiedAtField_(b, "time", ev); });
             block.appendChild(tm);
+            var cd = document.createElement("span");
+            cd.className = "cd";
+            cd.dataset.field = "clinic";
+            cd.textContent = (CLINIC_LABEL[b.clinic] || b.clinic || "") + (b.doctor ? " · " + b.doctor : "");
+            cd.addEventListener("click", function (ev) { openUnifiedAtField_(b, "clinic", ev); });
+            block.appendChild(cd);
             if (b.payStatus === "已付") {
               var pd = document.createElement("span");
               pd.className = "pd";
@@ -5359,6 +5428,7 @@
             var wd = document.createElement("span"); wd.className = "wd";
             wd.textContent = weekdayCn(iso) + " · " + (clinicF || weekClinicForDay(iso));
             var dn = document.createElement("span");
+            dn.className = "dnum"; /* v171：今天放大突出靠 .week-dayhead.today .dnum */
             dn.textContent = weekDayLabel(iso);
             head.appendChild(wd); head.appendChild(dn);
             /* v113：CS 式时间行（日期下面显示起止时间；两家都开门时每家一行；休息写“休息”）；
@@ -5452,13 +5522,13 @@
               block.style.width = "calc(100% / " + rooms + " / " + p.shareTotal + " - 4px)";
               var nm = document.createElement("span");
               nm.className = "nm";
+              nm.dataset.field = "name";
               nm.textContent = b.name || "";
               /* v33：点病人名开统一页面（只显示该病人）；v154：只有名字也能点开（按名字查），
-                 姓名邮箱电话三者都空才走色块原来的行为 */
+                 姓名邮箱电话三者都空才走色块原来的行为。v171：点名字落到详情名字框原地改。 */
               nm.addEventListener("click", function (ev) {
                 if (!b.email && !b.phone && !b.name) return;
-                ev.stopPropagation();
-                openUnifiedPage(b.email, b.name, b);
+                openUnifiedAtField_(b, "name", ev);
               });
               if (!cancelled && isInitialAppt(b)) {
                 var nw = document.createElement("span");
@@ -5469,12 +5539,23 @@
               block.appendChild(nm);
               var sv = document.createElement("span");
               sv.className = "sv";
+              sv.dataset.field = "service";
               sv.textContent = typeLabel(b.type);
+              /* v171：点服务/时间/诊所·医生落到详情对应控件原地改（色块塞不下编辑器） */
+              sv.addEventListener("click", function (ev) { openUnifiedAtField_(b, "service", ev); });
               block.appendChild(sv);
               var tm = document.createElement("span");
               tm.className = "tm";
+              tm.dataset.field = "time";
               tm.textContent = fmt12(b.start) + " – " + fmt12(b.end);
+              tm.addEventListener("click", function (ev) { openUnifiedAtField_(b, "time", ev); });
               block.appendChild(tm);
+              var cd = document.createElement("span");
+              cd.className = "cd";
+              cd.dataset.field = "clinic";
+              cd.textContent = (CLINIC_LABEL[b.clinic] || b.clinic || "") + (b.doctor ? " · " + b.doctor : "");
+              cd.addEventListener("click", function (ev) { openUnifiedAtField_(b, "clinic", ev); });
+              block.appendChild(cd);
               if (b.payStatus === "已付") {
                 var pd = document.createElement("span");
                 pd.className = "pd";
@@ -8264,7 +8345,8 @@
                     var btn = document.createElement("button");
                     btn.type = "button";
                     btn.textContent = String(d);
-                    if (isoOf(shown.y, shown.m, d) === input.value) btn.className = "fr-sel";
+                    btn.className = (isoOf(shown.y, shown.m, d) === input.value ? "fr-sel" : "") +
+                      (isoOf(shown.y, shown.m, d) === todayToronto() ? " fr-today" : ""); /* v171：今天标记 */
                     btn.addEventListener("click", function (ev) {
                       ev.stopPropagation();
                       input.value = isoOf(shown.y, shown.m, d);
@@ -8418,26 +8500,40 @@
           }
           svcSel.value = orig.serviceId;
           form.appendChild(svcSel);
-          /* 诊所·医生下拉：选项 = clinics × doctors；当前组合选中；state 未加载时至少保证当前组合在列内。 */
-          var cdSel = document.createElement("select");
-          cdSel.setAttribute("aria-label", "诊所·医生");
-          var cdSeen = {};
-          function cdOption(clinic, doctor) {
-            var key = clinic + "|" + doctor;
-            if (cdSeen[key]) return;
-            cdSeen[key] = true;
+          /* v171：诊所与医生拆成两个下拉（原 clinics × doctors 合并下拉要点开找组合；
+             触摸屏思路：点诊所名只选诊所、点医生名只选医生，现一位医生也可选，商业版预留多医生）。
+             state 未加载时至少保证当前值在列内。保存口径不变：一次 adminReschedule，
+             clinic/doctor 只在与原单不同时传（冲突/行车缓冲校验走后端原逻辑）。 */
+          var clinicSel = document.createElement("select");
+          clinicSel.setAttribute("aria-label", "诊所");
+          var clinicSeen = {};
+          function clinicOption(clinic) {
+            if (!clinic || clinicSeen[clinic]) return;
+            clinicSeen[clinic] = true;
             var o = document.createElement("option");
-            o.value = key;
-            o.textContent = (CLINIC_LABEL[clinic] || clinic) + " · " + doctor;
-            cdSel.appendChild(o);
+            o.value = clinic;
+            o.textContent = CLINIC_LABEL[clinic] || clinic;
+            clinicSel.appendChild(o);
           }
-          var doctors = (state.doctors || []).map(function (d) { return d.name || d; }).filter(Boolean);
-          (state.clinics || ["London", "Goderich"]).forEach(function (c) {
-            doctors.forEach(function (d) { cdOption(c, d); });
-          });
-          cdOption(orig.clinic, orig.doctor);
-          cdSel.value = orig.clinic + "|" + orig.doctor;
-          form.appendChild(cdSel);
+          (state.clinics || ["London", "Goderich"]).forEach(clinicOption);
+          clinicOption(orig.clinic);
+          clinicSel.value = orig.clinic;
+          form.appendChild(clinicSel);
+          var doctorSel = document.createElement("select");
+          doctorSel.setAttribute("aria-label", "医生");
+          var doctorSeen = {};
+          function doctorOption(doctor) {
+            if (!doctor || doctorSeen[doctor]) return;
+            doctorSeen[doctor] = true;
+            var o = document.createElement("option");
+            o.value = doctor;
+            o.textContent = doctor;
+            doctorSel.appendChild(o);
+          }
+          (state.doctors || []).map(function (d) { return d.name || d; }).filter(Boolean).forEach(doctorOption);
+          doctorOption(orig.doctor);
+          doctorSel.value = orig.doctor;
+          form.appendChild(doctorSel);
           /* 日期：文本框，点开弹出当月小月历。 */
           var dateWrap = document.createElement("span");
           dateWrap.className = "fr-date-wrap";
@@ -8481,6 +8577,30 @@
           saveBtn.className = "pay-btn";
           saveBtn.textContent = "保存";
           form.appendChild(saveBtn);
+          /* v171：取消还原——只在改动过（与原单不一致）时出现，点它把六项全部还原为原单值、
+             不发请求（触摸屏“点错了能退回去”；平时不占地方，少一个按钮）。 */
+          var cancelBtn = document.createElement("button");
+          cancelBtn.type = "button";
+          cancelBtn.className = "pay-btn fr-cancel hidden";
+          cancelBtn.textContent = "取消";
+          form.appendChild(cancelBtn);
+          function formDirty() {
+            return dateInput.value.trim() !== orig.date || startPair.value !== orig.start ||
+              endPair.value !== orig.end || (svcSel.value || "") !== orig.serviceId ||
+              (clinicSel.value || "") !== orig.clinic || (doctorSel.value || "") !== orig.doctor;
+          }
+          function syncCancelBtn() { cancelBtn.classList.toggle("hidden", !formDirty()); }
+          cancelBtn.addEventListener("click", function () {
+            dateInput.value = orig.date;
+            startPair.value = orig.start;
+            endPair.value = orig.end;
+            svcSel.value = orig.serviceId;
+            clinicSel.value = orig.clinic;
+            doctorSel.value = orig.doctor;
+            manualEnd = false;
+            clearConflict();
+            syncCancelBtn();
+          });
           var confirmArmed = false;
           var manualEnd = false;
           var busy = false;
@@ -8500,21 +8620,24 @@
           function setBusy(disabled) {
             patInput.disabled = disabled;
             svcSel.disabled = disabled;
-            cdSel.disabled = disabled;
+            clinicSel.disabled = disabled;
+            doctorSel.disabled = disabled;
             dateInput.disabled = disabled;
             startPair.disabled = disabled;
             endPair.disabled = disabled;
             rsNotify.cb.disabled = disabled;
             saveBtn.disabled = disabled;
+            cancelBtn.disabled = disabled; /* v171 */
           }
-          svcSel.addEventListener("change", function () { clearConflict(); autoEnd(); });
-          cdSel.addEventListener("change", clearConflict);
-          dateInput.addEventListener("click", function () { openDatePicker_(dateInput, clearConflict); });
-          dateInput.addEventListener("focus", function () { openDatePicker_(dateInput, clearConflict); });
-          dateInput.addEventListener("input", clearConflict);
-          dateInput.addEventListener("change", clearConflict);
-          startPair.addEventListener("change", function () { clearConflict(); autoEnd(); });
-          endPair.addEventListener("change", function () { manualEnd = true; clearConflict(); });
+          svcSel.addEventListener("change", function () { clearConflict(); autoEnd(); syncCancelBtn(); });
+          clinicSel.addEventListener("change", function () { clearConflict(); syncCancelBtn(); });
+          doctorSel.addEventListener("change", function () { clearConflict(); syncCancelBtn(); });
+          dateInput.addEventListener("click", function () { openDatePicker_(dateInput, function () { clearConflict(); syncCancelBtn(); }); });
+          dateInput.addEventListener("focus", function () { openDatePicker_(dateInput, function () { clearConflict(); syncCancelBtn(); }); });
+          dateInput.addEventListener("input", function () { clearConflict(); syncCancelBtn(); });
+          dateInput.addEventListener("change", function () { clearConflict(); syncCancelBtn(); });
+          startPair.addEventListener("change", function () { clearConflict(); autoEnd(); syncCancelBtn(); });
+          endPair.addEventListener("change", function () { manualEnd = true; clearConflict(); syncCancelBtn(); });
           rsNotify.cb.addEventListener("change", clearConflict);
           saveBtn.addEventListener("click", function () {
             if (busy) return;
@@ -8529,9 +8652,8 @@
               showError("结束时间必须晚于开始时间。");
               return;
             }
-            var cdParts = String(cdSel.value || "").split("|");
-            var newClinic = cdParts[0] || "";
-            var newDoctor = cdParts.slice(1).join("|") || "";
+            var newClinic = clinicSel.value || "";
+            var newDoctor = doctorSel.value || "";
             var newServiceId = svcSel.value || "";
             var newServiceName = "";
             (state.services || []).forEach(function (s) { if (s.id === newServiceId) newServiceName = s.name; });
@@ -8775,6 +8897,466 @@
           patInput.addEventListener("blur", function () { setTimeout(patHideDrop, 150); });
           patInput.addEventListener("keydown", function (ev) { if (ev.key === "Escape") { patHideDrop(); patInput.blur(); } });
           return form;
+        }
+        /* ---------- v171：触摸屏化原地修改（日列表 chip + 日历/周视图字段定位） ----------
+           用户 2026-12-11 定：按 iPad 触摸屏思路，预约表里名字/日期/时间/服务/诊所/医生
+           直接原位置点击修改，尽量少用按钮。
+           口径：①日列表每行六项做成 44px chip，点哪项就在该行下方原位置出单字段编辑器；
+           服务/诊所/医生下拉选即保存，日期点小月历选日即保存（手输日期留保存按钮），
+           时间三下拉留保存确认（时/分/上下午要选完），名字输入联想点选即换（复用换病人逻辑）。
+           ②保存一律复用现有接口：adminReschedule（date/start 必传，end/service/clinic/doctor
+           只在变化时传，notify 默认勾选且按单记住；冲突含周六行车缓冲走后端原校验，
+           conflict 时行内警告 + “确认改期”带 confirm:true 重发）与 changeBookingPatient。
+           ③点编辑器外面或按 Esc 取消（不发请求）；失败控件还原原值并行内提示（回滚）；
+           成功就地写回本地副本 + 本地重渲染，再补一次 refreshAdminData 确认服务端
+           （代际守卫丢弃旧回包，与详情改约同口径，不整页重拉）。
+           ④已取消/未到诊/无改约权限（医生）chip 只显示不编辑。 */
+        var inlineEditState_ = null; /* { panel, chip, onDoc, onEsc } 同时只开一个 */
+        function closeInlineEdit_() {
+          if (!inlineEditState_) return;
+          document.removeEventListener("click", inlineEditState_.onDoc, true);
+          document.removeEventListener("keydown", inlineEditState_.onEsc, true);
+          if (inlineEditState_.panel.parentNode) inlineEditState_.panel.remove();
+          inlineEditState_ = null;
+          closeDatePicker_();
+        }
+        /* 日历/周视图点字段（名字/服务/时间/诊所·医生）：打开统一页面并把焦点落到详情表单对应控件，
+           原位置接着改（色块太小塞不下编辑器，详情表单即日历详情）。 */
+        function focusUnifiedField_(field) {
+          var form = document.querySelector("#unified-detail .fast-resched");
+          if (!form) return;
+          var sel = { name: ".fr-patient", service: 'select[aria-label="服务"]', clinic: 'select[aria-label="诊所"]',
+            doctor: 'select[aria-label="医生"]', date: "input.fr-date", time: '[aria-label="开始时间"] .time-hour' }[field];
+          var el = sel ? form.querySelector(sel) : null;
+          if (el && el.focus) el.focus();
+        }
+        function openUnifiedAtField_(b, field, ev) {
+          if (ev) ev.stopPropagation();
+          var id = b.bookingId || b.id || "";
+          if (expandedBookingId === id && !$("unified-page").classList.contains("hidden")) {
+            focusUnifiedField_(field);
+            return;
+          }
+          openUnifiedPage(b.email, b.name, b);
+          setTimeout(function () { focusUnifiedField_(field); }, 60);
+        }
+        function inlineEditSave_(b, changes, notifyCb, ui) {
+          /* changes: {date,start,end,serviceId,serviceName,clinic,doctor} 只填变化项（date/start 缺省用原单） */
+          if (ui.busy) return;
+          var origStartMin = toMin(b.start);
+          var origEndMin = toMin(b.end);
+          var origDur = (origStartMin !== null && origEndMin !== null && origEndMin > origStartMin) ? (origEndMin - origStartMin) : 50;
+          var date = changes.date || b.date || "";
+          var start = changes.start || b.start || "";
+          var end = changes.end || "";
+          if (!end && changes.serviceId) {
+            var stMin = toMin(start);
+            if (stMin !== null) end = toHHMM(stMin + serviceMinutesFor_(changes.serviceId, origDur));
+          }
+          if (!end) end = b.end || "";
+          var body = { action: "adminReschedule", bookingId: b.bookingId || b.id, date: date, start: start,
+            sessionToken: getSession(), notify: notifyCb ? notifyCb.checked : true };
+          if (end && end !== (b.end || "")) body.end = end;
+          if (changes.serviceId) body.service = changes.serviceId;
+          if (changes.clinic && changes.clinic !== (b.clinic || "")) body.clinic = changes.clinic;
+          if (changes.doctor && changes.doctor !== (b.doctor || "")) body.doctor = changes.doctor;
+          if (ui.confirmArmed) body.confirm = true;
+          ui.busy = true;
+          ui.setBusy(true);
+          ui.warn.classList.add("hidden");
+          apiPost(body).then(function (r) {
+            ui.busy = false;
+            if (r && r.ok === true) {
+              var fields = {
+                date: (r.date != null ? r.date : date),
+                start: (r.start != null ? r.start : start),
+                end: (r.end != null ? r.end : end),
+                type: (r.type != null ? r.type : (changes.serviceName || b.type)),
+                clinic: (r.clinic != null ? r.clinic : (changes.clinic || b.clinic)),
+                doctor: (r.doctor != null ? r.doctor : (changes.doctor || b.doctor))
+              };
+              var newPrice = (r.finalPrice != null) ? r.finalPrice : null;
+              if (newPrice === null && changes.serviceId) {
+                (state.services || []).forEach(function (sv) { if (sv.id === changes.serviceId) newPrice = sv.price; });
+              }
+              if (newPrice !== null) fields.finalPrice = newPrice;
+              if (r.status != null) fields.status = r.status;
+              if (r.payStatus != null) fields.payStatus = r.payStatus;
+              applyReschedLocal_(b.bookingId || b.id, fields);
+              /* 改到别的日期：本地先把这单移出当天列表（refreshAdminData 回来再以服务端为准） */
+              var curDate = $("admin-date") ? $("admin-date").value : "";
+              if (fields.date && curDate && fields.date !== curDate) {
+                var bid = String(b.bookingId || b.id || "");
+                state.bookings = (state.bookings || []).filter(function (x) { return String(x.bookingId || x.id || "") !== bid; });
+              }
+              closeInlineEdit_();
+              renderBookings();
+              refreshAdminData();
+            } else if (r && r.error === "conflict") {
+              ui.setBusy(false);
+              var list = Array.isArray(r.conflictWith) ? r.conflictWith : [];
+              var first = list[0] || {};
+              if (first.kind === "travel" && first.label) {
+                ui.warn.textContent = first.label + "，是否继续？";
+              } else {
+                ui.warn.textContent = "与 " + (first.date || "") + " " + (first.start || "") +
+                  (first.end ? "–" + first.end : "") + " " + (first.name || "") +
+                  (first.type ? "（" + typeLabel(first.type) + "）" : "") +
+                  "的预约时间重叠" + (list.length > 1 ? "，等 " + list.length + " 单" : "") + "，是否继续？";
+              }
+              ui.warn.classList.remove("hidden");
+              ui.confirmArmed = true;
+              ui.showConfirm(function () { inlineEditSave_(b, changes, notifyCb, ui); });
+            } else {
+              ui.setBusy(false);
+              ui.revert();
+              ui.warn.textContent = "修改没有成功" + (r && r.error ? "：" + r.error : "") + "，已还原原值，请再试一次。";
+              ui.warn.classList.remove("hidden");
+            }
+          }).catch(function () {
+            ui.busy = false;
+            ui.setBusy(false);
+            ui.revert();
+            ui.warn.textContent = "网络异常，修改没有成功，已还原原值，请再试一次。";
+            ui.warn.classList.remove("hidden");
+          });
+        }
+        function openInlineEdit_(rowDiv, b, field, chipEl) {
+          closeInlineEdit_();
+          var panel = document.createElement("div");
+          panel.className = "inline-edit";
+          panel.dataset.field = field;
+          var labels = { name: "名字", date: "日期", time: "时间", service: "服务", clinic: "诊所", doctor: "医生" };
+          var lab = document.createElement("span");
+          lab.className = "ie-label";
+          lab.textContent = labels[field] || field;
+          panel.appendChild(lab);
+          var notify = createNotifyCheckbox();
+          var rsKey = b.bookingId || b.id;
+          if (rsKey && typeof rsNotifyByBooking[rsKey] === "boolean") notify.cb.checked = rsNotifyByBooking[rsKey];
+          notify.cb.addEventListener("change", function () { if (rsKey) rsNotifyByBooking[rsKey] = notify.cb.checked; });
+          var warn = document.createElement("div");
+          warn.className = "ie-warn hidden";
+          var controls = [];
+          var ui = { busy: false, confirmArmed: false, warn: warn,
+            setBusy: function (d) { controls.forEach(function (c) { c.disabled = d; }); notify.cb.disabled = d; },
+            revert: function () {},
+            showConfirm: function (fn) {
+              var old = panel.querySelector(".ie-confirm");
+              if (old) old.remove();
+              var btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "pay-btn ie-confirm";
+              btn.textContent = "确认改期";
+              btn.addEventListener("click", fn);
+              panel.insertBefore(btn, warn);
+              controls.push(btn);
+            } };
+          function addCancel() {
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "pay-btn ie-cancel";
+            btn.textContent = "取消";
+            btn.addEventListener("click", closeInlineEdit_);
+            panel.appendChild(btn);
+            controls.push(btn);
+            return btn;
+          }
+          if (field === "service" || field === "clinic" || field === "doctor") {
+            var sel = document.createElement("select");
+            sel.setAttribute("aria-label", labels[field]);
+            var curVal = "";
+            if (field === "service") {
+              curVal = serviceIdForType_(b.type);
+              (state.services || []).forEach(function (sv) {
+                var o = document.createElement("option");
+                o.value = sv.id; o.textContent = sv.name + " · $" + sv.price;
+                sel.appendChild(o);
+              });
+              if (curVal && !sel.querySelector('option[value="' + curVal + '"]')) {
+                var co = document.createElement("option");
+                co.value = curVal; co.textContent = b.type || "";
+                sel.appendChild(co);
+              }
+            } else if (field === "clinic") {
+              curVal = b.clinic || "";
+              var seenC = {};
+              (state.clinics || ["London", "Goderich"]).concat([curVal]).forEach(function (c) {
+                if (!c || seenC[c]) return; seenC[c] = true;
+                var o = document.createElement("option");
+                o.value = c; o.textContent = CLINIC_LABEL[c] || c;
+                sel.appendChild(o);
+              });
+            } else {
+              curVal = b.doctor || "";
+              var seenD = {};
+              (state.doctors || []).map(function (d) { return d.name || d; }).filter(Boolean).concat([curVal]).forEach(function (d) {
+                if (!d || seenD[d]) return; seenD[d] = true;
+                var o = document.createElement("option");
+                o.value = d; o.textContent = d;
+                sel.appendChild(o);
+              });
+            }
+            sel.value = curVal;
+            panel.appendChild(sel);
+            panel.appendChild(notify.label);
+            addCancel();
+            controls.push(sel);
+            ui.revert = function () { sel.value = curVal; ui.confirmArmed = false; };
+            sel.addEventListener("change", function () {
+              ui.confirmArmed = false;
+              var oldC = panel.querySelector(".ie-confirm");
+              if (oldC) oldC.remove();
+              if (!sel.value || sel.value === curVal) { sel.value = curVal; return; }
+              var changes = {};
+              if (field === "service") {
+                changes.serviceId = sel.value;
+                (state.services || []).forEach(function (sv) { if (sv.id === sel.value) changes.serviceName = sv.name; });
+              } else if (field === "clinic") changes.clinic = sel.value;
+              else changes.doctor = sel.value;
+              inlineEditSave_(b, changes, notify.cb, ui);
+            });
+            setTimeout(function () { sel.focus(); }, 0);
+          } else if (field === "date") {
+            var dateWrap = document.createElement("span");
+            dateWrap.className = "fr-date-wrap";
+            var dateInput = document.createElement("input");
+            dateInput.type = "text";
+            dateInput.className = "fr-date";
+            dateInput.setAttribute("aria-label", "日期");
+            dateInput.placeholder = "YYYY-MM-DD";
+            dateInput.value = b.date || "";
+            dateWrap.appendChild(dateInput);
+            panel.appendChild(dateWrap);
+            panel.appendChild(notify.label);
+            var saveBtn = document.createElement("button");
+            saveBtn.type = "button";
+            saveBtn.className = "pay-btn ie-save";
+            saveBtn.textContent = "保存";
+            panel.appendChild(saveBtn);
+            addCancel();
+            controls.push(dateInput, saveBtn);
+            ui.revert = function () { dateInput.value = b.date || ""; ui.confirmArmed = false; };
+            function saveDate() {
+              var v = dateInput.value.trim();
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+                warn.textContent = "日期格式不对（YYYY-MM-DD），已还原原值。";
+                warn.classList.remove("hidden");
+                ui.revert();
+                return;
+              }
+              if (v === (b.date || "")) { closeInlineEdit_(); return; }
+              inlineEditSave_(b, { date: v }, notify.cb, ui);
+            }
+            saveBtn.addEventListener("click", saveDate);
+            /* 点开小月历选日即保存（选即改）；手输改完点保存 */
+            dateInput.addEventListener("click", function () { openDatePicker_(dateInput, function () { ui.confirmArmed = false; saveDate(); }); });
+            dateInput.addEventListener("focus", function () { openDatePicker_(dateInput, function () { ui.confirmArmed = false; saveDate(); }); });
+            setTimeout(function () { dateInput.focus(); }, 0);
+          } else if (field === "time") {
+            var origStartMin2 = toMin(b.start);
+            var origEndMin2 = toMin(b.end);
+            var dur2 = (origStartMin2 !== null && origEndMin2 !== null && origEndMin2 > origStartMin2) ? (origEndMin2 - origStartMin2) : 50;
+            var startPair = time12SelectPair(b.start || "", "开始时间");
+            var endPair = time12SelectPair(b.end || (origStartMin2 !== null ? toHHMM(origStartMin2 + dur2) : ""), "结束时间");
+            var dash = document.createElement("span");
+            dash.textContent = "–";
+            panel.appendChild(startPair);
+            panel.appendChild(dash);
+            panel.appendChild(endPair);
+            panel.appendChild(notify.label);
+            var saveBtn2 = document.createElement("button");
+            saveBtn2.type = "button";
+            saveBtn2.className = "pay-btn ie-save";
+            saveBtn2.textContent = "保存";
+            panel.appendChild(saveBtn2);
+            addCancel();
+            controls.push(startPair, endPair, saveBtn2);
+            var manualEnd2 = false;
+            startPair.addEventListener("change", function () {
+              if (manualEnd2) return;
+              var sm = toMin(startPair.value);
+              if (sm !== null) endPair.value = toHHMM(sm + dur2);
+            });
+            endPair.addEventListener("change", function () { manualEnd2 = true; });
+            ui.revert = function () {
+              startPair.value = b.start || "";
+              endPair.value = b.end || "";
+              manualEnd2 = false;
+              ui.confirmArmed = false;
+            };
+            saveBtn2.addEventListener("click", function () {
+              var st = startPair.value, en = endPair.value;
+              var sm2 = toMin(st), em2 = toMin(en);
+              if (!st || !en || sm2 === null || em2 === null || em2 <= sm2) {
+                warn.textContent = "结束时间必须晚于开始时间，已还原原值。";
+                warn.classList.remove("hidden");
+                ui.revert();
+                return;
+              }
+              if (st === (b.start || "") && en === (b.end || "")) { closeInlineEdit_(); return; }
+              var changes = { start: st };
+              if (en !== (b.end || "")) changes.end = en;
+              inlineEditSave_(b, changes, notify.cb, ui);
+            });
+          } else if (field === "name") {
+            var patWrap = document.createElement("span");
+            patWrap.className = "fr-patient-wrap";
+            var patInput = document.createElement("input");
+            patInput.type = "text";
+            patInput.className = "fr-patient-input";
+            patInput.setAttribute("aria-label", "病人");
+            patInput.value = b.name || "";
+            patInput.placeholder = "输入名字换病人";
+            patInput.autocomplete = "off";
+            var patDrop = document.createElement("div");
+            patDrop.className = "fr-patient-drop hidden";
+            patWrap.appendChild(patInput);
+            patWrap.appendChild(patDrop);
+            panel.appendChild(patWrap);
+            panel.appendChild(notify.label);
+            addCancel();
+            controls.push(patInput);
+            ui.revert = function () { patInput.value = b.name || ""; };
+            var patTimer = null, patSeq = 0, patBusy = false;
+            function patHide() { patDrop.classList.add("hidden"); patDrop.innerHTML = ""; }
+            function patChange(mode, account, name, email, phone) {
+              if (patBusy) return;
+              patBusy = true;
+              patHide();
+              patInput.disabled = true;
+              var body = { action: "changeBookingPatient", bookingId: b.bookingId || b.id, mode: mode,
+                sessionToken: getSession(), notify: notify.cb.checked };
+              if (mode === "existing") body.account = account;
+              body.name = name; if (email) body.email = email; if (phone) body.phone = phone;
+              apiPost(body).then(function (r) {
+                patBusy = false;
+                patInput.disabled = false;
+                if (r && r.ok === true) {
+                  var p = r.patient || {};
+                  applyReschedLocal_(b.bookingId || b.id, { name: p.name, phone: p.phone, email: p.email });
+                  var msgs = ["已换为 " + (p.name || name || "") + "。"];
+                  if (r.receiptNameWarning) msgs.push("注意：这单已付费，收据将显示新病人名字。");
+                  if (r.typeMismatch) msgs.push("注意：新病人新老类型与已订服务组不符。");
+                  warn.textContent = msgs.join(" ");
+                  warn.classList.remove("hidden");
+                  refreshAdminData();
+                  setTimeout(function () { closeInlineEdit_(); renderBookings(); }, (r.receiptNameWarning || r.typeMismatch) ? 2500 : 800);
+                } else if (r && r.error === "same_patient") {
+                  warn.textContent = "已经是这位病人，不用换。";
+                  warn.classList.remove("hidden");
+                  ui.revert();
+                } else {
+                  warn.textContent = "换病人失败" + (r && r.error ? "：" + r.error : "，请再试一次。") + "已还原原值。";
+                  warn.classList.remove("hidden");
+                  ui.revert();
+                }
+              }).catch(function () {
+                patBusy = false;
+                patInput.disabled = false;
+                warn.textContent = "网络异常，换病人没有成功，已还原原值。";
+                warn.classList.remove("hidden");
+                ui.revert();
+              });
+            }
+            patInput.addEventListener("input", function () {
+              var q = patInput.value.trim();
+              if (patTimer) clearTimeout(patTimer);
+              if (!q) { patHide(); return; }
+              patTimer = setTimeout(function () {
+                var seq = ++patSeq;
+                apiGet("patientSearch", { q: q, withType: "1", sessionToken: getSession() }).then(function (res) {
+                  if (seq !== patSeq) return;
+                  if (!res || res.ok !== true) { patHide(); return; }
+                  patDrop.innerHTML = "";
+                  (res.patients || []).forEach(function (pt) {
+                    var item = document.createElement("div");
+                    item.className = "fr-patient-item";
+                    var nm = document.createElement("b");
+                    nm.textContent = pt.name || "(无姓名)";
+                    item.appendChild(nm);
+                    var meta = document.createElement("span");
+                    meta.className = "fr-pi-meta";
+                    meta.textContent = [pt.phone || "", pt.email || ""].filter(Boolean).join(" · ");
+                    item.appendChild(meta);
+                    var tag = document.createElement("span");
+                    tag.className = "fr-pi-type";
+                    tag.textContent = pt.patientType === "returning" ? "老病人" : "新病人";
+                    item.appendChild(tag);
+                    item.addEventListener("mousedown", function (ev) {
+                      ev.preventDefault();
+                      patChange("existing", pt.account, pt.name, pt.email, pt.phone);
+                    });
+                    patDrop.appendChild(item);
+                  });
+                  var typed = patInput.value.trim();
+                  if (typed) {
+                    var add = document.createElement("div");
+                    add.className = "fr-patient-item fr-patient-add";
+                    add.textContent = "＋ 添加新病人「" + typed + "」";
+                    add.addEventListener("mousedown", function (ev) {
+                      ev.preventDefault();
+                      patChange("new", null, typed, b.email || "", b.phone || "");
+                    });
+                    patDrop.appendChild(add);
+                  }
+                  patDrop.classList.remove("hidden");
+                }).catch(function () { patHide(); });
+              }, 300);
+            });
+            patInput.addEventListener("blur", function () { setTimeout(patHide, 150); });
+            setTimeout(function () { patInput.focus(); patInput.select(); }, 0);
+          }
+          panel.appendChild(warn);
+          rowDiv.appendChild(panel);
+          var onDoc = function (ev) {
+            if (panel.contains(ev.target)) return;
+            if (chipEl && chipEl.contains(ev.target)) return;
+            closeInlineEdit_(); /* 点外面取消：不发请求、原值不动 */
+          };
+          var onEsc = function (ev) { if (ev.key === "Escape") closeInlineEdit_(); };
+          inlineEditState_ = { panel: panel, chip: chipEl, onDoc: onDoc, onEsc: onEsc };
+          document.addEventListener("click", onDoc, true);
+          document.addEventListener("keydown", onEsc, true);
+          return panel;
+        }
+        /* v171：日列表一行六项 chip（名字/日期/时间/服务/诊所/医生）；可编辑时是按钮、点开原地编辑器，
+           不可编辑（已取消/未到诊/无改约权限）只显示。 */
+        function inlineChips_(rowDiv, b, editable) {
+          var wrap = document.createElement("div");
+          wrap.className = "inline-chips";
+          var items = [
+            ["name", "名字", b.name || ""],
+            ["date", "日期", b.date || ""],
+            ["time", "时间", (b.start || "") + (b.end ? " – " + b.end : "")],
+            ["service", "服务", typeLabel(b.type)],
+            ["clinic", "诊所", CLINIC_LABEL[b.clinic] || b.clinic || ""],
+            ["doctor", "医生", b.doctor || ""]
+          ];
+          items.forEach(function (it) {
+            var chip = document.createElement(editable ? "button" : "span");
+            if (editable) chip.type = "button";
+            chip.className = "inline-chip" + (editable ? "" : " static");
+            chip.dataset.field = it[0];
+            var k = document.createElement("span");
+            k.className = "chip-k";
+            k.textContent = it[1];
+            var v = document.createElement("span");
+            v.className = "chip-v";
+            v.textContent = it[2];
+            chip.appendChild(k);
+            chip.appendChild(v);
+            if (editable) {
+              chip.setAttribute("aria-label", "修改" + it[1]);
+              chip.addEventListener("click", function (ev) {
+                ev.stopPropagation();
+                if (inlineEditState_ && inlineEditState_.chip === chip) { closeInlineEdit_(); return; }
+                openInlineEdit_(rowDiv, b, it[0], chip);
+              });
+            }
+            wrap.appendChild(chip);
+          });
+          return wrap;
         }
         /* ---- Statement 渲染 / 打印 / CSV（只含该病人的单） ---- */
         function renderStatement(out, pt, from, to, rows, totals) {
@@ -10172,6 +10754,8 @@
             });
             div.querySelector(".time").textContent = time;
             div.querySelector(".name").textContent = b.name || "";
+            /* v171：六项 chip 原地改（点行头仍开统一页面；点 chip 在本行下方原位置编辑） */
+            div.appendChild(inlineChips_(div, b, !cancelled && !noshow && canDo("reschedule")));
             list.appendChild(div);
           });
           /* v30：周视图点色块回列表时，渲染完再滚动到那一行 */
@@ -11791,7 +12375,7 @@
           /* v165：中医病历新标签（望闻问切 / 体格检查 / 辨证四方面 / 自动生成三段） */
           intakeSection: "Intake Import (First-Visit Questionnaire)",
           tcmSection: "TCM Examination — Inspection, Listening & Smelling, Inquiry, Palpation",
-          wen: "Listening & smelling — voice / odour", wenzhen: "Inquiry",
+          wen: "Listening & smelling — voice / odour", wenzhen: "Inquiry", complexion: "Complexion （脸色）",
           wenzhenNote: "Inquiry details", examChoice: "Physical examination findings",
           examNote: "Physical examination details", bianzhengSection: "Pattern Differentiation",
           bzQixue: "Qi & blood", bzZangfu: "Zang-fu organs", bzJingluo: "Meridians",
@@ -11837,21 +12421,16 @@
         /* v165：中医病历新选项兜底常量——后端 Version 110 未部署、config noteOptions 缺新组时
            页面不崩；文案以设计 §3.2/§3.3/§3.4 为准，后端下发后以后端为准。 */
         var NOTE_OPTIONS_FALLBACK = {
-          /* v167：闻诊快捷下拉（后端 Version 111 wenOptions 下发前兜底） */
-          wenOptions: ["Normal voice & breathing （声音呼吸正常）", "Weak / low voice （声低气怯）",
-            "Cough / shortness of breath （咳嗽气短）", "Other （其他）"],
-          wenzhen: ["Cold/heat preference (寒热)", "Sweating (汗)", "Sleep (睡眠)",
-            "Appetite & digestion (饮食)", "Bowel & urination (二便)", "Mood / stress (情志)",
-            "Energy / fatigue (精力)", "Thirst (口渴)"],
-          examOptions: ["General appearance & vitals unremarkable (一般情况可)",
-            "Local tenderness on palpation (局部压痛)",
-            "Restricted range of motion (活动受限)",
-            "Muscle tension / spasm (肌紧张/痉挛)", "Other (其他)"],
+          /* v170：下拉扩充兜底（后端 Version 113 下发前与后端一致；望脸色/闻声音+味道/
+             问诊/体格/辨证气血·脏腑证型·经络病症均不再限 4 个） */
+          complexionOptions: ["Normal, rosy complexion (面色红润)", "Pale complexion (面色苍白)", "Sallow / yellowish complexion (面色萎黄)", "Dull / dark complexion (面色晦暗)", "Flushed / red face (面色潮红)", "Bluish-purple complexion or lips (面唇青紫)", "Dark circles under eyes (眼圈发黑)", "Puffy face (面浮肿)", "Other (其他)"],
+          wenOptions: ["Normal voice, breathing & odour (声音呼吸正常、无异味)", "Weak / low voice (声低气怯)", "Loud / forceful voice (声高气粗)", "Hoarse voice (声音嘶哑)", "Cough / shortness of breath (咳嗽气短)", "Wheezing / phlegm sounds in throat (喉中痰鸣)", "Frequent sighing (善太息)", "Odour normal (味道正常)", "Noticeable odour (有味)", "Bad breath (口臭)", "Strong body / sweat odour (汗味重)", "Other (其他)"],
+          wenzhen: ["Cold/heat preference (寒热)", "Sweating (汗)", "Sleep (睡眠)", "Appetite & digestion (饮食)", "Bowel & urination (二便)", "Mood / stress (情志)", "Energy / fatigue (精力)", "Thirst (口渴)", "Pain — location & nature (疼痛部位性质)", "Dizziness / headache (头晕头痛)"],
+          examOptions: ["General appearance & vitals unremarkable (一般情况可)", "Local tenderness on palpation (局部压痛)", "Restricted range of motion (活动受限)", "Muscle tension / spasm (肌紧张/痉挛)", "Local swelling (局部肿胀)", "Muscle weakness (肌力减弱)", "Numbness / reduced sensation (麻木/感觉减退)", "Cold limbs (四肢不温)", "Local redness & warmth (局部红热)", "Other (其他)"],
           bianzheng: {
-            qixue: ["Qi deficiency (气虚)", "Blood deficiency (血虚)", "Qi stagnation (气滞)", "Blood stasis (血瘀)"],
-            zangfu: ["Liver (肝)", "Spleen (脾)", "Kidney (肾)", "Heart (心)"],
-            jingluo: ["Bladder meridian (足太阳膀胱经)", "Gallbladder meridian (足少阳胆经)",
-              "Governing vessel (督脉)", "Ashi / local meridian (阿是/局部经络)"],
+            qixue: ["Qi deficiency (气虚)", "Blood deficiency (血虚)", "Qi stagnation (气滞)", "Blood stasis (血瘀)", "Qi & blood deficiency (气血两虚)", "Qi stagnation with blood stasis (气滞血瘀)", "Qi sinking (气陷)", "Qi counterflow (气逆)", "Blood heat (血热)", "Blood cold (血寒)", "Yin deficiency (阴虚)", "Yang deficiency (阳虚)", "Other (其他)"],
+            zangfu: ["Liver qi stagnation (肝气郁结)", "Liver fire flaring up (肝火上炎)", "Liver yang rising (肝阳上亢)", "Liver-kidney yin deficiency (肝肾阴虚)", "Liver-spleen disharmony (肝郁脾虚)", "Heart-spleen deficiency (心脾两虚)", "Heart-kidney disharmony (心肾不交)", "Heart fire blazing (心火亢盛)", "Spleen-stomach weakness (脾胃虚弱)", "Spleen-kidney yang deficiency (脾肾阳虚)", "Lung qi deficiency (肺气虚)", "Lung yin deficiency (肺阴虚)", "Phlegm-damp obstructing the lung (痰湿阻肺)", "Kidney yang deficiency (肾阳虚)", "Kidney yin deficiency (肾阴虚)", "Other (其他)"],
+            jingluo: ["Bladder meridian (足太阳膀胱经)", "Gallbladder meridian (足少阳胆经)", "Governing vessel (督脉)", "Conception vessel (任脉)", "Stomach meridian (足阳明胃经)", "Large intestine meridian (手阳明大肠经)", "Triple energizer meridian (手少阳三焦经)", "Liver meridian (足厥阴肝经)", "Kidney meridian (足少阴肾经)", "Spleen meridian (足太阴脾经)", "Meridian blockage (经络阻滞)", "Qi & blood obstruction in meridians (经络气血不通)", "Cold-damp obstructing meridians (寒湿痹阻经络)", "Ashi / local meridian (阿是/局部经络)", "Other (其他)"],
             xushi: ["Deficiency (虚证)", "Excess (实证)", "Mixed deficiency-excess (虚实夹杂)",
               "Root deficiency, branch excess (本虚标实)"]
           }
@@ -11861,6 +12440,7 @@
           var bz = o.bianzheng || {};
           return {
             base: o,
+            complexionOptions: (o.complexionOptions && o.complexionOptions.length) ? o.complexionOptions : NOTE_OPTIONS_FALLBACK.complexionOptions,
             wenOptions: (o.wenOptions && o.wenOptions.length) ? o.wenOptions : NOTE_OPTIONS_FALLBACK.wenOptions,
             wenzhen: (o.wenzhen && o.wenzhen.length) ? o.wenzhen : NOTE_OPTIONS_FALLBACK.wenzhen,
             examOptions: (o.examOptions && o.examOptions.length) ? o.examOptions : NOTE_OPTIONS_FALLBACK.examOptions,
@@ -11876,6 +12456,7 @@
         function normalizeDraft_(d) {
           if (!d) return d;
           if (typeof d.wen !== "string") d.wen = d.wen || "";
+          if (typeof d.complexion !== "string") d.complexion = d.complexion || ""; /* v170：望脸色 */
           if (!Array.isArray(d.wenzhen)) d.wenzhen = d.wenzhen ? [d.wenzhen] : [];
           if (typeof d.wenzhenNote !== "string") d.wenzhenNote = d.wenzhenNote || "";
           if (typeof d.exam !== "string") d.exam = d.exam || "";
@@ -11903,7 +12484,7 @@
         function draftTcm_(d) {
           normalizeDraft_(d);
           return {
-            wen: d.wen, wenzhen: d.wenzhen.slice(), wenzhenNote: d.wenzhenNote,
+            wen: d.wen, wenzhen: d.wenzhen.slice(), wenzhenNote: d.wenzhenNote, complexion: d.complexion,
             exam: d.exam, examNote: d.examNote,
             bianzheng: { qixue: d.bianzheng.qixue, zangfu: d.bianzheng.zangfu,
               jingluo: d.bianzheng.jingluo, xushi: d.bianzheng.xushi },
@@ -11915,6 +12496,7 @@
           if (!tcm) return d;
           if (typeof tcm === "string") { try { tcm = JSON.parse(tcm || "{}"); } catch (e) { tcm = {}; } }
           d.wen = tcm.wen || "";
+          d.complexion = tcm.complexion || ""; /* v170 */
           d.wenzhen = Array.isArray(tcm.wenzhen) ? tcm.wenzhen.slice() : [];
           d.wenzhenNote = tcm.wenzhenNote || "";
           d.exam = tcm.exam || "";
@@ -11929,31 +12511,83 @@
         }
         /* v165：自动生成三段（前端模板拼接，不接外部 AI）——按辨证四方面 + 主诉关键词 +
            cautionsHints 安全标记拼治疗方案 / 注意事项 / 日常保养。 */
+        /* v170：辨证→治法/穴位/保养映射（随下拉扩充；每证型主要穴 2-3 个、方案一句话；
+           匹配按英文子串、具体证型在前，旧值如脏腑 Liver (肝) 走通用兜底行） */
+        var BZ_QIXUE_MAP = [
+          ["Qi & blood deficiency", "Tonify qi, nourish blood and support the middle jiao.", ["Zusanli (ST36, 足三里)", "Qihai (CV6, 气海)", "Sanyinjiao (SP6, 三阴交)"], "Prioritize sleep and regular nourishing meals; build activity up gradually."],
+          ["Qi stagnation with blood stasis", "Regulate qi, invigorate blood and relieve pain.", ["Taichong (LV3, 太冲)", "Xuehai (SP10, 血海)", "Hegu (LI4, 合谷)"], "Keep gently active, keep the affected area warm, and avoid prolonged sitting."],
+          ["Qi deficiency", "Tonify qi and support the middle jiao.", ["Zusanli (ST36, 足三里)", "Qihai (CV6, 气海)"], "Prioritize sleep and rest, eat warm regular meals, and build activity up gradually without overexertion."],
+          ["Blood deficiency", "Nourish blood and calm the spirit.", ["Xuehai (SP10, 血海)", "Sanyinjiao (SP6, 三阴交)"], "Prioritize sleep, eat regular nourishing meals (including iron-rich foods if appropriate), and avoid overwork."],
+          ["Qi stagnation", "Soothe the liver, regulate qi and relieve stagnation.", ["Taichong (LV3, 太冲)", "Hegu (LI4, 合谷)"], "Keep a regular routine, take daily walks and gentle stretching, and use slow breathing to ease stress and mood tension."],
+          ["Blood stasis", "Invigorate blood, resolve stasis and relieve pain.", ["Xuehai (SP10, 血海)", "Sanyinjiao (SP6, 三阴交)"], "Keep the affected area warm, use warm compresses if helpful, and stay gently active to promote circulation; avoid prolonged sitting."],
+          ["Qi sinking", "Tonify and raise qi, support the middle jiao.", ["Baihui (DU20, 百会)", "Zusanli (ST36, 足三里)", "Qihai (CV6, 气海)"], "Rest adequately and avoid heavy lifting and prolonged standing."],
+          ["Qi counterflow", "Regulate qi and direct counterflow downward.", ["Neiguan (PC6, 内关)", "Taichong (LV3, 太冲)", "Zusanli (ST36, 足三里)"], "Eat smaller regular meals, avoid eating when upset, and practice slow breathing."],
+          ["Blood heat", "Clear heat, cool blood and stop bleeding as indicated.", ["Quchi (LI11, 曲池)", "Xuehai (SP10, 血海)", "Hegu (LI4, 合谷)"], "Avoid spicy food and alcohol; keep cool and rest."],
+          ["Blood cold", "Warm the meridians, dispel cold and nourish blood.", ["Guanyuan (CV4, 关元)", "Sanyinjiao (SP6, 三阴交)", "Zusanli (ST36, 足三里)"], "Keep warm, especially the lower abdomen and feet; warm compresses may help."],
+          ["Yin deficiency", "Nourish yin and clear deficiency heat.", ["Taixi (KI3, 太溪)", "Sanyinjiao (SP6, 三阴交)", "Zhaohai (KI6, 照海)"], "Avoid staying up late and excess spicy food; keep a regular sleep schedule."],
+          ["Yang deficiency", "Warm and tonify yang.", ["Mingmen (DU4, 命门)", "Guanyuan (CV4, 关元)", "Zusanli (ST36, 足三里)"], "Keep warm, avoid cold food and drink, and get gentle morning exercise."]
+        ];
+        var BZ_ZANGFU_MAP = [
+          ["Liver-kidney yin deficiency", "Nourish liver and kidney yin and clear deficiency heat.", ["Taixi (KI3, 太溪)", "Sanyinjiao (SP6, 三阴交)", "Ganshu (BL18, 肝俞)"], "Avoid staying up late and alcohol excess; gentle exercise such as walking or tai chi."],
+          ["Liver-spleen disharmony", "Soothe the liver, strengthen the spleen and harmonize liver and spleen.", ["Taichong (LV3, 太冲)", "Taibai (SP3, 太白)", "Zusanli (ST36, 足三里)"], "Regular meals and sleep; gentle daily exercise to ease mood tension."],
+          ["Liver qi stagnation", "Soothe the liver and regulate qi.", ["Taichong (LV3, 太冲)", "Qimen (LV14, 期门)", "Neiguan (PC6, 内关)"], "Avoid alcohol excess and late nights; gentle exercise such as walking or tai chi helps liver qi flow."],
+          ["Liver fire", "Clear liver fire and drain excess.", ["Taichong (LV3, 太冲)", "Xingjian (LV2, 行间)", "Fengchi (GB20, 风池)"], "Avoid spicy food, alcohol and staying up late; keep calm and cool."],
+          ["Liver yang rising", "Calm the liver, subdue yang and nourish yin as indicated.", ["Taichong (LV3, 太冲)", "Fengchi (GB20, 风池)", "Taixi (KI3, 太溪)"], "Avoid late nights and emotional overexertion; monitor blood pressure."],
+          ["Heart-spleen deficiency", "Tonify heart and spleen, nourish blood and calm the spirit.", ["Shenmen (HT7, 神门)", "Sanyinjiao (SP6, 三阴交)", "Zusanli (ST36, 足三里)"], "Regular sleep and warm nourishing meals; avoid overthinking before bed."],
+          ["Heart-kidney disharmony", "Nourish kidney yin, clear heart fire and restore heart-kidney communication.", ["Shenmen (HT7, 神门)", "Taixi (KI3, 太溪)", "Neiguan (PC6, 内关)"], "Keep a calm evening routine, limit caffeine and screens before bed."],
+          ["Heart fire", "Clear heart fire and calm the spirit.", ["Shenmen (HT7, 神门)", "Shaofu (HT8, 少府)", "Neiguan (PC6, 内关)"], "Avoid spicy food, caffeine excess and late nights."],
+          ["Spleen-kidney yang deficiency", "Warm and tonify spleen and kidney yang.", ["Mingmen (DU4, 命门)", "Shenshu (BL23, 肾俞)", "Zusanli (ST36, 足三里)"], "Keep the lower back, abdomen and feet warm; eat warm cooked food."],
+          ["Spleen-stomach weakness", "Strengthen the spleen, harmonize the stomach and resolve dampness.", ["Zusanli (ST36, 足三里)", "Taibai (SP3, 太白)", "Yinlingquan (SP9, 阴陵泉)"], "Eat warm, cooked, easy-to-digest foods and avoid excess cold, raw or greasy food."],
+          ["Phlegm-damp obstructing the lung", "Resolve phlegm-damp, restore lung dispersing and support lung qi.", ["Fenglong (ST40, 丰隆)", "Taiyuan (LU9, 太渊)", "Yinlingquan (SP9, 阴陵泉)"], "Avoid greasy and sweet food; keep warm and gently active."],
+          ["Lung qi deficiency", "Tonify lung qi and support defensive qi.", ["Taiyuan (LU9, 太渊)", "Zusanli (ST36, 足三里)", "Feishu (BL13, 肺俞)"], "Keep warm, avoid catching cold, and practice gentle breathing exercise."],
+          ["Lung yin deficiency", "Nourish lung yin and moisten dryness.", ["Taiyuan (LU9, 太渊)", "Zhaohai (KI6, 照海)", "Feishu (BL13, 肺俞)"], "Avoid smoking, spicy food and dry air; sip warm water regularly."],
+          ["Kidney yang deficiency", "Warm and tonify kidney yang.", ["Shenshu (BL23, 肾俞)", "Mingmen (DU4, 命门)", "Taixi (KI3, 太溪)"], "Keep the lower back and feet warm, avoid staying up late, and pace heavy lifting."],
+          ["Kidney yin deficiency", "Nourish kidney yin and clear deficiency heat.", ["Taixi (KI3, 太溪)", "Shenshu (BL23, 肾俞)", "Sanyinjiao (SP6, 三阴交)"], "Avoid staying up late; keep a regular sleep schedule."],
+          ["Liver", "Focus on the liver: course liver qi and harmonize the liver and spleen as indicated.", ["Taichong (LV3, 太冲)", "Qimen (LV14, 期门)"], "Avoid alcohol excess and late nights; gentle exercise such as walking or tai chi helps liver qi flow."],
+          ["Spleen", "Focus on the spleen: strengthen the spleen and resolve dampness.", ["Taibai (SP3, 太白)", "Yinlingquan (SP9, 阴陵泉)"], "Eat warm, cooked, easy-to-digest foods and avoid excess cold, raw or greasy food."],
+          ["Kidney", "Focus on the kidney: tonify kidney qi / yin / yang as indicated and support the lower back and knees.", ["Taixi (KI3, 太溪)", "Shenshu (BL23, 肾俞)"], "Keep the lower back and feet warm, avoid staying up late, and pace heavy lifting."],
+          ["Heart", "Focus on the heart: nourish heart blood and calm the spirit to support sleep.", ["Shenmen (HT7, 神门)", "Neiguan (PC6, 内关)"], "Keep a calm evening routine, limit caffeine and screens before bed, and aim for regular sleep hours."],
+          ["Lung", "Focus on the lung: support lung qi and its dispersing/descending as indicated.", ["Taiyuan (LU9, 太渊)", "Feishu (BL13, 肺俞)"], "Keep warm and avoid catching cold; gentle breathing exercise."]
+        ];
+        var BZ_JINGLUO_MAP = [
+          ["Bladder", "Select points along the foot taiyang bladder meridian (back-shu and local points as indicated).", ["Weizhong (BL40, 委中)", "Kunlun (BL60, 昆仑)"]],
+          ["Gallbladder", "Select points along the foot shaoyang gallbladder meridian (lateral body / hip / leg points as indicated).", ["Yanglingquan (GB34, 阳陵泉)", "Fengchi (GB20, 风池)"]],
+          ["Governing", "Select points along the governing vessel (Du mai) to support yang and the spine.", ["Baihui (DU20, 百会)", "Mingmen (DU4, 命门)"]],
+          ["Conception", "Select points along the conception vessel (Ren mai) to nourish yin and support the lower abdomen.", ["Guanyuan (CV4, 关元)", "Qihai (CV6, 气海)", "Zhongwan (CV12, 中脘)"]],
+          ["Stomach meridian", "Select points along the foot yangming stomach meridian (face / abdomen / front leg points as indicated).", ["Zusanli (ST36, 足三里)", "Neiting (ST44, 内庭)", "Hegu (LI4, 合谷)"]],
+          ["Large intestine", "Select points along the hand yangming large intestine meridian (face / neck / arm points as indicated).", ["Hegu (LI4, 合谷)", "Quchi (LI11, 曲池)"]],
+          ["Triple energizer", "Select points along the hand shaoyang triple energizer meridian (ear / temple / lateral arm points as indicated).", ["Waiguan (TE5, 外关)", "Zhongzhu (TE3, 中渚)", "Fengchi (GB20, 风池)"]],
+          ["Liver meridian", "Select points along the foot jueyin liver meridian (groin / flank / inner leg points as indicated).", ["Taichong (LV3, 太冲)", "Qimen (LV14, 期门)"]],
+          ["Kidney meridian", "Select points along the foot shaoyin kidney meridian (sole / inner ankle / lower abdomen points as indicated).", ["Taixi (KI3, 太溪)", "Zhaohai (KI6, 照海)"]],
+          ["Spleen meridian", "Select points along the foot taiyin spleen meridian (inner leg / abdomen points as indicated).", ["Sanyinjiao (SP6, 三阴交)", "Yinlingquan (SP9, 阴陵泉)"]],
+          ["Meridian blockage", "Unblock the meridians, move qi and blood and relieve pain.", ["Hegu (LI4, 合谷)", "Taichong (LV3, 太冲)", "Ashi points (阿是穴)"]],
+          ["obstruction in meridians", "Promote qi and blood flow in the meridians and relieve stagnation.", ["Hegu (LI4, 合谷)", "Xuehai (SP10, 血海)", "Ashi points (阿是穴)"]],
+          ["Cold-damp obstructing", "Dispel cold-damp, warm the meridians and relieve bi pain.", ["Zusanli (ST36, 足三里)", "Yinlingquan (SP9, 阴陵泉)", "Ashi points (阿是穴)"]],
+          ["Ashi", "Use ashi (tender) points and local meridian points around the affected area.", ["Ashi points (阿是穴)"]]
+        ];
+        function bzMatch_(map, value) {
+          var v = String(value || "");
+          for (var i = 0; i < map.length; i++) if (v.indexOf(map[i][0]) >= 0) return map[i];
+          return null;
+        }
         function generateTcmTexts_(d) {
           normalizeDraft_(d);
           var bz = d.bianzheng;
           function has(v, en) { return String(v || "").indexOf(en) >= 0; }
           var plan = [], cautions = [], selfCare = [];
-          /* 气血治法句 */
-          if (has(bz.qixue, "Qi deficiency")) plan.push("Tonify qi and support the middle jiao.");
-          else if (has(bz.qixue, "Blood deficiency")) plan.push("Nourish blood and calm the spirit.");
-          else if (has(bz.qixue, "Qi stagnation")) plan.push("Soothe the liver, regulate qi and relieve stagnation.");
-          else if (has(bz.qixue, "Blood stasis")) plan.push("Invigorate blood, resolve stasis and relieve pain.");
-          /* 脏腑治法句 */
-          if (has(bz.zangfu, "Liver")) plan.push("Focus on the liver: course liver qi and harmonize the liver and spleen as indicated.");
-          else if (has(bz.zangfu, "Spleen")) plan.push("Focus on the spleen: strengthen the spleen and resolve dampness.");
-          else if (has(bz.zangfu, "Kidney")) plan.push("Focus on the kidney: tonify kidney qi / yin / yang as indicated and support the lower back and knees.");
-          else if (has(bz.zangfu, "Heart")) plan.push("Focus on the heart: nourish heart blood and calm the spirit to support sleep.");
+          /* 气血 + 脏腑治法句（v170 映射表） */
+          var qx = bzMatch_(BZ_QIXUE_MAP, bz.qixue);
+          if (qx) plan.push(qx[1]);
+          var zf = bzMatch_(BZ_ZANGFU_MAP, bz.zangfu);
+          if (zf) plan.push(zf[1]);
           /* 虚实治法句 */
           if (has(bz.xushi, "Root deficiency")) plan.push("Treat the root deficiency while addressing the branch excess; tonify and drain in balance.");
           else if (has(bz.xushi, "Mixed")) plan.push("Mixed deficiency and excess: tonify what is deficient and drain what is excessive, in balance.");
           else if (has(bz.xushi, "Deficiency")) plan.push("Deficiency pattern: use tonifying technique and avoid over-draining.");
           else if (has(bz.xushi, "Excess")) plan.push("Excess pattern: use draining / reducing technique to clear the excess.");
-          /* 经络取穴提示 */
-          if (has(bz.jingluo, "Bladder")) plan.push("Select points along the foot taiyang bladder meridian (back-shu and local points as indicated).");
-          else if (has(bz.jingluo, "Gallbladder")) plan.push("Select points along the foot shaoyang gallbladder meridian (lateral body / hip / leg points as indicated).");
-          else if (has(bz.jingluo, "Governing")) plan.push("Select points along the governing vessel (Du mai) to support yang and the spine.");
-          else if (has(bz.jingluo, "Ashi")) plan.push("Use ashi (tender) points and local meridian points around the affected area.");
+          /* 经络取穴提示（v170 映射表） */
+          var jl = bzMatch_(BZ_JINGLUO_MAP, bz.jingluo);
+          if (jl) plan.push(jl[1]);
           /* 主诉关键词疗程句 */
           var complaint = String(d.complaint || d.changeDetail || "").toLowerCase();
           if (/pain|ache|sore|stiff|back|neck|shoulder|knee|hip|headache|migraine/.test(complaint)) {
@@ -11976,14 +12610,8 @@
           if (hint("heart")) cautions.push("Heart condition: use gentle stimulation, monitor how the patient feels throughout, and stop treatment if chest discomfort, palpitations or breathlessness occur.");
           if (hint("epilepsy")) cautions.push("Epilepsy: avoid strong stimulation, keep the patient supervised during treatment, and be prepared to stop and assist if a seizure occurs.");
           /* 日常保养：按证保养句 + 通用句 */
-          if (has(bz.qixue, "Qi stagnation")) selfCare.push("Keep a regular routine, take daily walks and gentle stretching, and use slow breathing to ease stress and mood tension.");
-          else if (has(bz.qixue, "Blood stasis")) selfCare.push("Keep the affected area warm, use warm compresses if helpful, and stay gently active to promote circulation; avoid prolonged sitting.");
-          else if (has(bz.qixue, "Qi deficiency")) selfCare.push("Prioritize sleep and rest, eat warm regular meals, and build activity up gradually without overexertion.");
-          else if (has(bz.qixue, "Blood deficiency")) selfCare.push("Prioritize sleep, eat regular nourishing meals (including iron-rich foods if appropriate), and avoid overwork.");
-          if (has(bz.zangfu, "Spleen")) selfCare.push("Eat warm, cooked, easy-to-digest foods and avoid excess cold, raw or greasy food.");
-          else if (has(bz.zangfu, "Kidney")) selfCare.push("Keep the lower back and feet warm, avoid staying up late, and pace heavy lifting.");
-          else if (has(bz.zangfu, "Liver")) selfCare.push("Avoid alcohol excess and late nights; gentle exercise such as walking or tai chi helps liver qi flow.");
-          else if (has(bz.zangfu, "Heart")) selfCare.push("Keep a calm evening routine, limit caffeine and screens before bed, and aim for regular sleep hours.");
+          if (qx && qx[3]) selfCare.push(qx[3]);
+          if (zf && zf[3]) selfCare.push(zf[3]);
           selfCare.push("Keep warm and sleep regularly.");
           return { plan: plan.join(" "), cautions: cautions.join(" "), selfCare: selfCare.join(" ") };
         }
@@ -12005,20 +12633,10 @@
         function generatePoints_(d) {
           normalizeDraft_(d);
           var bz = d.bianzheng, pts = [];
-          function add(list) { list.forEach(function (x) { if (pts.indexOf(x) < 0) pts.push(x); }); }
-          function has(v, en) { return String(v || "").indexOf(en) >= 0; }
-          if (has(bz.qixue, "Qi deficiency")) add(["Zusanli (ST36, 足三里)", "Qihai (CV6, 气海)"]);
-          else if (has(bz.qixue, "Blood deficiency")) add(["Xuehai (SP10, 血海)", "Sanyinjiao (SP6, 三阴交)"]);
-          else if (has(bz.qixue, "Qi stagnation")) add(["Taichong (LV3, 太冲)", "Hegu (LI4, 合谷)"]);
-          else if (has(bz.qixue, "Blood stasis")) add(["Xuehai (SP10, 血海)", "Sanyinjiao (SP6, 三阴交)"]);
-          if (has(bz.zangfu, "Liver")) add(["Taichong (LV3, 太冲)", "Qimen (LV14, 期门)"]);
-          else if (has(bz.zangfu, "Spleen")) add(["Taibai (SP3, 太白)", "Yinlingquan (SP9, 阴陵泉)"]);
-          else if (has(bz.zangfu, "Kidney")) add(["Taixi (KI3, 太溪)", "Shenshu (BL23, 肾俞)"]);
-          else if (has(bz.zangfu, "Heart")) add(["Shenmen (HT7, 神门)", "Neiguan (PC6, 内关)"]);
-          if (has(bz.jingluo, "Bladder")) add(["Weizhong (BL40, 委中)", "Kunlun (BL60, 昆仑)"]);
-          else if (has(bz.jingluo, "Gallbladder")) add(["Yanglingquan (GB34, 阳陵泉)", "Fengchi (GB20, 风池)"]);
-          else if (has(bz.jingluo, "Governing")) add(["Baihui (DU20, 百会)", "Mingmen (DU4, 命门)"]);
-          else if (has(bz.jingluo, "Ashi")) add(["Ashi points (阿是穴)"]);
+          function add(list) { (list || []).forEach(function (x) { if (pts.indexOf(x) < 0) pts.push(x); }); }
+          var qx = bzMatch_(BZ_QIXUE_MAP, bz.qixue); if (qx) add(qx[2]);
+          var zf = bzMatch_(BZ_ZANGFU_MAP, bz.zangfu); if (zf) add(zf[2]);
+          var jl = bzMatch_(BZ_JINGLUO_MAP, bz.jingluo); if (jl) add(jl[2]);
           return pts.join("; ");
         }
         /* v165：自动填入——文本域为空或仍等于上次 auto 原文才填，手改过的不覆盖。
@@ -12098,6 +12716,10 @@
           /* v167：note-select 自适应宽度（CSS fit-content/field-sizing，max-width:100%） */
           var h = '<div class="field"><label for="' + id + '">' + escHtml(label) + '</label><select class="note-select" id="' + id + '">';
           if (emptyLabel) h += '<option value="">' + escHtml(emptyLabel) + "</option>";
+          /* v170：旧病历已存值不在新选项里（如脏腑=肝）时补一个选项保留，不丢不改 */
+          if (selected && options.indexOf(selected) < 0) {
+            h += '<option value="' + escAttr(selected) + '" selected>' + escHtml(selected) + "</option>";
+          }
           options.forEach(function (opt) {
             h += '<option value="' + escAttr(opt) + '"' + (opt === selected ? " selected" : "") + ">" + escHtml(opt) + "</option>";
           });
@@ -12133,7 +12755,7 @@
             side: "", retention: "", needleCount: "", gauge: "", response: "", adverse: [],
             plan: "", progress: "", functionStatus: "", concerns: "", selfCare: [],
             /* v165：中医病历新字段（望闻问切/体格/辨证四方面/注意事项/自动生成原文） */
-            wen: "", wenzhen: [], wenzhenNote: "", exam: "", examNote: "",
+            wen: "", wenzhen: [], wenzhenNote: "", complexion: "", exam: "", examNote: "",
             bianzheng: { qixue: "", zangfu: "", jingluo: "", xushi: "" },
             cautions: "", cautionsHints: [], selfCareText: "", diagnosis: "", /* v167 */
             autoGen: { plan: "", cautions: "", selfCare: "", diagnosis: "", points: "" },
@@ -12323,6 +12945,7 @@
           var s = "";
           s += '<div class="note-sec">' + escHtml(noteLabel("tcmSection")) + '</div>';
           s += '<div class="note-subsec">' + escHtml(noteLabel("wangSection")) + '</div>';
+          s += selectHtml("nf-complexion", noteLabel("complexion"), no.complexionOptions, d.complexion, "— Select —"); /* v170：望加脸色 */
           s += checkGroupHtml("tongueBody", noteLabel("tongueBody"), o.tongueBody || [], d.tongueBody);
           s += checkGroupHtml("tongueCoating", noteLabel("tongueCoating"), o.tongueCoating || [], d.tongueCoating);
           s += selectHtml("nf-sublingual", noteLabel("sublingual"), o.sublingualVeins || [], d.sublingual, "— Select —");
@@ -12443,6 +13066,7 @@
           d.pulseNote = val("nf-pulse-note");
           /* v165：旧 pattern 勾选组退役、只读显示——保存时保留旧值不丢 */
           d.pattern = checkedIf("pattern", d.pattern);
+          d.complexion = valIf("nf-complexion", d.complexion); /* v170 */
           d.wen = valIf("nf-wen", d.wen);
           d.wenzhen = checkedIf("wenzhen", d.wenzhen);
           d.wenzhenNote = valIf("nf-wenzhen-note", d.wenzhenNote);
@@ -12863,6 +13487,7 @@
           var tongue = d.tongueBody.concat(d.tongueCoating);
           if (tongue.length) tcmLines.push(noteLabel("tongue") + ": " + tongue.join("; "));
           if (d.sublingual) tcmLines.push(noteLabel("sublingual") + ": " + d.sublingual);
+          if (d.complexion) tcmLines.push(noteLabel("complexion") + ": " + d.complexion); /* v170 */
           if (d.wen) tcmLines.push(noteLabel("wen") + ": " + d.wen);
           if (d.wenzhen.length) tcmLines.push(noteLabel("wenzhen") + ": " + d.wenzhen.join("; "));
           if (d.wenzhenNote) tcmLines.push(noteLabel("wenzhenNote") + ": " + d.wenzhenNote);
