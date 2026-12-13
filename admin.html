@@ -3726,27 +3726,30 @@
           var sorted = rows.slice().sort(function (a, b) {
             return (toMin(a.start) - toMin(b.start)) || (toMin(a.end) - toMin(b.end));
           });
-          var colEnd = [];
-          var colCount = [];
+          var colEnd = {};
+          var colCount = {};
           var placed = [];
           sorted.forEach(function (b) {
             var s = toMin(b.start), e = toMin(b.end);
             if (s === null) { s = 0; e = 0; }
             if (e === null || e <= s) e = s + 30;
+            var clinicRooms = (typeof ROOMS_BY_CLINIC !== "undefined" && ROOMS_BY_CLINIC[b.clinic]) || rooms;
+            var key = b.clinic || "";
+            if (!colEnd[key]) { colEnd[key] = []; colCount[key] = []; }
             var col = -1;
-            for (var c = 0; c < rooms; c++) {
-              if (colEnd[c] === undefined || colEnd[c] <= s) {
-                if (col < 0 || (colCount[c] || 0) < (colCount[col] || 0)) col = c;
+            for (var c = 0; c < clinicRooms; c++) {
+              if (colEnd[key][c] === undefined || colEnd[key][c] <= s) {
+                if (col < 0 || (colCount[key][c] || 0) < (colCount[key][col] || 0)) col = c;
               }
             }
-            if (col < 0) col = rooms - 1;
-            colCount[col] = (colCount[col] || 0) + 1;
-            colEnd[col] = Math.max(colEnd[col] || 0, e);
-            placed.push({ b: b, col: col, start: s, end: e, share: 0, shareTotal: 1 });
+            if (col < 0) col = clinicRooms - 1;
+            colCount[key][col] = (colCount[key][col] || 0) + 1;
+            colEnd[key][col] = Math.max(colEnd[key][col] || 0, e);
+            placed.push({ b: b, col: col, roomsUsed: clinicRooms, start: s, end: e, share: 0, shareTotal: 1 });
           });
           /* 同一列里仍重叠的块（只可能发生在兜底挤列时）并排平分该列 */
           var byCol = {};
-          placed.forEach(function (p) { (byCol[p.col] = byCol[p.col] || []).push(p); });
+          placed.forEach(function (p) { var k = (p.b.clinic || "") + ":" + p.col; (byCol[k] = byCol[k] || []).push(p); });
           Object.keys(byCol).forEach(function (c) {
             var arr = byCol[c].slice().sort(function (x, y) { return x.start - y.start; });
             var group = [], groupEnd = -1;
@@ -5347,8 +5350,8 @@
             var btop = Math.round((vs - CAL_GRID_START_MIN) * CAL_PX_MIN) + 1;
             var bh = Math.max(Math.round((ve - vs) * CAL_PX_MIN) - 2, 20);
             var base = "(100% - " + CAL_GUTTER + "px)";
-            var colLeft = "(" + CAL_GUTTER + "px + " + base + " * " + p.col + " / " + rooms + ")";
-            var colW = "(" + base + " / " + rooms + ")";
+            var colLeft = "(" + CAL_GUTTER + "px + " + base + " * " + p.col + " / " + p.roomsUsed + ")";
+            var colW = "(" + base + " / " + p.roomsUsed + ")";
             block.style.top = btop + "px";
             block.style.height = bh + "px";
             block.style.left = "calc(" + colLeft + " + " + colW + " * " + p.share + " / " + p.shareTotal + " + 2px)";
@@ -5652,8 +5655,8 @@
               var bh = Math.max(Math.round((ve - vs) * WEEK_PX_MIN) - 2, 20);
               block.style.top = Math.max(btop, 1) + "px";
               block.style.height = bh + "px";
-              block.style.left = "calc(100% * " + p.col + " / " + rooms + " + 100% / " + rooms + " * " + p.share + " / " + p.shareTotal + " + 2px)";
-              block.style.width = "calc(100% / " + rooms + " / " + p.shareTotal + " - 4px)";
+              block.style.left = "calc(100% * " + p.col + " / " + p.roomsUsed + " + 100% / " + p.roomsUsed + " * " + p.share + " / " + p.shareTotal + " + 2px)";
+              block.style.width = "calc(100% / " + p.roomsUsed + " / " + p.shareTotal + " - 4px)";
               var nm = document.createElement("span");
               nm.className = "nm";
               nm.dataset.field = "name";
