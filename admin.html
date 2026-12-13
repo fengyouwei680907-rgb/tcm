@@ -12515,28 +12515,47 @@
               (p.account || "") !== (src.account || "");
           });
           if (!cands.length) { showError("当前列表里没有同名的另一条记录。请先搜索这个姓名，让同名记录都显示出来再合并。"); return; }
-          var lines = cands.map(function (p, i) {
-            return (i + 1) + ". " + p.name + (p.account ? "（账号 " + p.account + "）" : "") +
-              " 来诊 " + (p.totalVisits != null ? p.totalVisits : (p.visits || 0)) + " 次" +
-              (p.phone ? " · " + p.phone : "") + (p.email ? " · " + p.email : "");
+          /* v188：不用 window.prompt/confirm（内嵌浏览器会拦截），改页面内弹窗 */
+          var ov = document.createElement("div");
+          ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;";
+          var box = document.createElement("div");
+          box.style.cssText = "background:#fff;color:#111;border-radius:12px;padding:18px;max-width:420px;width:100%;";
+          var h = document.createElement("div");
+          h.style.cssText = "font-weight:700;margin-bottom:8px;";
+          h.textContent = "把「" + src.name + (src.account ? "（账号 " + src.account + "）" : "") + "」合并到哪条主记录？";
+          box.appendChild(h);
+          var note = document.createElement("div");
+          note.style.cssText = "font-size:13px;margin-bottom:12px;";
+          note.textContent = "被合并记录的预约、表单、病历改挂到主记录，资料只填空不覆盖，被合并记录删除。此操作不可撤销。";
+          box.appendChild(note);
+          cands.forEach(function (tgt) {
+            var b = document.createElement("button");
+            b.type = "button"; b.className = "pay-btn";
+            b.style.cssText = "display:block;width:100%;margin-bottom:8px;text-align:left;";
+            b.textContent = tgt.name + (tgt.account ? "（账号 " + tgt.account + "）" : "") +
+              " 来诊 " + (tgt.totalVisits != null ? tgt.totalVisits : (tgt.visits || 0)) + " 次" +
+              (tgt.phone ? " · " + tgt.phone : "") + (tgt.email ? " · " + tgt.email : "");
+            b.addEventListener("click", function () {
+              b.disabled = true; b.textContent = "合并中…";
+              apiPost({ action: "mergePatients", sessionToken: getSession(),
+                sourceAccount: src.account || "", targetAccount: tgt.account || "",
+                sourceName: src.name || "", sourceEmail: src.email || "", sourcePhone: src.phone || "",
+                targetName: tgt.name || "", targetEmail: tgt.email || "", targetPhone: tgt.phone || "" },
+                0, function () {}).then(function (res) {
+                document.body.removeChild(ov);
+                if (!res || !res.ok) { handleAdminError(res, "合并失败"); return; }
+                pdbCache = {}; loadPatientDb(true);
+                showError("合并完成。");
+              }).catch(function () { document.body.removeChild(ov); showError("网络异常，合并没有完成，请再试一次。"); });
+            });
+            box.appendChild(b);
           });
-          var pick = window.prompt("把「" + src.name + (src.account ? "（账号 " + src.account + "）" : "") +
-            "」合并到哪条主记录？输入序号：\n" + lines.join("\n"), "1");
-          if (pick === null) return;
-          var tgt = cands[parseInt(pick, 10) - 1];
-          if (!tgt) { showError("序号不对，合并已取消。"); return; }
-          if (!window.confirm("确认合并？\n\n被合并：" + src.name + (src.account ? "（账号 " + src.account + "）" : "") +
-              "\n主记录：" + tgt.name + (tgt.account ? "（账号 " + tgt.account + "）" : "") +
-              "\n\n被合并记录的预约、表单、病历改挂到主记录，资料只填空不覆盖，被合并记录删除。此操作不可撤销。")) return;
-          apiPost({ action: "mergePatients", sessionToken: getSession(),
-            sourceAccount: src.account || "", targetAccount: tgt.account || "",
-            sourceName: src.name || "", sourceEmail: src.email || "", sourcePhone: src.phone || "",
-            targetName: tgt.name || "", targetEmail: tgt.email || "", targetPhone: tgt.phone || "" },
-            0, function () {}).then(function (res) {
-            if (!res || !res.ok) { handleAdminError(res, "合并失败"); return; }
-            pdbCache = {}; loadPatientDb(true);
-            showError("合并完成。");
-          }).catch(function () { showError("网络异常，合并没有完成，请再试一次。"); });
+          var cancel = document.createElement("button");
+          cancel.type = "button"; cancel.className = "pay-btn"; cancel.textContent = "取消";
+          cancel.addEventListener("click", function () { document.body.removeChild(ov); });
+          box.appendChild(cancel);
+          ov.appendChild(box);
+          document.body.appendChild(ov);
         }
         /* ---------- v101：删除病人（仅管理者） ----------
            列表“操作”列与详情页“删除这位病人”都进这里：先调 deletePatientPreview 填确认框，
