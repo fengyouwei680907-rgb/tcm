@@ -8809,14 +8809,24 @@
                先本地查同诊所同日时间重叠，立刻显示冲突警告并武装确认，不等后端往返；
                再点一次才带 confirm 发后端。无本地重叠照常保存。 */
             if (!confirmArmed) {
+              /* v185（用户 2026-12-12 定）：占位口径——普通服务/assessment London 占20分钟、
+                 Goderich 占30分钟，extended 双倍（40/60）；色块实际时长不算冲突。
+                 房间没满不警告；同开始时间已有病人或重叠占位数达到房间数才警告。 */
+              var occBase = (newClinic === "Goderich") ? 30 : 20;
+              var occOf = function (typeName) { return /extended/i.test(typeName || "") ? occBase * 2 : occBase; };
+              var myOccEnd = startMin + occOf(newServiceName || orig.serviceName);
               var overlaps = (state.bookings || []).filter(function (x) {
                 if ((x.bookingId || x.id) === (b.bookingId || b.id)) return false;
                 if (x.date !== date || x.clinic !== newClinic) return false;
                 if (isCancelledAppt(x)) return false;
-                var xs = toMin(x.start), xe = toMin(x.end);
-                return xs !== null && xe !== null && xs < endMin && startMin < xe;
+                var xs = toMin(x.start);
+                if (xs === null) return false;
+                var xe = xs + occOf(x.type);
+                return xs < myOccEnd && startMin < xe;
               });
-              if (overlaps.length) {
+              var roomCap = (newClinic === "Goderich") ? 2 : 3;
+              var sameStart = overlaps.some(function (x) { return toMin(x.start) === startMin; });
+              if (sameStart || overlaps.length >= roomCap) {
                 var f0 = overlaps[0];
                 warn.textContent = "与 " + (f0.date || "") + " " + (f0.start || "") + (f0.end ? "–" + f0.end : "") + " " + (f0.name || "") + " 的预约时间重叠" + (overlaps.length > 1 ? "，等 " + overlaps.length + " 单" : "") + "，是否继续？";
                 warn.classList.remove("hidden");
