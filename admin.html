@@ -5757,13 +5757,13 @@
         /* ---------- v30：周视图改时间（点预约色块） ---------- */
         /* v55：London 按服务分档起步间隔（分钟）：初诊两项与针灸电拔罐 30，加长针灸 40，其余复诊 20；Goderich 仍 30。
            serviceName 是服务名（ab-service 的值、b.type），先按名查 id 再查档。 */
-        var LONDON_STEP_BY_SERVICE_ID = { "tcm-assessment": 30, "assessment-acupuncture": 30, "acupuncture-cupping": 30, "extended-acupuncture": 40 };
+        var LONDON_STEP_BY_SERVICE_ID = { "tcm-assessment": 30, "assessment-acupuncture": 30, "acupuncture-cupping": 30, "extended-acupuncture": 60 };
         function serviceStepFor(clinic, serviceName) {
           if (clinic !== "London") return 30;
           var id = "";
           (state.services || []).forEach(function (s) { if (s.name === serviceName) id = s.id; });
           if (id && LONDON_STEP_BY_SERVICE_ID[id]) return LONDON_STEP_BY_SERVICE_ID[id];
-          return 20;
+          return 30;
         }
         /* 改时间框的开始时间档位：该诊所当天营业段内按服务起步间隔一档；当天不营业时给 9:00–19:00；
            当前开始时间不在档位里时也保留为一个选项（最终以后端校验为准） */
@@ -8812,7 +8812,7 @@
               /* v185（用户 2026-12-12 定）：占位口径——普通服务/assessment London 占20分钟、
                  Goderich 占30分钟，extended 双倍（40/60）；色块实际时长不算冲突。
                  房间没满不警告；同开始时间已有病人或重叠占位数达到房间数才警告。 */
-              var occBase = (newClinic === "Goderich") ? 30 : 20;
+              var occBase = 30; // v191 London改为30分钟一档，与Goderich一样
               var occOf = function (typeName) { return /extended/i.test(typeName || "") ? occBase * 2 : occBase; };
               var myOccEnd = startMin + occOf(newServiceName || orig.serviceName);
               var overlaps = (state.bookings || []).filter(function (x) {
