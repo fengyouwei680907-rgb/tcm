@@ -10603,6 +10603,67 @@
               invBtn2.addEventListener("click", function () { openInvoice(b.bookingId); });
               payRow.appendChild(invBtn2);
             }
+            /* v187（用户 2026-12-12 定）：取消/爽约收费与收费功能合二为一——收费区一行
+               “取消费 $50 [发 invoice] [豁免]”，24小时内取消/爽约时显示并高亮，点一个完成。 */
+            var feeChoiceRow = document.createElement("div");
+            feeChoiceRow.className = "pay-row hidden";
+            feeChoiceRow.style.cssText = "outline:2px solid var(--accent);border-radius:8px;padding:8px;";
+            var feeChoiceLabel = document.createElement("span");
+            feeChoiceLabel.className = "pay-done";
+            feeChoiceLabel.textContent = "取消费 $50";
+            feeChoiceRow.appendChild(feeChoiceLabel);
+            var feeInvoiceBtn = document.createElement("button");
+            feeInvoiceBtn.type = "button"; feeInvoiceBtn.className = "pay-btn"; feeInvoiceBtn.textContent = "发 invoice";
+            var feeWaiveBtn = document.createElement("button");
+            feeWaiveBtn.type = "button"; feeWaiveBtn.className = "pay-btn"; feeWaiveBtn.textContent = "豁免";
+            var feeMailBtn = document.createElement("button");
+            feeMailBtn.type = "button"; feeMailBtn.className = "pay-btn hidden"; feeMailBtn.textContent = "寄给病人";
+            feeChoiceRow.appendChild(feeInvoiceBtn);
+            feeChoiceRow.appendChild(feeWaiveBtn);
+            feeChoiceRow.appendChild(feeMailBtn);
+            payRow.appendChild(feeChoiceRow);
+            var pendingFeeKind = null; /* "cancel" | "noshow" */
+            function within24h_() {
+              var t = new Date((b.date || "") + "T" + (b.start || "00:00") + ":00");
+              return !isNaN(t) && (t - new Date()) < 24 * 3600 * 1000;
+            }
+            function showFeeChoice(kind) {
+              pendingFeeKind = kind;
+              feeChoiceLabel.textContent = (kind === "noshow" ? "爽约费 $50" : "取消费 $50");
+              feeChoiceRow.classList.remove("hidden");
+              feeChoiceRow.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+            function submitFeeChoice(action) {
+              var body = { action: pendingFeeKind === "noshow" ? "markNoShow" : "adminCancel",
+                bookingId: b.bookingId, sessionToken: getSession(), feeAction: action, cancelFee: 50 };
+              if (pendingFeeKind !== "noshow") body.notify = udCancelNotify.cb.checked;
+              feeInvoiceBtn.disabled = true; feeWaiveBtn.disabled = true;
+              apiPost(body).then(function (res) {
+                if (res && res.ok === true) {
+                  feeChoiceLabel.textContent = action === "waive" ? "已豁免，收据已生成" : "invoice 已生成";
+                  feeInvoiceBtn.classList.add("hidden"); feeWaiveBtn.classList.add("hidden");
+                  feeMailBtn.classList.remove("hidden");
+                  feeMailBtn.onclick = function () {
+                    feeMailBtn.disabled = true; feeMailBtn.textContent = "寄送中…";
+                    apiPost({ action: "emailCancelFeeDoc", bookingId: b.bookingId, sessionToken: getSession() })
+                      .then(function (r2) {
+                        feeMailBtn.disabled = false;
+                        feeMailBtn.textContent = (r2 && r2.ok) ? "已寄给病人 ✓" : "寄给病人";
+                        if (!r2 || !r2.ok) handleAdminError(r2, "寄送失败");
+                      }).catch(function () { feeMailBtn.disabled = false; feeMailBtn.textContent = "寄给病人"; showError("网络异常，寄送没有成功。"); });
+                  };
+                  refreshAdminData();
+                } else {
+                  feeInvoiceBtn.disabled = false; feeWaiveBtn.disabled = false;
+                  handleAdminError(res, "操作失败");
+                }
+              }).catch(function () {
+                feeInvoiceBtn.disabled = false; feeWaiveBtn.disabled = false;
+                showError("网络异常，操作没有成功，请再试一次。");
+              });
+            }
+            feeInvoiceBtn.addEventListener("click", function () { submitFeeChoice("invoice"); });
+            feeWaiveBtn.addEventListener("click", function () { submitFeeChoice("waive"); });
             detail.appendChild(payRow);
             /* v10：后台取消预约（病人端仍走自己的改期页）。取消成功且有人在等这个时段时，
                在列表上方提示“有 N 人在等这个时段”，并把候补名单筛到这一天/诊所/医生。 */
@@ -10617,6 +10678,7 @@
             cancelBtn.className = "pay-btn danger";
             cancelBtn.textContent = "取消预约";
             cancelBtn.addEventListener("click", function () {
+              if (within24h_()) { showFeeChoice("cancel"); return; }
               if (!cancelBtn.dataset.armed) {
                 cancelBtn.dataset.armed = "1";
                 cancelBtn.textContent = "再点一次确认取消";
@@ -10649,6 +10711,7 @@
             nsBtn.className = "pay-btn danger";
             nsBtn.textContent = "标记爽约";
             nsBtn.addEventListener("click", function () {
+              showFeeChoice("noshow"); return;
               if (!nsBtn.dataset.armed) {
                 nsBtn.dataset.armed = "1";
                 nsBtn.textContent = "再点一次确认爽约";
@@ -10695,7 +10758,7 @@
                 var waiveBtn = document.createElement("button");
                 waiveBtn.type = "button";
                 waiveBtn.className = "pay-btn";
-                waiveBtn.textContent = "豁免";
+                waiveBtn.textContent = "改为0（豁免）";
                 waiveBtn.addEventListener("click", function () {
                   waiveBtn.disabled = true;
                   apiPost({ action: "waiveCancelFee", bookingId: b.bookingId, reason: reasonInput.value, sessionToken: getSession() })
@@ -10713,7 +10776,7 @@
               var feePaidBtn = document.createElement("button");
               feePaidBtn.type = "button";
               feePaidBtn.className = "pay-btn";
-              feePaidBtn.textContent = "标记已收";
+              feePaidBtn.textContent = "收到款，标记已付";
               feePaidBtn.addEventListener("click", function () {
                 feePaidBtn.disabled = true;
                 apiPost({ action: "markCancelFeePaid", bookingId: b.bookingId, sessionToken: getSession() })
@@ -12344,6 +12407,7 @@
           });
         }
         function renderPatientDb(patients) {
+          patientDb.rows = patients || []; /* v186 合并选目标用 */
           /* 前台只见姓名/电话/邮箱三列（后端 patientList 同口径）；管理者/医生见全部九列。
              到诊 / 爽约 / 取消是筛选范围内的次数（后端 visits / noShow / cancel），来诊次数是 H 列累计 */
           var front = patientDbIsFront();
@@ -12424,6 +12488,14 @@
               delBtn.setAttribute("aria-label", "删除病人 " + (pt.name || ""));
               delBtn.addEventListener("click", function () { openDeletePatientModal(pt); });
               actTd.appendChild(delBtn);
+              /* v186（用户 2026-12-12 批准方案）：合并病人——把本行并入同名另一条主记录 */
+              var mergeBtn = document.createElement("button");
+              mergeBtn.type = "button";
+              mergeBtn.className = "mini-btn del-quiet";
+              mergeBtn.textContent = "合并";
+              mergeBtn.setAttribute("aria-label", "合并病人 " + (pt.name || ""));
+              mergeBtn.addEventListener("click", function () { openMergePatient(pt); });
+              actTd.appendChild(mergeBtn);
               tr.appendChild(actTd);
             }
             body.appendChild(tr);
@@ -12433,6 +12505,38 @@
           $("patient-db-pageinfo").textContent = "第 " + patientDb.page + " / " + totalPages + " 页";
           $("pdb-prev-btn").disabled = patientDb.page <= 1;
           $("pdb-next-btn").disabled = patientDb.page >= totalPages;
+        }
+        /* v186：合并病人（仅管理者）——从当前列表同名记录里选主记录，确认后调 mergePatients；
+           后端把本行预约/表单/病历改挂主记录、资料填空不覆盖、删本行。 */
+        function openMergePatient(src) {
+          if (!canDo("deletePatient")) { showError("这个操作需要更高权限。"); return; }
+          var cands = (patientDb.rows || []).filter(function (p) {
+            return p !== src && (p.name || "").toLowerCase() === (src.name || "").toLowerCase() &&
+              (p.account || "") !== (src.account || "");
+          });
+          if (!cands.length) { showError("当前列表里没有同名的另一条记录。请先搜索这个姓名，让同名记录都显示出来再合并。"); return; }
+          var lines = cands.map(function (p, i) {
+            return (i + 1) + ". " + p.name + (p.account ? "（账号 " + p.account + "）" : "") +
+              " 来诊 " + (p.totalVisits != null ? p.totalVisits : (p.visits || 0)) + " 次" +
+              (p.phone ? " · " + p.phone : "") + (p.email ? " · " + p.email : "");
+          });
+          var pick = window.prompt("把「" + src.name + (src.account ? "（账号 " + src.account + "）" : "") +
+            "」合并到哪条主记录？输入序号：\n" + lines.join("\n"), "1");
+          if (pick === null) return;
+          var tgt = cands[parseInt(pick, 10) - 1];
+          if (!tgt) { showError("序号不对，合并已取消。"); return; }
+          if (!window.confirm("确认合并？\n\n被合并：" + src.name + (src.account ? "（账号 " + src.account + "）" : "") +
+              "\n主记录：" + tgt.name + (tgt.account ? "（账号 " + tgt.account + "）" : "") +
+              "\n\n被合并记录的预约、表单、病历改挂到主记录，资料只填空不覆盖，被合并记录删除。此操作不可撤销。")) return;
+          apiPost({ action: "mergePatients", sessionToken: getSession(),
+            sourceAccount: src.account || "", targetAccount: tgt.account || "",
+            sourceName: src.name || "", sourceEmail: src.email || "", sourcePhone: src.phone || "",
+            targetName: tgt.name || "", targetEmail: tgt.email || "", targetPhone: tgt.phone || "" },
+            0, function () {}).then(function (res) {
+            if (!res || !res.ok) { handleAdminError(res, "合并失败"); return; }
+            pdbCache = {}; loadPatientDb(true);
+            showError("合并完成。");
+          }).catch(function () { showError("网络异常，合并没有完成，请再试一次。"); });
         }
         /* ---------- v101：删除病人（仅管理者） ----------
            列表“操作”列与详情页“删除这位病人”都进这里：先调 deletePatientPreview 填确认框，
