@@ -15479,8 +15479,15 @@
           /* v153：一般信息字段已从编辑器删除，不再拆 fullName 显示姓/名。 */
           var c2 = Object.assign({}, c);
           INTAKE_EDIT_FIELDS.forEach(function (sec) {
+            /* v189（用户 2026-12-13）：旧字段只读项没内容不显示；整节全空连标题一起藏 */
+            var visibleFields = sec.fields.filter(function (f) {
+              if (f.type !== 'readonly') return true;
+              var v = f.key === 'chiefComplaint' ? synthChiefComplaint_(c2) : c2[f.key];
+              return !(v == null || v === '' || (Array.isArray(v) && !v.length));
+            });
+            if (!visibleFields.length) return;
             h += '<h3 style="margin:16px 0 8px;font-size:15px;">' + escHtml(sec.sec) + '</h3>';
-            sec.fields.forEach(function (f) {
+            visibleFields.forEach(function (f) {
               var val = f.key === 'chiefComplaint' ? synthChiefComplaint_(c2) : c2[f.key]; /* v181 */
               h += '<div class="field"><label>' + escHtml(f.label) + '</label>';
               if (f.type === 'readonly') {
