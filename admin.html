@@ -3721,12 +3721,13 @@
           var st = (b.status || "");
           return st === "已取消" || st.toLowerCase() === "cancelled";
         }
-        /* 给预约分治疗室列：按开始时间贪心放进第一间空闲的治疗室；超过间数的挤在最后一列（按 v25 不应发生，兜底） */
+        /* 给预约分治疗室列：空闲治疗室里选当天已分病人最少的，均匀轮换三间房；超过间数的挤在最后一列（按 v25 不应发生，兜底） */
         function assignCalColumns(rows, rooms) {
           var sorted = rows.slice().sort(function (a, b) {
             return (toMin(a.start) - toMin(b.start)) || (toMin(a.end) - toMin(b.end));
           });
           var colEnd = [];
+          var colCount = [];
           var placed = [];
           sorted.forEach(function (b) {
             var s = toMin(b.start), e = toMin(b.end);
@@ -3734,9 +3735,12 @@
             if (e === null || e <= s) e = s + 30;
             var col = -1;
             for (var c = 0; c < rooms; c++) {
-              if (colEnd[c] === undefined || colEnd[c] <= s) { col = c; break; }
+              if (colEnd[c] === undefined || colEnd[c] <= s) {
+                if (col < 0 || (colCount[c] || 0) < (colCount[col] || 0)) col = c;
+              }
             }
             if (col < 0) col = rooms - 1;
+            colCount[col] = (colCount[col] || 0) + 1;
             colEnd[col] = Math.max(colEnd[col] || 0, e);
             placed.push({ b: b, col: col, start: s, end: e, share: 0, shareTotal: 1 });
           });
