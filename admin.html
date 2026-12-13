@@ -5244,8 +5244,9 @@
           rhGutter.style.width = CAL_GUTTER + "px";
           roomHead.appendChild(rhGutter);
           var roomLabels = [];
-          for (var ri = 1; ri <= rooms; ri++) roomLabels.push("治疗室" + ri);
-          roomLabels.slice(0, rooms).forEach(function (label) {
+          if (openClinics.length > 1) roomLabels = openClinics.map(function (o) { return o.clinic + " " + (ROOMS_BY_CLINIC[o.clinic] || 0) + " 间治疗室"; });
+          else for (var ri = 1; ri <= rooms; ri++) roomLabels.push("治疗室" + ri);
+          roomLabels.forEach(function (label) {
             var rh = document.createElement("span");
             rh.className = "rh-room";
             rh.textContent = label;
@@ -5322,12 +5323,30 @@
             lab.textContent = fmt12(toHHMM(t));
             grid.appendChild(lab);
           }
-          /* 治疗室列分隔线 */
-          for (var ci = 0; ci <= rooms; ci++) {
-            var sep = document.createElement("div");
-            sep.className = "cal-colsep";
-            sep.style.left = "calc(" + CAL_GUTTER + "px + (100% - " + CAL_GUTTER + "px) * " + ci + " / " + rooms + ")";
-            grid.appendChild(sep);
+          /* 治疗室列分隔线：两家同开（周六）时按时段分开画——
+             Goderich 时段只画 2 列分隔，London 时段画 3 列分隔 */
+          if (openClinics.length > 1) {
+            openClinics.forEach(function (o) {
+              var cr = ROOMS_BY_CLINIC[o.clinic] || 2;
+              o.segs.forEach(function (sg) {
+                for (var ci = 0; ci <= cr; ci++) {
+                  var sep = document.createElement("div");
+                  sep.className = "cal-colsep";
+                  sep.style.left = "calc(" + CAL_GUTTER + "px + (100% - " + CAL_GUTTER + "px) * " + ci + " / " + cr + ")";
+                  sep.style.top = Math.round((Math.max(sg[0], CAL_GRID_START_MIN) - CAL_GRID_START_MIN) * CAL_PX_MIN) + "px";
+                  sep.style.height = Math.round((Math.min(sg[1], CAL_GRID_END_MIN) - Math.max(sg[0], CAL_GRID_START_MIN)) * CAL_PX_MIN) + "px";
+                  sep.style.bottom = "auto";
+                  grid.appendChild(sep);
+                }
+              });
+            });
+          } else {
+            for (var ci = 0; ci <= rooms; ci++) {
+              var sep = document.createElement("div");
+              sep.className = "cal-colsep";
+              sep.style.left = "calc(" + CAL_GUTTER + "px + (100% - " + CAL_GUTTER + "px) * " + ci + " / " + rooms + ")";
+              grid.appendChild(sep);
+            }
           }
           var placed = assignCalColumns(rows, rooms);
           rows.forEach(function (b) {
