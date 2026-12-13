@@ -15396,8 +15396,8 @@
             { key: "painRelievedBy", label: "Pain feels better with", type: "readonly" },
             { key: "painPrevents", label: "Pain prevents participation in", type: "readonly" },
             /* v131：主诉 Severity/Nature 进问诊表（后端从预约主诉补写） */
-            { key: "painSeverity", label: "Pain severity", type: "text" },
-            { key: "painNature", label: "Pain nature", type: "text" },
+            { key: "painSeverity", label: "Pain severity", type: "text", hideEmpty: true },
+            { key: "painNature", label: "Pain nature", type: "text", hideEmpty: true },
             { key: "painSensations", label: "Pain sensations", type: "readonly" },
             { key: "painOnset", label: "Pain began", type: "readonly" },
             { key: "painCause", label: "Specific cause", type: "readonly" },
@@ -15481,7 +15481,7 @@
           INTAKE_EDIT_FIELDS.forEach(function (sec) {
             /* v189（用户 2026-12-13）：旧字段只读项没内容不显示；整节全空连标题一起藏 */
             var visibleFields = sec.fields.filter(function (f) {
-              if (f.type !== 'readonly') return true;
+              if (f.type !== 'readonly' && !f.hideEmpty) return true;
               var v = f.key === 'chiefComplaint' ? synthChiefComplaint_(c2) : c2[f.key];
               return !(v == null || v === '' || (Array.isArray(v) && !v.length));
             });
