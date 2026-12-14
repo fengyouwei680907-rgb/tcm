@@ -15404,6 +15404,8 @@
             { key: "painArea", label: "Primary area of pain / tension", type: "select", fallback: ["Head", "Neck", "Left shoulder", "Right shoulder", "Upper back", "Lower back", "Hip", "Left elbow", "Right elbow", "Left wrist", "Right wrist", "Left knee", "Right knee", "Left ankle", "Right ankle", "Left foot", "Right foot"] },
             { key: "painNow", label: "Pain intensity now (0–10)", type: "range" },
             { key: "painStartDate", label: "How long has the pain been going on? (approximately when did it start?)", type: "text" },
+            { key: "painAggravatedBy", label: "What brings on or worsens the pain?", type: "text" },
+            { key: "painRelievedBy", label: "What helps relieve the pain?", type: "text" },
             { key: "painAggravatingRelieving", label: "What makes the pain worse or better? (old field, read-only)", type: "readonly" },
             { key: "otherPractitioners", label: "Other healthcare practitioners seen (old field, read-only)", type: "readonly" }
           ]},
@@ -15418,8 +15420,6 @@
             { key: "painVaryFreq", label: "How often does the pain vary?", type: "readonly" },
             { key: "painIncident", label: "Specific incident that caused this pain", type: "readonly" },
             { key: "painOnsetType", label: "Onset of pain", type: "readonly" },
-            { key: "painAggravatedBy", label: "Pain brought on or made worse by", type: "readonly" },
-            { key: "painRelievedBy", label: "Pain feels better with", type: "readonly" },
             { key: "painPrevents", label: "Pain prevents participation in", type: "readonly" },
             /* v131：主诉 Severity/Nature 进问诊表（后端从预约主诉补写） */
             { key: "painSeverity", label: "Pain severity", type: "text", hideEmpty: true },
