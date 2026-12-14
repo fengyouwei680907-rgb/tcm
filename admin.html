@@ -7921,23 +7921,37 @@
           box.appendChild(title);
           var msg = document.createElement("div");
           msg.className = "discount-msg";
+          var discBusy = false;
+          var titleOrig = titleText.textContent;
+          function setDiscBusy(on, btnText) {
+            discBusy = on;
+            if (typeof discBtn !== "undefined" && discBtn) { discBtn.disabled = on; if (btnText) discBtn.textContent = btnText; }
+            if (typeof toggleInput !== "undefined" && toggleInput) toggleInput.disabled = on;
+            if (typeof discInput !== "undefined" && discInput) discInput.disabled = on;
+            if (typeof modeSel !== "undefined" && modeSel) modeSel.disabled = on;
+          }
           function applyDiscount(body) {
+            if (discBusy) return; /* v192：防连点（按钮禁用之外再加忙碌守卫） */
             msg.classList.remove("err");
+            /* v192：乐观更新——点下立刻按预期折后价改标题，不等回包+整页刷新（反射弧根源）。
+               回包后用后端 finalPrice 校准；失败回滚标题并提示先刷新确认。 */
+            var expected = null;
+            if (body.discountPct != null) expected = Math.round(orig * (100 - Number(body.discountPct))) / 100;
+            else if (body.discountAmount != null) expected = Math.round((orig - Number(body.discountAmount)) * 100) / 100;
+            else if (body.promoCode) expected = Math.round(orig * 90) / 100;
+            if (expected != null && expected >= 0) {
+              titleText.textContent = "打折（原价 $" + orig.toFixed(2) + " · 已打折，应付 $" + expected.toFixed(2) + "，保存中…）";
+            }
             msg.textContent = "正在打折…";
             var payload = { action: "applyDiscount", bookingId: b.bookingId, sessionToken: getSession() };
             Object.keys(body).forEach(function (k) { payload[k] = body[k]; });
-            /* v122：打折按钮不灵敏——点后无反馈、用户连点会发重复请求。后端写操作共用一把锁，
-               锁被占时 apiPost 已会自动重试（v108/v115），但打折按钮既不禁用、重试时也不改文案，
-               用户看不出点上了。照 v115 付款按钮的做法：请求中禁用按钮与开关，重试时按钮改成
-               “系统正忙，重试中…”，失败时恢复。 */
-            discBtn.disabled = true; toggleInput.disabled = true;
-            apiPost(payload, 0, function () { discBtn.textContent = "系统正忙，重试中…"; }).then(function (r) {
+            setDiscBusy(true, "处理中…");
+            apiPost(payload, 0, function () { if (typeof discBtn !== "undefined" && discBtn) discBtn.textContent = "系统正忙，重试中…"; msg.textContent = "系统正忙，重试中…（已点上，不用再点）"; }).then(function (r) {
               if (r && r.ok === true) {
-                /* v101-fix4：打折成功即加代际——2.5 秒后才发的刷新照常确认，之前在途的旧 admin 回包先丢弃。 */
                 bumpAdminGen_();
-                discBtn.disabled = false; toggleInput.disabled = false; discBtn.textContent = "打折";
-                /* v101-fix(2)：已付单打折后后端重算付款状态——多收时回包 overpaid、改回未付时回包
-                   remaining。先把结果写进提示行让用户看清，2.5 秒后再刷新（刷新会重建打折区，提示行随之消失）。 */
+                var fp = Number(r.finalPrice);
+                if (fp >= 0) titleText.textContent = "打折（原价 $" + orig.toFixed(2) + " · 已打折，应付 $" + fp.toFixed(2) + (r.promoCode ? " · 优惠码 " + r.promoCode : "") + "）";
+                setDiscBusy(false, "打折");
                 if (r.overpaid != null && Number(r.overpaid) > 0) {
                   msg.classList.remove("err");
                   msg.textContent = "已打折：多收 $" + Number(r.overpaid).toFixed(2) + "，需退款/抵扣。";
@@ -7946,10 +7960,14 @@
                   msg.classList.remove("err");
                   msg.textContent = "已打折：还剩 $" + Number(r.remaining).toFixed(2) + " 未付。";
                   setTimeout(refreshFn, 2500);
-                } else { refreshFn(); }
+                } else {
+                  msg.classList.remove("err");
+                  msg.textContent = "已打折" + (fp >= 0 ? "，应付 $" + fp.toFixed(2) : "") + "。";
+                  refreshFn(); /* 乐观更新已先显示，刷新在后台校准 */
+                }
               }
-              else { discBtn.disabled = false; toggleInput.disabled = false; discBtn.textContent = "打折"; msg.classList.add("err"); msg.textContent = "打折失败：" + (DISCOUNT_ERR[(r && r.error) || ""] || "请再试一次。"); }
-            }).catch(function () { discBtn.disabled = false; toggleInput.disabled = false; discBtn.textContent = "打折"; msg.classList.add("err"); msg.textContent = "网络异常，打折没有成功，请再试一次。"; });
+              else { setDiscBusy(false, "打折"); titleText.textContent = titleOrig; msg.classList.add("err"); msg.textContent = "打折失败：" + (DISCOUNT_ERR[(r && r.error) || ""] || "请先刷新确认应付价，再重试。"); }
+            }).catch(function () { setDiscBusy(false, "打折"); titleText.textContent = titleOrig; msg.classList.add("err"); msg.textContent = "网络异常：可能已经打上，请先刷新看应付价，确认没打上再重试。"; });
           }
           /* v111：打折开关（仿 ClinicSense Add discount：关=灰、开=绿）——平时只显示开关，
              打开才出现打折行；已打折的单子开关默认开、输入框里显示当前折扣；关掉开关直接
@@ -8024,15 +8042,17 @@
             /* 关掉开关 = 直接取消打折（不用确认）：成功后刷新（应付价恢复原价、开关回到关）；
                失败时开关拨回开、提示错误。没打折时关开关只收起打折行，不调接口。 */
             var removeDiscount = function () {
+              if (discBusy) return;
               msg.classList.remove("err");
+              titleText.textContent = "打折（原价 $" + orig.toFixed(2) + "，取消中…）";
               msg.textContent = "正在取消打折…";
               /* v122：同打折按钮——取消打折也走同一把锁，请求中禁用开关与打折按钮，重试时提示。 */
-              toggleInput.disabled = true; discBtn.disabled = true;
+              setDiscBusy(true, "处理中…");
               apiPost({ action: "removeDiscount", bookingId: b.bookingId, sessionToken: getSession() }, 0, function () { msg.textContent = "系统正忙，重试中…"; }).then(function (r) {
                 if (r && r.ok === true) {
                   /* v101-fix4：同打折成功——取消打折也是本地变更，先加代际再刷新。 */
                   bumpAdminGen_();
-                  toggleInput.disabled = false; discBtn.disabled = false;
+                  setDiscBusy(false, "打折");
                   /* v101-fix(2)：同打折成功——已付单取消打折后多收/剩余先写进提示行，2.5 秒后再刷新。 */
                   if (r.overpaid != null && Number(r.overpaid) > 0) {
                     msg.classList.remove("err");
@@ -8045,13 +8065,13 @@
                   } else { refreshFn(); }
                 }
                 else {
-                  toggleInput.disabled = false; discBtn.disabled = false;
+                  setDiscBusy(false, "打折"); titleText.textContent = titleOrig;
                   msg.classList.add("err"); msg.textContent = "取消打折失败：" + (DISCOUNT_ERR[(r && r.error) || ""] || "请再试一次。");
                   toggleInput.checked = true; discRow.style.display = "";
                 }
               }).catch(function () {
-                toggleInput.disabled = false; discBtn.disabled = false;
-                msg.classList.add("err"); msg.textContent = "网络异常，取消打折没有成功，请再试一次。";
+                setDiscBusy(false, "打折"); titleText.textContent = titleOrig;
+                msg.classList.add("err"); msg.textContent = "网络异常：可能已经取消，请先刷新确认再重试。";
                 toggleInput.checked = true; discRow.style.display = "";
               });
             };
