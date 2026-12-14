@@ -5958,7 +5958,7 @@
         /* 就诊原因下拉：优先用 config 回来的列表；拿不到时用与病人端相同的 7 个选项兜底 */
         var COMPLAINT_OPTIONS_FALLBACK = [
           "Relieve pain", "Relieve tension", "Relieve stress", "Relieve anxiety",
-          "Improve mobility", "Improve quality of life (sleep, mood, etc.)", "Relaxation"
+          "Improve mobility", "Improve quality of life (sleep, mood, etc.)", "Relaxation", "Fertility"
         ];
         var ADMIN_BOOK_ERR = {
           slot_taken: "这个时间段已被约满，请换个时间。",
@@ -9883,7 +9883,7 @@
         function complaintReasonOptionsFront_() {
           var o = state.formOptions && state.formOptions.reasonForVisit;
           if (Array.isArray(o) && o.length) return o;
-          return ["Relieve pain", "Relieve tension", "Relieve stress", "Relieve anxiety", "Improve mobility", "Improve quality of life (sleep, mood, etc.)", "Relaxation", "Other"];
+          return ["Relieve pain", "Relieve tension", "Relieve stress", "Relieve anxiety", "Improve mobility", "Improve quality of life (sleep, mood, etc.)", "Relaxation", "Fertility", "Other"];
         }
         /* v118：解析预约主诉字符串（与后端 parseComplaintString_ 同口径：';' 切段；
            与主诉选项一致或 'Other: ' 开头 → 主诉选项；'标签: 值' 且标签是 9 项之一 → 现病史；
@@ -14844,7 +14844,7 @@
           "Other / Not sure": "其他 / 不确定",
           "Relieve pain": "缓解疼痛", "Relieve tension": "缓解紧张", "Improve mobility": "改善活动能力",
           "Improve quality of life (sleep, mood, etc.)": "改善生活质量（睡眠、情绪等）",
-          "Improve quality of life": "改善生活质量", "Relaxation": "放松",
+          "Improve quality of life": "改善生活质量", "Relaxation": "放松", "Fertility": "备孕",
           "Relieve stress": "缓解压力", "Relieve anxiety": "缓解焦虑",
           "BURNING": "灼痛", "NUMB": "麻木", "SHARP": "刺痛", "TINGLING": "针刺感",
           "SHOOTING": "放射痛", "THROBBING": "跳痛", "PRESSURE": "压迫感", "ACHING": "酸痛", "DULL": "钝痛",
@@ -15516,7 +15516,7 @@
         var INTAKE_EDIT_FIELDS = [
           { sec: "Chief Complaint & Reason for Visit · 主诉与来诊原因", fields: [
             { key: "chiefComplaint", label: "Chief complaint (synthesized from reason + Other, read-only)", type: "readonly" },
-            { key: "reasonForVisit", label: "What brings you in? Select all that apply", type: "checks", opts: "reasonForVisit", fallback: ["Relieve pain", "Relieve tension", "Relieve stress", "Relieve anxiety", "Improve mobility", "Improve quality of life (sleep, mood, etc.)", "Relaxation", "Other"] },
+            { key: "reasonForVisit", label: "What brings you in? Select all that apply", type: "checks", opts: "reasonForVisit", fallback: ["Relieve pain", "Relieve tension", "Relieve stress", "Relieve anxiety", "Improve mobility", "Improve quality of life (sleep, mood, etc.)", "Relaxation", "Fertility", "Other"] },
             { key: "reasonOther", label: "If Other, please describe (optional)", type: "text" },
             /* Version 107: removed questions stay visible read-only. */
             { key: "treatedBefore", label: "Have you been treated for this reason before? (old field, read-only)", type: "readonly" },
