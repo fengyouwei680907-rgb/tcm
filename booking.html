@@ -478,6 +478,8 @@
           emailChecked: "",     // v20：已查过新/老病人判定的邮箱（避免重复查）
           submitErrorHeld: false, // v81：提交被拒置起的报错正被保留——重拉时段时不许清掉（静默失败根因）
           clinicManual: false,  // 病人自己点过诊所（点过后不再自动切换默认诊所）
+          lastClinic: null,     // 2026-12-14：上次到诊诊所（patientType 回包；跨诊所提醒用）
+          clinicSwitchConfirmed: null, // 已确认要去的与上次不同的诊所（同店不重复弹）
           clinicAutoPicked: false, // 已尝试过按今天是否开门自动切诊所（只试一次）
           slotsConfirming: false, // v175预览：当前诊所/日期/服务的时段还在向服务器确认中（确认前不许提交）
           slotsConfirmedFor: null, // v175预览：已确认的时段组合键（clinic|doctor|date|service）
@@ -644,9 +646,27 @@
           if (first) first.click();
         }
 
+        /* 2026-12-14 跨诊所提醒：选的诊所与上次到诊不同时弹确认（地址写清），
+           取消则切回上次诊所。已确认过同一家不重复弹。返回 true=继续用当前选择。 */
+        function confirmClinicSwitch(clinic) {
+          if (!state.lastClinic || !clinic || clinic === state.lastClinic) return true;
+          if (state.clinicSwitchConfirmed === clinic) return true;
+          var info = CLINIC_INFO[clinic] || { label: clinic, addr: "" };
+          var lastInfo = CLINIC_INFO[state.lastClinic] || { label: state.lastClinic, addr: "" };
+          var ok = window.confirm(
+            "Your last visit was at our " + lastInfo.label + " clinic (" + lastInfo.addr + ").\n\n" +
+            "This appointment is at our " + info.label + " clinic (" + info.addr + ").\n\n" +
+            "Continue with " + info.label + "?");
+          if (ok) state.clinicSwitchConfirmed = clinic;
+          return ok;
+        }
+
         /* 点选诊所：manual=true 为病人自己点的，false 为默认选中。病人自己点过后不再自动切换。 */
         function selectClinic(clinic, manual) {
           if (manual) state.clinicManual = true;
+          if (manual && state.clinic !== clinic && !confirmClinicSwitch(clinic)) {
+            clinic = state.lastClinic;
+          }
           var grid = $("loc-grid");
           grid.querySelectorAll(".choice").forEach(function (c) {
             c.setAttribute("aria-pressed", String(c.dataset.clinic === clinic));
@@ -823,6 +843,15 @@
         });
         function applyPatientType(res) {
           if (!res || res.ok !== true) return;
+          /* 2026-12-14：记上次到诊诊所；当前已选的与上次不同 → 立刻提醒确认，
+             取消则切回上次诊所（日期/时段随 selectClinic 重置重选）。 */
+          if (res.lastClinic) {
+            state.lastClinic = res.lastClinic;
+            if (state.clinic && state.clinic !== res.lastClinic &&
+                !confirmClinicSwitch(state.clinic)) {
+              selectClinic(res.lastClinic, true);
+            }
+          }
           /* v146：老病人年龄/性别已填则隐藏；判定为新病人时恢复显示，
              除非刚由姓名联想点选识别（同一身份快照，资料库确有记录）。 */
           if (res.patientType !== "new") {
@@ -1054,7 +1083,7 @@
            键带版本号，格式一变旧缓存即丢弃；读写全包 try/catch，localStorage 不可用时
            静默走网络（fail-open）。v142：dates 回包带 hours（后端 handleDates_ 追加），
            旧缓存无 hours 时预告版时间表画不出、自动退回原有流程。 */
-        var CACHE_VERSION = "v148"; /* 2026-12-14 周六下午 London 两轮错峰（待确认未部署），清旧 slots 缓存 */
+        var CACHE_VERSION = "v149"; /* 2026-12-14 周六下午 London 两轮错峰（待确认未部署），清旧 slots 缓存 */
         var DATES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
         var DATES_CACHE_PREFIX = "hmtcm-booking-" + CACHE_VERSION + ":dates:";
         var LAST_CLINIC_KEY = "hmtcm-booking-" + CACHE_VERSION + ":last-clinic";
@@ -1767,6 +1796,13 @@
           check("e-emergency-phone", emergencyPhone.length === 0 ||
             emergencyPhone.replace(/\D/g, "").length >= 7);
           if (!ok || !state.slot) return;
+          /* 2026-12-14 跨诊所兜底：识别在提交后才回来等情况，提交前再确认一次。 */
+          if (!confirmClinicSwitch(state.clinic)) {
+            selectClinic(state.lastClinic, true);
+            showError("We've switched back to our " + state.lastClinic +
+              " clinic, where you visited last time. Please choose a date and time again.");
+            return;
+          }
           /* v175预览：防机器人——蜜罐被填、或打开页面不到 3 秒就提交，通用报错拦截。 */
           if ($("f-website").value || Date.now() - state.pageLoadedAt < 3000) {
             showError("Something went wrong. Please check your details and try again.");
