@@ -3904,11 +3904,12 @@
             var step = serviceStepFor(clinic, service);
             var times = [];
             segs.forEach(function (sg) {
-              for (var t = sg[0]; t + mins <= sg[1]; t += step) {
+              /* 周六下午 London 两轮错峰与后端同口径（slotStartsForSegment） */
+              slotStartsForSegment(clinic, date, sg[0], sg[1], step, sg[1] - mins).forEach(function (t) {
                 var hhmm = toHHMM(t);
                 if (times.some(function (x) { return x.time === hhmm; })) return;
                 times.push({ time: hhmm, past: nowMin >= 0 && t <= nowMin });
-              }
+              });
             });
             times.sort(function (a, b) { return a.time < b.time ? -1 : 1; });
             if (times.length) groups.push({ clinic: clinic, times: times });
@@ -5813,6 +5814,28 @@
           if (id && LONDON_STEP_BY_SERVICE_ID[id]) return LONDON_STEP_BY_SERVICE_ID[id];
           return 30;
         }
+        /* 2026-12-14 用户定（待确认未部署）：仅周六下午 London 两轮错峰，与后端
+           slotStartsForSegment_ 同口径——以该下午营业段起点为锚，只放锚+0/15/30
+           分钟、每小时重复（常规 17:00/17:15/17:30、18:00/18:15/18:30，无 17:45；
+           非整点开门如 18:30 锚定 18:30/18:45/19:00…）。营业段跨中午时上午仍
+           30 分钟档、12:00 起锚定；其他日子/诊所/周六上午全部 30 分钟档不变。
+           maxStart 为最后一个可放开始时间（快速预约=关门−时长；代约/改时间下拉
+           不按时长过滤、=段末−1 分钟，保留后台营业时间外/做到关门后的既有自由，
+           最终以后端 validateAdminSlot_ 校验为准；越权代约自由输入不变）。 */
+        function slotStartsForSegment(clinic, date, a, b, step, maxStart) {
+          var starts = [];
+          if (clinic === "London" && weekdayCn(date) === "周六" && b > 12 * 60) {
+            var t;
+            for (t = a; t < 12 * 60 && t <= maxStart; t += step) starts.push(t);
+            var anchor = Math.max(a, 12 * 60);
+            for (t = anchor; t <= maxStart; t += 15) {
+              if ((t - anchor) % 60 !== 45) starts.push(t);
+            }
+            return starts;
+          }
+          for (var t2 = a; t2 <= maxStart; t2 += step) starts.push(t2);
+          return starts;
+        }
         /* 改时间框的开始时间档位：该诊所当天营业段内按服务起步间隔一档；当天不营业时给 9:00–19:00；
            当前开始时间不在档位里时也保留为一个选项（最终以后端校验为准） */
         function weekReschedStartOptions(clinic, date, keep, serviceName) {
@@ -5823,10 +5846,11 @@
           segs.forEach(function (sg) {
             var a = toMin(sg[0]), b = toMin(sg[1]);
             if (a === null || b === null) return;
-            for (var t = a; t < b; t += step) opts.push(toHHMM(t));
+            slotStartsForSegment(clinic, date, a, b, step, b - 1).forEach(function (t) { opts.push(toHHMM(t)); });
           });
           if (!opts.length) {
-            for (var t2 = WEEK_START_MIN; t2 < WEEK_END_MIN; t2 += step) opts.push(toHHMM(t2));
+            slotStartsForSegment(clinic, date, WEEK_START_MIN, WEEK_END_MIN, step, WEEK_END_MIN - 1)
+              .forEach(function (t2) { opts.push(toHHMM(t2)); });
           }
         /* v144：内联改期已改用快速改约表单（createFastReschedForm，不走规则档位），本函数在 admin.html
            内已无调用；保留只因 test-admin-book-step-v55.js 仍断言它的档位逻辑，删了测试会挂。 */
@@ -6009,14 +6033,17 @@
            已选的时间不在档位里时吸附到下一个档（点日历格子预填的时间不能丢），最终以后端校验为准。 */
         function adminBookStartOptions() {
           var clinic = $("ab-clinic").value;
-          var wd = weekdayCn($("ab-date").value);
+          var date = $("ab-date").value;
+          var wd = weekdayCn(date);
           var segs = (HOURS_BY_CLINIC[clinic] || {})[wd] || [];
           var step = serviceStepFor(clinic, $("ab-service").value);
           var opts = [];
           segs.forEach(function (sg) {
             var a = toMin(sg[0]), b = toMin(sg[1]);
             if (a === null || b === null) return;
-            for (var t = a; t < b; t += step) opts.push(toHHMM(t));
+            /* 周六下午 London 两轮错峰（按周营业段锚定；按日改过开门时间时
+               下拉仍按周段、提交以后端按日锚校验为准，越权代约可自由输入） */
+            slotStartsForSegment(clinic, date, a, b, step, b - 1).forEach(function (t) { opts.push(toHHMM(t)); });
           });
           return opts;
         }

@@ -1054,7 +1054,7 @@
            键带版本号，格式一变旧缓存即丢弃；读写全包 try/catch，localStorage 不可用时
            静默走网络（fail-open）。v142：dates 回包带 hours（后端 handleDates_ 追加），
            旧缓存无 hours 时预告版时间表画不出、自动退回原有流程。 */
-        var CACHE_VERSION = "v147"; /* 2026-12-14 London 改 30 分钟档，清旧 20 分钟档 slots 缓存 */
+        var CACHE_VERSION = "v148"; /* 2026-12-14 周六下午 London 两轮错峰（待确认未部署），清旧 slots 缓存 */
         var DATES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
         var DATES_CACHE_PREFIX = "hmtcm-booking-" + CACHE_VERSION + ":dates:";
         var LAST_CLINIC_KEY = "hmtcm-booking-" + CACHE_VERSION + ":last-clinic";
@@ -1499,8 +1499,13 @@
           if (!day || day.closed || !Array.isArray(day.hours) || day.hours.length === 0) return false;
           var duration = serviceMinutes();
           if (!duration) return false;
-          /* 档位与后端 slotStepFor_ 同口径：London 30 分钟（2026-12-14 改，整点/半点），其余用 settings.stepMinutes（Goderich 30 分钟）。 */
+          /* 档位与后端同口径：London 30 分钟、其余用 settings.stepMinutes（Goderich 30 分钟）；
+             例外仅周六下午 London 两轮错峰（2026-12-14 用户定，待确认未部署）——以该下午
+             营业段起点为锚，只放锚+0/15/30 分钟、每小时重复（常规 17:00/17:15/17:30、
+             18:00/18:15/18:30，无 17:45；非整点开门如 18:30 锚定 18:30/18:45/19:00…），
+             再按服务时长与关门过滤。营业段跨中午时上午仍 30 分钟档、12:00 起锚定。 */
           var step = (state.clinic === "London") ? 30 : ((state.settings && state.settings.stepMinutes) || 30);
+          var isSaturday = new Date(state.dateISO + "T12:00:00").getDay() === 6;
           var isToday = (state.dateISO === todayToronto());
           var nowMin = isToday ? nowTorontoMinutes() : -1;
           var seen = {};
@@ -1510,9 +1515,20 @@
             var b = (typeof seg.end === "number") ? seg.end : null;
             if (a === null || b === null) return;
             /* 与 computeSlots_ 同一条口径：最后一个开始时间 ≤ 结束 − 服务时长。 */
-            for (var t = a; t + duration <= b; t += step) {
-              if (!seen[t]) { seen[t] = true; times.push(t); }
+            var starts = [];
+            if (state.clinic === "London" && isSaturday && b > 12 * 60) {
+              var t0;
+              for (t0 = a; t0 < 12 * 60 && t0 + duration <= b; t0 += step) starts.push(t0);
+              var anchor = Math.max(a, 12 * 60);
+              for (t0 = anchor; t0 + duration <= b; t0 += 15) {
+                if ((t0 - anchor) % 60 !== 45) starts.push(t0);
+              }
+            } else {
+              for (var t1 = a; t1 + duration <= b; t1 += step) starts.push(t1);
             }
+            starts.forEach(function (t) {
+              if (!seen[t]) { seen[t] = true; times.push(t); }
+            });
           });
           if (times.length === 0) return false;
           slotGrid.innerHTML = "";
