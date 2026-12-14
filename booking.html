@@ -1054,7 +1054,7 @@
            键带版本号，格式一变旧缓存即丢弃；读写全包 try/catch，localStorage 不可用时
            静默走网络（fail-open）。v142：dates 回包带 hours（后端 handleDates_ 追加），
            旧缓存无 hours 时预告版时间表画不出、自动退回原有流程。 */
-        var CACHE_VERSION = "v146";
+        var CACHE_VERSION = "v147"; /* 2026-12-14 London 改 30 分钟档，清旧 20 分钟档 slots 缓存 */
         var DATES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
         var DATES_CACHE_PREFIX = "hmtcm-booking-" + CACHE_VERSION + ":dates:";
         var LAST_CLINIC_KEY = "hmtcm-booking-" + CACHE_VERSION + ":last-clinic";
@@ -1499,8 +1499,8 @@
           if (!day || day.closed || !Array.isArray(day.hours) || day.hours.length === 0) return false;
           var duration = serviceMinutes();
           if (!duration) return false;
-          /* 档位与后端 slotStepFor_ 同口径：London 20 分钟，其余用 settings.stepMinutes（Goderich 30 分钟）。 */
-          var step = (state.clinic === "London") ? 20 : ((state.settings && state.settings.stepMinutes) || 30);
+          /* 档位与后端 slotStepFor_ 同口径：London 30 分钟（2026-12-14 改，整点/半点），其余用 settings.stepMinutes（Goderich 30 分钟）。 */
+          var step = (state.clinic === "London") ? 30 : ((state.settings && state.settings.stepMinutes) || 30);
           var isToday = (state.dateISO === todayToronto());
           var nowMin = isToday ? nowTorontoMinutes() : -1;
           var seen = {};

@@ -3889,7 +3889,7 @@
           });
           return h * 60 + m;
         }
-        /* 预告版时间表：每家诊所的营业段 × 服务时长 × 档位（London 20 分钟、Goderich 30 分钟，
+        /* 预告版时间表：每家诊所的营业段 × 服务时长 × 档位（两店均 30 分钟，2026-12-14 London 改半小时档，
            复用 serviceStepFor；最后一个开始时间 ≤ 结束 − 服务时长，与 computeSlots_ 同口径）。
            当天已过的时间档变灰（只对今天生效；开始时间 ≤ 现在不可约，与 computeSlots_ v21 一致）。
            只一家开门就只出那家；两家都开按诊所分组；两家都休息返回 closed。 */
@@ -5803,9 +5803,9 @@
         $("week-today").addEventListener("click", function () { setAdminDate(todayToronto()); });
 
         /* ---------- v30：周视图改时间（点预约色块） ---------- */
-        /* v55：London 按服务分档起步间隔（分钟）：初诊两项与针灸电拔罐 30，加长针灸 40，其余复诊 20；Goderich 仍 30。
-           serviceName 是服务名（ab-service 的值、b.type），先按名查 id 再查档。 */
-        var LONDON_STEP_BY_SERVICE_ID = { "tcm-assessment": 30, "assessment-acupuncture": 30, "acupuncture-cupping": 30, "extended-acupuncture": 60 };
+        /* 2026-12-14 用户定：两店全部服务起步间隔统一 30 分钟（London 半小时档、
+           平均分配 3 间治疗室；Goderich 30 分钟）。serviceName 参数保留兼容调用方。 */
+        var LONDON_STEP_BY_SERVICE_ID = { "tcm-assessment": 30, "assessment-acupuncture": 30, "acupuncture-cupping": 30, "extended-acupuncture": 30 };
         function serviceStepFor(clinic, serviceName) {
           if (clinic !== "London") return 30;
           var id = "";
