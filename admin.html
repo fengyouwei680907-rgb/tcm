@@ -3810,7 +3810,7 @@
            块状态放 qbState_，renderUnifiedDetail 每次重建 DOM 都按它恢复（日期/服务/已选/提示不丢）。 */
         var qbState_ = { key: "", date: "", service: "", serviceSet: false, type: "", typeSource: "appointments", typeFetched: false,
           notify: true, policyAgreed: true,
-          fetchedFor: "", slotsSeq: 0, slotsByClinic: {}, booked: {}, selected: null, pending: null, lastBooked: null, hint: "", err: "" };
+          fetchedFor: "", slotsSeq: 0, slotsByClinic: {}, slotsLoading: false, slotsReadyFor: "", slotsError: false, booked: {}, selected: null, pending: null, lastBooked: null, hint: "", err: "" };
         function qbCanUse_() { return state.role === "管理者" || state.role === "前台"; }
         function qbDoctor_() { return (state.doctors && state.doctors[0]) ? state.doctors[0].name : ""; }
         function qbPatient_() { return { name: patientPanel.name || "", phone: patientPanel.phone || "", email: patientPanel.email || "" }; }
@@ -3923,23 +3923,36 @@
           var doctor = qbDoctor_();
           if (!doctor) return;
           var prev = qbPreview_(date, service);
-          if (!prev.groups.length) return;
           var seq = ++qbState_.slotsSeq;
+          /* 2026-12-14 用户定：选日期后时间筛选完再显示——筛选期间只显示 loading，不画预告版。 */
+          qbState_.slotsLoading = true;
+          qbState_.slotsError = false;
+          qbState_.slotsReadyFor = "";
+          if (!prev.groups.length) { qbState_.slotsLoading = false; qbState_.slotsReadyFor = date + "|" + service; return; }
+          var pending = prev.groups.length;
+          function done(ok) {
+            if (seq !== qbState_.slotsSeq) return;
+            if (!ok) qbState_.slotsError = true;
+            pending--;
+            if (pending > 0) return;
+            qbState_.slotsLoading = false;
+            if (!qbState_.slotsError) qbState_.slotsReadyFor = date + "|" + service;
+            qbRenderTimes_();
+            qbRenderConfirm_();
+            qbRenderMsg_();
+          }
           prev.groups.forEach(function (g) {
             apiGet("slots", { doctor: doctor, clinic: g.clinic, service: service, date: date }).then(function (res) {
               if (seq !== qbState_.slotsSeq) return;
-              if (!res || res.ok !== true) return;
+              if (!res || res.ok !== true) { done(false); return; }
               var map = qbState_.slotsByClinic[g.clinic] = qbState_.slotsByClinic[g.clinic] || {};
               (res.slots || []).forEach(function (s) { map[s.time] = (s.available !== false); });
-              /* 刚选中的时间回包后变不可约：提示一句并清除已选（在途的 adminBook 回包仍以它自己的结果为准）。 */
               if (qbState_.selected && qbState_.selected.clinic === g.clinic && map[qbState_.selected.time] === false) {
                 qbState_.hint = "这个时间刚被约走了，换一个";
                 qbState_.selected = null;
               }
-              qbRenderTimes_();
-              qbRenderConfirm_();
-              qbRenderMsg_();
-            }).catch(function () { /* 修正失败静默：预告版仍可点，提交时后端最终校验 */ });
+              done(true);
+            }).catch(function () { done(false); });
           });
         }
         function qbRenderMsg_(container) {
@@ -3988,6 +4001,14 @@
             r.className = "empty";
             r.textContent = "休息";
             el.appendChild(r);
+            return;
+          }
+          /* 2026-12-14 用户定：slots 筛选回来前不显示时间，只显示 loading（换日期/服务先清旧时间）。 */
+          if (qbState_.slotsLoading || qbState_.slotsReadyFor !== date + "|" + service) {
+            var ld = document.createElement("p");
+            ld.className = "empty";
+            ld.textContent = qbState_.slotsError ? "可用时间加载失败，请重新选择日期或服务再试。" : "正在加载可用时间…";
+            el.appendChild(ld);
             return;
           }
           var multi = prev.groups.length > 1;
@@ -4190,6 +4211,7 @@
             qbState_.fetchedFor = "";
             qbState_.slotsSeq = 0;
             qbState_.slotsByClinic = {};
+            qbState_.slotsLoading = false; qbState_.slotsReadyFor = ""; qbState_.slotsError = false;
             qbState_.booked = {};
             qbState_.selected = null;
             qbState_.pending = null;

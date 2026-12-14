@@ -1665,23 +1665,11 @@
             renderSlots(cached.res, true);
             return;
           }
-          if (cached) {
-            /* 缓存过期：先渲染旧的顶着，再后台悄悄重拉一次；
-               v175预览：刷新回来（或失败放行）前不许提交 */
-            state.slotsConfirming = true;
-            renderSlots(cached.res, false);
-            slotNote.textContent += " Confirming availability…";
-            updateSummary();
-            refreshSlotsInBackground(params, key, seq);
-            return;
-          }
-          /* v142：没缓存时先画预告版时间表（毫秒级），再等服务器 slots 回包修正；画不出时退回原有提示。 */
-          /* v175预览：预告版时段可先选，服务器确认回来前不许提交 */
+          /* 2026-12-14 用户定：选日期后时间筛选完再显示——过期缓存/预告版都不先画，
+             先清空旧时间只显示 loading，服务器 slots 回包后才渲染（新鲜缓存已是筛选结果，可直接画）。 */
           state.slotsConfirming = true;
-          if (!renderInstantSlots()) {
-            slotGrid.innerHTML = "";
-            slotNote.textContent = "Checking available times…";
-          }
+          slotGrid.innerHTML = "";
+          slotNote.textContent = "Checking available times…";
           updateSummary();
           apiGetDeduped("slots", params).then(function (res) {
             if (seq !== slotRequestSeq) return;
