@@ -6855,6 +6855,8 @@
            面板重渲染（后台重拉、打折后刷新、收款后刷新）会重建整个 payForm，正在填的勾选/金额/
            中药/中药名/备注不能丢；重建时按同一 bookingId 恢复，标记已付成功后清除。 */
         var detPayDraft_ = {};
+        /* 2026-12-14 Jean 重复付款：两付款入口共用全局锁（按 bookingId），任一入口提交中另一入口点不动。 */
+        var paySubmitLock_ = {};
         function buildPpAppt(b) {
           var cancelled = (b.status || "") === "已取消";
           var noshow = (b.status || "") === "未到诊";
@@ -7949,35 +7951,43 @@
             if (body.discountPct != null) expected = Math.round(orig * (100 - Number(body.discountPct))) / 100;
             else if (body.discountAmount != null) expected = Math.round((orig - Number(body.discountAmount)) * 100) / 100;
             else if (body.promoCode) expected = Math.round(orig * 90) / 100;
+            /* 2026-12-14 即时显示：点下就按打折完成显示（不写保存中/正在打折），
+               本地 b 先改、通知收款表单重算金额；后端后台保存，回包只校准，
+               失败回滚并报错。运算本身是本地乘法，慢的是 Apps Script 往返。 */
+            var prevFinal = b.finalPrice, prevPromo = b.promoCode;
             if (expected != null && expected >= 0) {
-              titleText.textContent = "打折（原价 $" + orig.toFixed(2) + " · 已打折，应付 $" + expected.toFixed(2) + "，保存中…）";
+              titleText.textContent = "打折（原价 $" + orig.toFixed(2) + " · 已打折，应付 $" + expected.toFixed(2) + (body.promoCode ? " · 优惠码 " + body.promoCode : "") + "）";
+              b.finalPrice = expected;
+              b.promoCode = body.promoCode || "";
+              discounted = orig > expected;
+              document.dispatchEvent(new CustomEvent("discount-changed", { detail: { bookingId: b.bookingId, finalPrice: expected } }));
             }
-            msg.textContent = "正在打折…";
+            msg.textContent = expected != null ? "已打折，应付 $" + expected.toFixed(2) + "。" : "";
             var payload = { action: "applyDiscount", bookingId: b.bookingId, sessionToken: getSession() };
             Object.keys(body).forEach(function (k) { payload[k] = body[k]; });
-            setDiscBusy(true, "处理中…");
-            apiPost(payload, 0, function () { if (typeof discBtn !== "undefined" && discBtn) discBtn.textContent = "系统正忙，重试中…"; msg.textContent = "系统正忙，重试中…（已点上，不用再点）"; }).then(function (r) {
+            setDiscBusy(true); /* 锁防连点，但按钮文案不变，不显示处理中 */
+            apiPost(payload, 0, function () { msg.textContent = "系统正忙，后台重试中…（已点上，不用再点）"; }).then(function (r) {
               if (r && r.ok === true) {
                 bumpAdminGen_();
                 var fp = Number(r.finalPrice);
-                if (fp >= 0) titleText.textContent = "打折（原价 $" + orig.toFixed(2) + " · 已打折，应付 $" + fp.toFixed(2) + (r.promoCode ? " · 优惠码 " + r.promoCode : "") + "）";
+                if (fp >= 0) { titleText.textContent = "打折（原价 $" + orig.toFixed(2) + " · 已打折，应付 $" + fp.toFixed(2) + (r.promoCode ? " · 优惠码 " + r.promoCode : "") + "）"; b.finalPrice = fp; b.promoCode = r.promoCode || ""; discounted = orig > fp; titleOrig = titleText.textContent; document.dispatchEvent(new CustomEvent("discount-changed", { detail: { bookingId: b.bookingId, finalPrice: fp } })); }
+                if (r.payStatus) b.payStatus = r.payStatus;
                 setDiscBusy(false, "打折");
                 if (r.overpaid != null && Number(r.overpaid) > 0) {
                   msg.classList.remove("err");
                   msg.textContent = "已打折：多收 $" + Number(r.overpaid).toFixed(2) + "，需退款/抵扣。";
-                  setTimeout(refreshFn, 2500);
                 } else if (r.remaining != null && Number(r.remaining) > 0) {
                   msg.classList.remove("err");
                   msg.textContent = "已打折：还剩 $" + Number(r.remaining).toFixed(2) + " 未付。";
-                  setTimeout(refreshFn, 2500);
                 } else {
                   msg.classList.remove("err");
                   msg.textContent = "已打折" + (fp >= 0 ? "，应付 $" + fp.toFixed(2) : "") + "。";
-                  refreshFn(); /* 乐观更新已先显示，刷新在后台校准 */
+                  /* 不再整页刷新（admin/patientDetail 实测约 6 秒且会打断收款输入）；
+                     本地 b 与收款金额已即时更新，回包已校准。 */
                 }
               }
-              else { setDiscBusy(false, "打折"); titleText.textContent = titleOrig; msg.classList.add("err"); msg.textContent = "打折失败：" + (DISCOUNT_ERR[(r && r.error) || ""] || "请先刷新确认应付价，再重试。"); }
-            }).catch(function () { setDiscBusy(false, "打折"); titleText.textContent = titleOrig; msg.classList.add("err"); msg.textContent = "网络异常：可能已经打上，请先刷新看应付价，确认没打上再重试。"; });
+              else { setDiscBusy(false, "打折"); titleText.textContent = titleOrig; b.finalPrice = prevFinal; b.promoCode = prevPromo; discounted = orig > (Number(prevFinal) || 0); document.dispatchEvent(new CustomEvent("discount-changed", { detail: { bookingId: b.bookingId, finalPrice: Number(prevFinal) || 0 } })); msg.classList.add("err"); msg.textContent = "打折失败：" + (DISCOUNT_ERR[(r && r.error) || ""] || "请先刷新确认应付价，再重试。"); }
+            }).catch(function () { setDiscBusy(false, "打折"); msg.classList.add("err"); msg.textContent = "网络异常：可能已经打上，请先刷新看应付价，确认没打上再重试。"; });
           }
           /* v111：打折开关（仿 ClinicSense Add discount：关=灰、开=绿）——平时只显示开关，
              打开才出现打折行；已打折的单子开关默认开、输入框里显示当前折扣；关掉开关直接
@@ -8054,33 +8064,38 @@
             var removeDiscount = function () {
               if (discBusy) return;
               msg.classList.remove("err");
-              titleText.textContent = "打折（原价 $" + orig.toFixed(2) + "，取消中…）";
-              msg.textContent = "正在取消打折…";
+              titleText.textContent = "打折（原价 $" + orig.toFixed(2) + "）";
+              msg.textContent = "已取消打折，应付 $" + orig.toFixed(2) + "。";
+              var prevFinal2 = b.finalPrice, prevPromo2 = b.promoCode;
+              b.finalPrice = orig; b.promoCode = ""; discounted = false;
+              document.dispatchEvent(new CustomEvent("discount-changed", { detail: { bookingId: b.bookingId, finalPrice: orig } }));
               /* v122：同打折按钮——取消打折也走同一把锁，请求中禁用开关与打折按钮，重试时提示。 */
-              setDiscBusy(true, "处理中…");
-              apiPost({ action: "removeDiscount", bookingId: b.bookingId, sessionToken: getSession() }, 0, function () { msg.textContent = "系统正忙，重试中…"; }).then(function (r) {
+              setDiscBusy(true);
+              apiPost({ action: "removeDiscount", bookingId: b.bookingId, sessionToken: getSession() }, 0, function () { msg.textContent = "系统正忙，后台重试中…"; }).then(function (r) {
                 if (r && r.ok === true) {
                   /* v101-fix4：同打折成功——取消打折也是本地变更，先加代际再刷新。 */
                   bumpAdminGen_();
+                  titleOrig = titleText.textContent;
+                  if (r.payStatus) b.payStatus = r.payStatus;
                   setDiscBusy(false, "打折");
                   /* v101-fix(2)：同打折成功——已付单取消打折后多收/剩余先写进提示行，2.5 秒后再刷新。 */
                   if (r.overpaid != null && Number(r.overpaid) > 0) {
                     msg.classList.remove("err");
                     msg.textContent = "已取消打折：多收 $" + Number(r.overpaid).toFixed(2) + "，需退款/抵扣。";
-                    setTimeout(refreshFn, 2500);
                   } else if (r.remaining != null && Number(r.remaining) > 0) {
                     msg.classList.remove("err");
                     msg.textContent = "已取消打折：还剩 $" + Number(r.remaining).toFixed(2) + " 未付。";
-                    setTimeout(refreshFn, 2500);
-                  } else { refreshFn(); }
+                  }
                 }
                 else {
                   setDiscBusy(false, "打折"); titleText.textContent = titleOrig;
+                  b.finalPrice = prevFinal2; b.promoCode = prevPromo2; discounted = true;
+                  document.dispatchEvent(new CustomEvent("discount-changed", { detail: { bookingId: b.bookingId, finalPrice: Number(prevFinal2) || 0 } }));
                   msg.classList.add("err"); msg.textContent = "取消打折失败：" + (DISCOUNT_ERR[(r && r.error) || ""] || "请再试一次。");
                   toggleInput.checked = true; discRow.style.display = "";
                 }
               }).catch(function () {
-                setDiscBusy(false, "打折"); titleText.textContent = titleOrig;
+                setDiscBusy(false, "打折");
                 msg.classList.add("err"); msg.textContent = "网络异常：可能已经取消，请先刷新确认再重试。";
                 toggleInput.checked = true; discRow.style.display = "";
               });
@@ -8166,6 +8181,11 @@
           updateRemaining_();
           /* v84：打折区（优惠码/百分比/固定金额；成功后刷新面板，应付价随之更新） */
           form.appendChild(buildDiscountBox(b, refreshPanelAndCalendar));
+          document.addEventListener("discount-changed", function (ev) {
+            if (!ev.detail || ev.detail.bookingId !== b.bookingId || !document.body.contains(form)) return;
+            amtInput.value = String(ppRound2(Math.max(0, ppTotalDue_() - paidSoFar)));
+            updateRemaining_();
+          });
           /* v125：收据备注（打折原因，用户写英文；预填已有备注；填了随 markPaid 一起提交，收据自动带 Note 行；留空不传、不清旧备注） */
           var noteLabel = document.createElement("span");
           noteLabel.textContent = "备注（打折原因）";
@@ -8222,15 +8242,17 @@
           saveBtn.className = "pay-btn";
           saveBtn.textContent = "确认已付";
           saveBtn.addEventListener("click", function () {
+            if (paySubmitLock_[b.bookingId]) return;
             var amount = Number(amtInput.value);
             if (isNaN(amount) || amount < 0) { showError("实收金额不能是负数。"); return; }
+            paySubmitLock_[b.bookingId] = true;
             var herb = Math.max(0, Number(herbInput.value) || 0);
             saveBtn.disabled = true;
             var herbName = herbNameInput.value.trim();
             var payBody = {
               action: "markPaid", bookingId: b.bookingId,
               payments: [{ method: methodSel.value, amount: ppRound2(amount) }],
-              herbAmount: ppRound2(herb), sessionToken: getSession()
+              herbAmount: ppRound2(herb), idempotencyKey: newIdempotencyKey(), sessionToken: getSession()
             };
             if (herbName) payBody.herbName = herbName;
             var note = noteInput.value.trim();
@@ -8240,7 +8262,7 @@
                回包为准，失败时回滚 + 提示，用户需重新打开收款表单再记一次） */
             var preHerbHst = ppRound2(herb * 0.13);
             var preTotalDue = ppRound2((Number(b.finalPrice) || 0) + herb + preHerbHst);
-            var prePaidTotal = ppRound2(paidSoFar + amount + herb + preHerbHst);
+            var prePaidTotal = ppRound2(paidSoFar + amount); /* 金额已含中药+HST，不再重复加 */
             var rollbackPaid = optimisticMarkPaid_(b.bookingId, {
               payStatus: (prePaidTotal >= preTotalDue ? "已付" : "未付"),
               paidTotal: prePaidTotal,
@@ -8253,6 +8275,7 @@
             renderCurrentView();
             /* v115：busy_retry 重试时按钮显示“系统正忙，重试中…”，让用户知道点一次就够了，不用手动连点；失败时文案恢复。 */
             apiPost(payBody, 0, function () { saveBtn.textContent = "系统正忙，重试中…"; }).then(function (r) {
+              delete paySubmitLock_[b.bookingId];
               if (r && r.ok === true) {
                 /* v144（部分付费）：乐观更新改按回包的累计值写——payStatus/paidTotal/payments 以回包为准；
                    回包缺字段时按累计口径兜底（已付累计 + 本次金额 + 中药 + 中药 HST），累计 >= totalDue
@@ -8261,7 +8284,7 @@
                    （patientDetail 慢回包回来后以服务端为准）。 */
                 var herbHst = ppRound2(herb * 0.13);
                 var totalDue = ppRound2((Number(b.finalPrice) || 0) + herb + herbHst);
-                var effPaidTotal = (r.paidTotal != null ? ppRound2(r.paidTotal) : ppRound2(paidSoFar + amount + herb + herbHst));
+                var effPaidTotal = (r.paidTotal != null ? ppRound2(r.paidTotal) : ppRound2(paidSoFar + amount));
                 var effPayStatus = (r.payStatus != null ? r.payStatus : (effPaidTotal >= totalDue ? "已付" : "未付"));
                 optimisticMarkPaid_(b.bookingId, {
                   payStatus: effPayStatus,
@@ -8284,6 +8307,7 @@
                 handleAdminError(r, "标记已付失败，已恢复为未付状态，请重新打开收款表单再记一次");
               }
             }).catch(function () {
+              delete paySubmitLock_[b.bookingId];
               rollbackPaid();
               if (patientPanel.data) renderPatientPanel(patientPanel.data);
               renderCurrentView();
@@ -10419,6 +10443,7 @@
                 undo.disabled = true;
                 apiPost({ action: "markUnpaid", bookingId: b.bookingId, sessionToken: getSession() })
                   .then(function (res) {
+                    delete paySubmitLock_[b.bookingId];
                     if (res && res.ok === true) { delete detPayDraft_[b.bookingId || b.id || ""]; refreshAdminData(); }
                     else { undo.disabled = false; undo.textContent = "撤销已付"; handleAdminError(res, "撤销失败"); }
                   })
@@ -10444,6 +10469,15 @@
               var payForm = document.createElement("div");
               payForm.className = "pay-form";
               var price = Number(b.finalPrice) || 0;
+              document.addEventListener("discount-changed", function (ev) {
+                if (!ev.detail || ev.detail.bookingId !== b.bookingId || !document.body.contains(payForm)) return;
+                price = Number(ev.detail.finalPrice) || 0;
+                if (typeof payInputs !== "undefined" && typeof updatePaySummary === "function") {
+                  var checked = PAY_METHODS.filter(function (mm) { return payInputs[mm].cb.checked; });
+                  if (checked.length === 1) payInputs[checked[0]].amt.value = Math.max(0, Math.round((detTotalDue_() - paidSoFar) * 100) / 100).toFixed(2);
+                  updatePaySummary();
+                }
+              });
               /* v144：部分付费——已付累计取 b.paidTotal；totalDue = 折后价 + 中药金额 + 中药 HST
                  （中药金额取表单里中药输入的当前值动态算；herbInput 在下面创建，运行时已赋值）。 */
               var paidSoFar = ppRound2(Number(b.paidTotal) || 0);
@@ -10629,21 +10663,23 @@
                 if (payments.some(function (p) { return p.amount < 0; })) { showError("金额不能是负数。"); return; }
                 /* v27：中药金额随收款一起提交（> 0 才传；留空/0 表示没有中药）。v72：中药名同理（填了就传）。 */
                 var herbAmt = Math.max(0, Number(herbInput.value) || 0);
-                var payBody = { action: "markPaid", bookingId: b.bookingId, payments: payments, sessionToken: getSession() };
+                var payBody = { action: "markPaid", bookingId: b.bookingId, payments: payments, idempotencyKey: newIdempotencyKey(), sessionToken: getSession() };
                 if (herbAmt > 0) payBody.herbAmount = Math.round(herbAmt * 100) / 100;
                 var herbName = herbNameInput.value.trim();
                 if (herbName) payBody.herbName = herbName;
                 /* v125：收据备注填了就随 markPaid 一起提交（留空不传、不清旧备注）。 */
                 var note = noteInput.value.trim();
                 if (note) payBody.receiptNote = note;
+                if (paySubmitLock_[b.bookingId]) return; /* 全局锁：另一入口提交中 */
                 if (mark.disabled && savePayBtn.disabled) return; /* v193 防连点 */
+                paySubmitLock_[b.bookingId] = true;
                 mark.disabled = true; savePayBtn.disabled = true;
                 var markText0 = btn.textContent;
                 btn.textContent = "已收款，保存中…";
                 var paySum0 = 0; payments.forEach(function (pp) { paySum0 += Number(pp.amount) || 0; });
                 var detHerbHst0 = ppRound2(herbAmt * 0.13);
                 var detDue0 = ppRound2(price + herbAmt + detHerbHst0);
-                var detPaid0 = ppRound2(paidSoFar + paySum0 + herbAmt + detHerbHst0);
+                var detPaid0 = ppRound2(paidSoFar + paySum0); /* 金额已含中药+HST */
                 var rollbackDetPay = optimisticMarkPaid_(b.bookingId, { payStatus: detPaid0 >= detDue0 ? "已付" : "未付", paidTotal: detPaid0, payMethod: payments[0] ? payments[0].method : "", herbAmount: ppRound2(herbAmt), herbHst: detHerbHst0, herbName: herbName, payments: (b.payments || []).concat(payments) });
                 renderCurrentView();
                 /* v115：busy_retry 重试时按钮显示“系统正忙，重试中…”，让用户知道点一次就够了，不用手动连点；失败时文案恢复（$0 结清时是“标记已付 · $0 结清”）。 */
@@ -10661,7 +10697,7 @@
                       payments.forEach(function (p) { paidSum += Number(p.amount) || 0; });
                       var detHerbHst = ppRound2(herbAmt * 0.13);
                       var detTotalDue = ppRound2(price + herbAmt + detHerbHst);
-                      var detEffPaidTotal = (res.paidTotal != null ? ppRound2(res.paidTotal) : ppRound2(paidSoFar + paidSum + herbAmt + detHerbHst));
+                      var detEffPaidTotal = (res.paidTotal != null ? ppRound2(res.paidTotal) : ppRound2(paidSoFar + paidSum));
                       var detEffPayStatus = (res.payStatus != null ? res.payStatus : (detEffPaidTotal >= detTotalDue ? "已付" : "未付"));
                       optimisticMarkPaid_(b.bookingId, {
                         payStatus: detEffPayStatus,
@@ -10682,6 +10718,7 @@
                     else { rollbackDetPay(); renderCurrentView(); mark.disabled = false; savePayBtn.disabled = false; btn.textContent = markText; handleAdminError(res, "付款保存失败，已恢复，请先刷新确认再重试"); }
                   })
                   .catch(function () {
+                    delete paySubmitLock_[b.bookingId];
                     rollbackDetPay(); renderCurrentView();
                     mark.disabled = false; savePayBtn.disabled = false;
                     btn.textContent = markText;
