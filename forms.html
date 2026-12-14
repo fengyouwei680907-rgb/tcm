@@ -350,7 +350,9 @@
             textHtml("reasonOther", "If Other, please describe (optional)", "", "", "text", "wide") +
             painBlockHtml([painAreaHtml(),
               rangeHtml("painNow", "What is the intensity of the pain right now?", ""),
-              textHtml("painStartDate", "How long has the pain been going on? (approximately when did it start?)", "", "e.g. 3 weeks ago, or since March")]));
+              textHtml("painStartDate", "How long has the pain been going on? (approximately when did it start?) (optional)", "", "e.g. 3 weeks ago, or since March"),
+              textHtml("painAggravatedBy", "What brings on or worsens the pain? (optional)", "", "e.g. sitting, lifting, cold weather"),
+              textHtml("painRelievedBy", "What helps relieve the pain? (optional)", "", "e.g. rest, heat, stretching")]));
           /* Version 107: returning patients who already submitted the full
              intake only answer the reason for this visit; the rest of their
              intake stays on file (backend preserves unshown fields). */
