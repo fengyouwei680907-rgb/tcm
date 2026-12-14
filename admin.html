@@ -4087,7 +4087,7 @@
           var contact = [p.phone, p.email].filter(function (x) { return x; }).join(" / ");
           var sum = document.createElement("div");
           sum.className = "qb-summary";
-          sum.textContent = "已选：" + Number(qbState_.date.slice(5, 7)) + "月" + Number(qbState_.date.slice(8, 10)) + "日 " +
+          sum.textContent = (qbState_.pending ? "已预约，保存中… " : "已选：") + Number(qbState_.date.slice(5, 7)) + "月" + Number(qbState_.date.slice(8, 10)) + "日 " + /* v193 */
             weekdayCn(qbState_.date) + " " + sel.time + " · " + (CLINIC_LABEL[sel.clinic] || sel.clinic) + " · " + qbState_.service +
             " · " + p.name + (contact ? "（" + contact + "）" : "");
           el.appendChild(sum);
@@ -4097,7 +4097,7 @@
           ok.type = "button";
           ok.id = "qb-confirm-btn";
           ok.className = "pay-btn qb-confirm-btn";
-          ok.textContent = qbState_.pending ? "正在预约…" : "确认预约";
+          ok.textContent = qbState_.pending ? "已预约，保存中…" : "确认预约";
           ok.disabled = !!qbState_.pending;
           ok.addEventListener("click", function () { qbConfirm_(); });
           acts.appendChild(ok);
@@ -4190,7 +4190,7 @@
             }
           }).catch(function () {
             qbState_.pending = null;
-            qbState_.err = "网络异常，请再试一次。";
+            qbState_.err = "网络异常，预约可能已成功，请先刷新确认，不要连点。";
             qbRenderTimes_();
             qbRenderConfirm_();
             qbRenderMsg_();
@@ -6283,8 +6283,11 @@
           /* v101-fix：格式校验放按钮禁用之前——之前校验失败时 return 走了 fail，但按钮已是 disabled +“正在创建…”，卡住不动。 */
           if (abOverride && !/^\d{2}:\d{2}$/.test(abStart)) return fail("请填写开始时间（任意分钟，如 10:07）。");
           var btn = $("ab-submit");
+          if (btn.disabled) return; /* v193 防连点 */
           btn.disabled = true;
-          btn.textContent = "正在创建…";
+          btn.textContent = "已预约，保存中…";
+          var abLockEls = Array.prototype.slice.call($("admin-book-form").querySelectorAll("input,select,textarea,button"));
+          abLockEls.forEach(function (el) { el.disabled = true; });
           /* v54：推荐信息随单提交（来源不是朋友/家人时不传姓名）。 */
           var abReferralSource = $("ab-referral-source").value;
           var abReferrer = abReferralSource === "Friend / family member" ? $("ab-referrer").value.trim() : "";
@@ -6304,6 +6307,7 @@
             policyAgreed: $("ab-policy").checked,
             override: abOverride, notify: $("ab-notify").checked
           }).then(function (res) {
+            abLockEls.forEach(function (el) { el.disabled = false; });
             btn.disabled = false;
             btn.textContent = "创建预约";
             if (res && res.ok === true) {
@@ -6335,9 +6339,10 @@
                 ("创建失败" + (res && res.error ? "：" + res.error : "，请再试一次。")));
             }
           }).catch(function () {
+            abLockEls.forEach(function (el) { el.disabled = false; });
             btn.disabled = false;
             btn.textContent = "创建预约";
-            fail("网络异常，请再试一次。");
+            fail("网络异常，预约可能已成功，请先刷新确认，不要连点。");
           });
         });
         /* ---------- v33：病人面板（日历/周视图点病人名，只显示该病人） ---------- */
@@ -6752,7 +6757,7 @@
           setAdminDate(b.date);
           openUnifiedPage(b.email, b.name, b);
         }
-        function ppTwoStep(btn, label, confirmLabel, fn) {
+        function ppTwoStep(btn, label, confirmLabel, fn, busyLabel) { /* v193 先锁定显示再校准 */
           if (!btn.dataset.armed) {
             btn.dataset.armed = "1";
             btn.textContent = confirmLabel;
@@ -6763,6 +6768,7 @@
           }
           delete btn.dataset.armed;
           btn.disabled = true;
+          btn.textContent = busyLabel || "保存中…";
           fn(function () { btn.disabled = false; btn.textContent = label; });
         }
         /* v35：病人整页内容渲染——只写 pp-sub（副标题）与 pp-body（内容区），不碰页面外壳；
@@ -6965,13 +6971,15 @@
             cxBtn.textContent = "取消预约";
             cxBtn.addEventListener("click", function () {
               ppTwoStep(cxBtn, "取消预约", "再点一次确认取消", function (done) {
+                var oldStatus = b.status;
+                applyReschedLocal_(b.bookingId, { status: "已取消" }); renderCurrentView(); /* v193 乐观显示已取消 */
                 apiPost({ action: "adminCancel", bookingId: b.bookingId, sessionToken: getSession(), notify: ppCancelNotify.cb.checked })
                   .then(function (r) {
                     if (r && r.ok === true) { refreshPanelAndCalendar(); }
-                    else { done(); handleAdminError(r, "取消失败"); }
+                    else { applyReschedLocal_(b.bookingId, { status: oldStatus }); renderCurrentView(); done(); handleAdminError(r, "取消失败，已恢复，请先刷新确认再重试"); }
                   })
-                  .catch(function () { done(); showError("网络异常，取消没有成功，请再试一次。"); });
-              });
+                  .catch(function () { applyReschedLocal_(b.bookingId, { status: oldStatus }); renderCurrentView(); done(); showError("网络异常，取消可能已成功，请先刷新确认，不要连点。"); });
+              }, "已取消，保存中…");
             });
             acts.appendChild(cxBtn);
             var nsBtn = document.createElement("button");
@@ -6980,13 +6988,15 @@
             nsBtn.textContent = "标记爽约";
             nsBtn.addEventListener("click", function () {
               ppTwoStep(nsBtn, "标记爽约", "再点一次确认爽约", function (done) {
+                var oldStatus2 = b.status;
+                applyReschedLocal_(b.bookingId, { status: "未到诊" }); renderCurrentView();
                 apiPost({ action: "markNoShow", bookingId: b.bookingId, sessionToken: getSession() })
                   .then(function (r) {
                     if (r && r.ok === true) { refreshPanelAndCalendar(); }
-                    else { done(); handleAdminError(r, "标记爽约失败"); }
+                    else { applyReschedLocal_(b.bookingId, { status: oldStatus2 }); renderCurrentView(); done(); handleAdminError(r, "标记爽约失败，已恢复，请先刷新确认再重试"); }
                   })
-                  .catch(function () { done(); showError("网络异常，标记没有成功，请再试一次。"); });
-              });
+                  .catch(function () { applyReschedLocal_(b.bookingId, { status: oldStatus2 }); renderCurrentView(); done(); showError("网络异常，爽约可能已标记，请先刷新确认，不要连点。"); });
+              }, "已爽约，保存中…");
             });
             acts.appendChild(nsBtn);
           }
@@ -8349,18 +8359,22 @@
             if (!sel.value || sel.value === curId) { sel.value = curId; return; }
             var newId = sel.value;
             sel.disabled = true;
+            var svcOld = { type: b.type, finalPrice: b.finalPrice };
+            (state.services || []).forEach(function (sv) { if (sv.id === newId) applyReschedLocal_(b.bookingId || b.id, { type: sv.name, finalPrice: sv.price }); }); /* v193 */
             apiPost({
               action: "changeService", bookingId: b.bookingId || b.id, service: newId,
               override: true, notify: notifyCb ? notifyCb.checked : true, sessionToken: getSession()
             }).then(function (r) {
               if (r && r.ok === true) { refresh(); }
               else {
+                applyReschedLocal_(b.bookingId || b.id, svcOld);
                 sel.disabled = false; sel.value = curId;
-                handleAdminError(r, "改服务失败");
+                handleAdminError(r, "改服务失败，已恢复，请先刷新确认再重试");
               }
             }).catch(function () {
+              applyReschedLocal_(b.bookingId || b.id, svcOld);
               sel.disabled = false; sel.value = curId;
-              showError("网络异常，改服务没有成功，请再试一次。");
+              showError("网络异常，改服务可能已成功，请先刷新确认，不要连点。");
             });
           });
           return sel;
@@ -8906,7 +8920,11 @@
             if (confirmArmed) body.confirm = true;
             busy = true;
             setBusy(true);
-            saveBtn.textContent = confirmArmed ? "确认改期" : "保存中…";
+            saveBtn.textContent = "已改，保存中…"; /* v193 先锁定显示新时间再校准 */
+            var rsOld = { date: orig.date, start: orig.start, end: orig.end, type: orig.serviceName, clinic: orig.clinic, doctor: orig.doctor, finalPrice: b.finalPrice };
+            var rsPrice = b.finalPrice;
+            (state.services || []).forEach(function (sv) { if (sv.id === newServiceId) rsPrice = sv.price; });
+            applyReschedLocal_(b.bookingId || b.id, { date: date, start: start, end: end, type: newServiceName, clinic: newClinic, doctor: newDoctor, finalPrice: rsPrice });
             apiPost(body, 0, function (n) { saveBtn.textContent = "保存中…（后端忙，自动重试 " + n + "）"; }).then(function (r) {
               if (r && r.ok === true) {
                 busy = false;
@@ -8934,6 +8952,7 @@
                 saveBtn.textContent = "已保存";
                 setTimeout(rerenderAfterReschedLocal_, 600);
               } else if (r && r.error === "conflict") {
+                applyReschedLocal_(b.bookingId || b.id, rsOld); /* v193 回滚 */
                 busy = false;
                 setBusy(false);
                 var list = Array.isArray(r.conflictWith) ? r.conflictWith : [];
@@ -8953,16 +8972,18 @@
                 confirmArmed = true;
                 saveBtn.textContent = "确认改期";
               } else {
+                applyReschedLocal_(b.bookingId || b.id, rsOld);
                 busy = false;
                 setBusy(false);
                 saveBtn.textContent = "保存";
-                handleAdminError(r, "改期失败");
+                handleAdminError(r, "改期失败，已恢复原时间，请先刷新确认再重试");
               }
             }).catch(function () {
+              applyReschedLocal_(b.bookingId || b.id, rsOld);
               busy = false;
               setBusy(false);
               saveBtn.textContent = "保存";
-              showError("网络异常，改期没有成功，请再试一次。");
+              showError("网络异常，改期可能已成功，已恢复显示原时间，请先刷新确认，不要连点。");
             });
           });
           /* v100：换病人下拉框逻辑——搜索防抖 300ms（只认最后一次回包）；点选老病人或底部
@@ -10615,9 +10636,18 @@
                 /* v125：收据备注填了就随 markPaid 一起提交（留空不传、不清旧备注）。 */
                 var note = noteInput.value.trim();
                 if (note) payBody.receiptNote = note;
-                btn.disabled = true;
+                if (mark.disabled && savePayBtn.disabled) return; /* v193 防连点 */
+                mark.disabled = true; savePayBtn.disabled = true;
+                var markText0 = btn.textContent;
+                btn.textContent = "已收款，保存中…";
+                var paySum0 = 0; payments.forEach(function (pp) { paySum0 += Number(pp.amount) || 0; });
+                var detHerbHst0 = ppRound2(herbAmt * 0.13);
+                var detDue0 = ppRound2(price + herbAmt + detHerbHst0);
+                var detPaid0 = ppRound2(paidSoFar + paySum0 + herbAmt + detHerbHst0);
+                var rollbackDetPay = optimisticMarkPaid_(b.bookingId, { payStatus: detPaid0 >= detDue0 ? "已付" : "未付", paidTotal: detPaid0, payMethod: payments[0] ? payments[0].method : "", herbAmount: ppRound2(herbAmt), herbHst: detHerbHst0, herbName: herbName, payments: (b.payments || []).concat(payments) });
+                renderCurrentView();
                 /* v115：busy_retry 重试时按钮显示“系统正忙，重试中…”，让用户知道点一次就够了，不用手动连点；失败时文案恢复（$0 结清时是“标记已付 · $0 结清”）。 */
-                var markText = btn.textContent;
+                var markText = markText0;
                 apiPost(payBody, 0, function () { btn.textContent = "系统正忙，重试中…"; })
                   .then(function (res) {
                     if (res && res.ok === true) {
@@ -10649,12 +10679,13 @@
                       renderCurrentView();
                       refreshAdminData();
                     }
-                    else { btn.disabled = false; btn.textContent = markText; handleAdminError(res, "付款保存失败"); }
+                    else { rollbackDetPay(); renderCurrentView(); mark.disabled = false; savePayBtn.disabled = false; btn.textContent = markText; handleAdminError(res, "付款保存失败，已恢复，请先刷新确认再重试"); }
                   })
                   .catch(function () {
-                    btn.disabled = false;
+                    rollbackDetPay(); renderCurrentView();
+                    mark.disabled = false; savePayBtn.disabled = false;
                     btn.textContent = markText;
-                    showError("网络异常，付款没有保存，请再试一次。");
+                    showError("网络异常，付款可能已保存，请先刷新确认，不要连点重记。");
                   });
               }
               mark.addEventListener("click", function () { submitPayment_(mark); });
@@ -10705,7 +10736,9 @@
               var body = { action: pendingFeeKind === "noshow" ? "markNoShow" : "adminCancel",
                 bookingId: b.bookingId, sessionToken: getSession(), feeAction: action, cancelFee: 50 };
               if (pendingFeeKind !== "noshow") body.notify = udCancelNotify.cb.checked;
+              if (feeInvoiceBtn.disabled) return;
               feeInvoiceBtn.disabled = true; feeWaiveBtn.disabled = true;
+              feeChoiceLabel.textContent = action === "waive" ? "已豁免，保存中…" : "invoice 生成中…"; /* v193 */
               apiPost(body).then(function (res) {
                 if (res && res.ok === true) {
                   feeChoiceLabel.textContent = action === "waive" ? "已豁免，收据已生成" : "invoice 已生成";
@@ -10723,11 +10756,13 @@
                   refreshAdminData();
                 } else {
                   feeInvoiceBtn.disabled = false; feeWaiveBtn.disabled = false;
-                  handleAdminError(res, "操作失败");
+                  feeChoiceLabel.textContent = (pendingFeeKind === "noshow" ? "爽约费 $50" : "取消费 $50");
+                  handleAdminError(res, "操作失败，已恢复，请先刷新确认再重试");
                 }
               }).catch(function () {
                 feeInvoiceBtn.disabled = false; feeWaiveBtn.disabled = false;
-                showError("网络异常，操作没有成功，请再试一次。");
+                feeChoiceLabel.textContent = (pendingFeeKind === "noshow" ? "爽约费 $50" : "取消费 $50");
+                showError("网络异常，操作可能已成功，请先刷新确认，不要连点。");
               });
             }
             feeInvoiceBtn.addEventListener("click", function () { submitFeeChoice("invoice"); });
@@ -10756,20 +10791,25 @@
                 return;
               }
               delete cancelBtn.dataset.armed;
-              cancelBtn.disabled = true;
+              cancelBtn.disabled = true; nsBtn.disabled = true;
+              cancelBtn.textContent = "已取消，保存中…"; /* v193 */
+              var detOldStatus = b.status;
+              applyReschedLocal_(b.bookingId, { status: "已取消" }); renderCurrentView();
               apiPost({ action: "adminCancel", bookingId: b.bookingId, sessionToken: getSession(), notify: udCancelNotify.cb.checked })
                 .then(function (res) {
                   if (res && res.ok === true) {
                     refreshAdminData();
                     showCancelWaitlistHint(b, res.waitlist || [], res.cancelFee, res.cancelFeeStatus);
                   } else {
-                    cancelBtn.disabled = false; cancelBtn.textContent = "取消预约";
-                    handleAdminError(res, "取消失败");
+                    applyReschedLocal_(b.bookingId, { status: detOldStatus }); renderCurrentView();
+                    cancelBtn.disabled = false; nsBtn.disabled = false; cancelBtn.textContent = "取消预约";
+                    handleAdminError(res, "取消失败，已恢复，请先刷新确认再重试");
                   }
                 })
                 .catch(function () {
-                  cancelBtn.disabled = false; cancelBtn.textContent = "取消预约";
-                  showError("网络异常，取消没有成功，请再试一次。");
+                  applyReschedLocal_(b.bookingId, { status: detOldStatus }); renderCurrentView();
+                  cancelBtn.disabled = false; nsBtn.disabled = false; cancelBtn.textContent = "取消预约";
+                  showError("网络异常，取消可能已成功，请先刷新确认，不要连点。");
                 });
             });
             cancelRow.appendChild(cancelBtn);
@@ -10828,15 +10868,17 @@
                 waiveBtn.className = "pay-btn";
                 waiveBtn.textContent = "改为0（豁免）";
                 waiveBtn.addEventListener("click", function () {
-                  waiveBtn.disabled = true;
+                  if (waiveBtn.disabled) return;
+                  waiveBtn.disabled = true; feePaidBtn.disabled = true; reasonInput.disabled = true;
+                  waiveBtn.textContent = "已豁免，保存中…"; feeTag.textContent = "取消费 " + fmtMoney(b.cancelFee) + " · 豁免（保存中…）"; /* v193 */
                   apiPost({ action: "waiveCancelFee", bookingId: b.bookingId, reason: reasonInput.value, sessionToken: getSession() })
                     .then(function (res) {
                       if (res && res.ok === true) { refreshAdminData(); }
-                      else { waiveBtn.disabled = false; handleAdminError(res, "豁免失败"); }
+                      else { waiveBtn.disabled = false; feePaidBtn.disabled = false; reasonInput.disabled = false; waiveBtn.textContent = "改为0（豁免）"; feeTag.textContent = "取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收"); handleAdminError(res, "豁免失败，已恢复，请先刷新确认再重试"); }
                     })
                     .catch(function () {
-                      waiveBtn.disabled = false;
-                      showError("网络异常，豁免没有成功，请再试一次。");
+                      waiveBtn.disabled = false; feePaidBtn.disabled = false; reasonInput.disabled = false; waiveBtn.textContent = "改为0（豁免）"; feeTag.textContent = "取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收");
+                      showError("网络异常，豁免可能已成功，请先刷新确认，不要连点。");
                     });
                 });
                 feeRow.appendChild(waiveBtn);
@@ -10846,15 +10888,16 @@
               feePaidBtn.className = "pay-btn";
               feePaidBtn.textContent = "收到款，标记已付";
               feePaidBtn.addEventListener("click", function () {
-                feePaidBtn.disabled = true;
+                if (feePaidBtn.disabled) return;
+                feePaidBtn.disabled = true; feePaidBtn.textContent = "已收，保存中…"; feeTag.textContent = "取消费 " + fmtMoney(b.cancelFee) + " · 已收（保存中…）"; /* v193 */
                 apiPost({ action: "markCancelFeePaid", bookingId: b.bookingId, sessionToken: getSession() })
                   .then(function (res) {
                     if (res && res.ok === true) { refreshAdminData(); }
-                    else { feePaidBtn.disabled = false; handleAdminError(res, "标记已收失败"); }
+                    else { feePaidBtn.disabled = false; feePaidBtn.textContent = "收到款，标记已付"; feeTag.textContent = "取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收"); handleAdminError(res, "标记已收失败，已恢复，请先刷新确认再重试"); }
                   })
                   .catch(function () {
-                    feePaidBtn.disabled = false;
-                    showError("网络异常，标记没有成功，请再试一次。");
+                    feePaidBtn.disabled = false; feePaidBtn.textContent = "收到款，标记已付"; feeTag.textContent = "取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收");
+                    showError("网络异常，标记可能已成功，请先刷新确认，不要连点。");
                   });
               });
               feeRow.appendChild(feePaidBtn);
@@ -16302,7 +16345,7 @@
           sms_failed: "短信发送失败，请再试一次。",
           not_found: "找不到这张预约。"
         };
-        function sendReceiptSms_(bookingId, onOk) {
+        function sendReceiptSms_(bookingId, onOk, onFail) { /* v193 */
           var rc = bookingContact_(bookingId);
           /* v99：只在“确实无电话”时拦；其它情况（行上空、面板未加载/另一病人）都发请求、以后端为准。 */
           if (rc.definitelyNoPhone) { showError(SMS_RECEIPT_ERRORS.no_phone); return; }
@@ -16316,12 +16359,14 @@
                 if (onOk) onOk(res.sentTo || rc.phone);
                 refreshAdminData();
               } else if (res && res.error && SMS_RECEIPT_ERRORS[res.error]) {
+                if (onFail) onFail();
                 showError(SMS_RECEIPT_ERRORS[res.error]);
               } else {
+                if (onFail) onFail();
                 handleAdminError(res, "收据短信发送失败");
               }
             })
-            .catch(function () { showError("网络异常，收据短信没有发出去，请再试一次。"); });
+            .catch(function () { if (onFail) onFail(); showError("网络异常，短信可能已发出，请先查短信记录确认，不要连点重发。"); });
         }
         function openReceiptDoc(bookingId, kind) {
           receiptBookingId = bookingId;
@@ -16603,11 +16648,13 @@
           if (rcMail.definitelyNoEmail) { showError("该病人没有邮箱，无法发邮件。"); return; }
           var isInvoice = receiptDocKind === "invoice"; /* v73：发票走 emailInvoice，收据走 emailReceipt */
           var btn = $("receipt-email");
-          btn.disabled = true;
-          btn.textContent = "正在发送…";
+          if (btn.disabled) return; /* v193 */
+          btn.disabled = true; $("receipt-sms").disabled = true;
+          btn.textContent = "已发送，保存中…";
+          $("receipt-status").textContent = (isInvoice ? "发票" : "收据") + "发送中…请勿连点";
           apiPost({ action: isInvoice ? "emailInvoice" : "emailReceipt", bookingId: receiptBookingId, receiptNote: $("receipt-note").value, sessionToken: getSession() })
             .then(function (res) {
-              btn.disabled = false;
+              btn.disabled = false; $("receipt-sms").disabled = false;
               btn.textContent = "发邮件给病人";
               if (res && res.ok === true) {
                 if (res.html) $("receipt-body").innerHTML = res.html;
@@ -16619,9 +16666,10 @@
               }
             })
             .catch(function () {
-              btn.disabled = false;
+              btn.disabled = false; $("receipt-sms").disabled = false;
               btn.textContent = "发邮件给病人";
-              showError("网络异常，收据邮件没有发出去，请再试一次。");
+              $("receipt-status").textContent = "";
+              showError("网络异常，邮件可能已发出，请先查邮件记录确认，不要连点重发。");
             });
         });
         /* v98：收据弹窗“短信发送收据”——只对收据档（发票档按钮不显示）；有手机号才可点，
@@ -16630,13 +16678,17 @@
           if (!receiptBookingId) return;
           var smsBtn = $("receipt-sms");
           if (smsBtn.disabled) return;
-          smsBtn.disabled = true;
-          smsBtn.textContent = "正在发送…";
-          setTimeout(function () { smsBtn.disabled = false; smsBtn.textContent = "短信发送收据"; }, 3000);
+          smsBtn.disabled = true; $("receipt-email").disabled = true; /* v193 回包前不解锁 */
+          smsBtn.textContent = "已发送，保存中…";
+          $("receipt-status").textContent = "收据短信发送中…请勿连点";
           sendReceiptSms_(receiptBookingId, function (sentTo) {
-            smsBtn.disabled = false;
+            smsBtn.disabled = false; $("receipt-email").disabled = false;
             smsBtn.textContent = "短信发送收据";
             $("receipt-status").textContent = "收据已短信发到 " + sentTo + "。";
+          }, function () {
+            smsBtn.disabled = false; $("receipt-email").disabled = false;
+            smsBtn.textContent = "短信发送收据";
+            $("receipt-status").textContent = "";
           });
         });
 
