@@ -348,7 +348,7 @@
               <div class="err" id="e-referral">Please tell us how you heard about us</div>
             </div>
             <div class="field hidden" id="referrer-name-field">
-              <label for="f-referrer">Referrer's name *</label>
+              <label for="f-referrer">Referrer's name (optional)</label>
               <input id="f-referrer" type="text" placeholder="The friend or family member who referred you" />
               <div class="err" id="e-referrer">Please enter the name of the person who referred you</div>
             </div>
@@ -1757,8 +1757,6 @@
           /* v175预览：新病人推荐来源必填；选朋友/家人时推荐人姓名必填（老病人不问）。 */
           if (state.isFirstVisit === true) {
             check("e-referral", $("f-referral-source").value.length > 0);
-            check("e-referrer", $("f-referral-source").value !== "Friend / family member" ||
-              $("f-referrer").value.trim().length > 0);
           }
           /* v175预览：紧急联系人电话填了就要像个电话（选填，不填不拦）。 */
           var emergencyPhone = $("f-emergency-phone").value.trim();
