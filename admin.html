@@ -3810,7 +3810,7 @@
            块状态放 qbState_，renderUnifiedDetail 每次重建 DOM 都按它恢复（日期/服务/已选/提示不丢）。 */
         var qbState_ = { key: "", date: "", service: "", serviceSet: false, type: "", typeSource: "appointments", typeFetched: false,
           notify: true, policyAgreed: true,
-          fetchedFor: "", slotsSeq: 0, slotsByClinic: {}, slotsLoading: false, slotsReadyFor: "", slotsError: false, booked: {}, selected: null, pending: null, lastBooked: null, hint: "", err: "" };
+          fetchedFor: "", slotsSeq: 0, slotsByClinic: {}, slotsListByClinic: {}, slotsLoading: false, slotsReadyFor: "", slotsError: false, booked: {}, selected: null, pending: null, lastBooked: null, hint: "", err: "" };
         function qbCanUse_() { return state.role === "管理者" || state.role === "前台"; }
         function qbDoctor_() { return (state.doctors && state.doctors[0]) ? state.doctors[0].name : ""; }
         function qbPatient_() { return { name: patientPanel.name || "", phone: patientPanel.phone || "", email: patientPanel.email || "" }; }
@@ -3871,7 +3871,7 @@
             qbState_.type = t;
             if (qbState_.serviceSet) return; /* 用户已手动选过服务，不动 */
             qbState_.service = qbDefaultService_(t);
-            qbState_.slotsByClinic = {};
+            qbState_.slotsByClinic = {}; qbState_.slotsListByClinic = {};
             qbState_.selected = null; /* 服务换了，之前选的时间作废 */
             var sel = $("qb-service");
             if (sel) sel.value = qbState_.service;
@@ -3923,14 +3923,16 @@
           if (!date || !service) return;
           var doctor = qbDoctor_();
           if (!doctor) return;
-          var prev = qbPreview_(date, service);
           var seq = ++qbState_.slotsSeq;
-          /* 2026-12-14 用户定：选日期后时间筛选完再显示——筛选期间只显示 loading，不画预告版。 */
+          /* 2026-12-14 用户定：选日期后时间筛选完再显示——筛选期间只显示 loading，不画预告版。
+             同日修：两家都查、以后端 slots 列表为准渲染。原先只查预告版认为开门的诊所、
+             按钮也只按预告版营业时间画，后端有空档但预告版营业时间陈旧时该时间不显示
+             （12-28 周一 Goderich 14:30 空着快速预约看不到）；预告版多出的时间还会误显可约。 */
           qbState_.slotsLoading = true;
           qbState_.slotsError = false;
           qbState_.slotsReadyFor = "";
-          if (!prev.groups.length) { qbState_.slotsLoading = false; qbState_.slotsReadyFor = date + "|" + service; return; }
-          var pending = prev.groups.length;
+          var clinics = ["Goderich", "London"];
+          var pending = clinics.length;
           function done(ok) {
             if (seq !== qbState_.slotsSeq) return;
             if (!ok) qbState_.slotsError = true;
@@ -3942,13 +3944,18 @@
             qbRenderConfirm_();
             qbRenderMsg_();
           }
-          prev.groups.forEach(function (g) {
-            apiGet("slots", { doctor: doctor, clinic: g.clinic, service: service, date: date }).then(function (res) {
+          clinics.forEach(function (clinic) {
+            apiGet("slots", { doctor: doctor, clinic: clinic, service: service, date: date }).then(function (res) {
               if (seq !== qbState_.slotsSeq) return;
               if (!res || res.ok !== true) { done(false); return; }
-              var map = qbState_.slotsByClinic[g.clinic] = qbState_.slotsByClinic[g.clinic] || {};
-              (res.slots || []).forEach(function (s) { map[s.time] = (s.available !== false); });
-              if (qbState_.selected && qbState_.selected.clinic === g.clinic && map[qbState_.selected.time] === false) {
+              /* 整表替换不清旧合并：旧日期/旧服务的可用标记不能串到这次（陈旧标记会把空档变灰）。 */
+              var map = qbState_.slotsByClinic[clinic] = {};
+              var list = qbState_.slotsListByClinic[clinic] = [];
+              (res.slots || []).forEach(function (s) {
+                map[s.time] = (s.available !== false);
+                list.push({ time: s.time, past: false });
+              });
+              if (qbState_.selected && qbState_.selected.clinic === clinic && map[qbState_.selected.time] === false) {
                 qbState_.hint = "这个时间刚被约走了，换一个";
                 qbState_.selected = null;
               }
@@ -3997,7 +4004,16 @@
             return;
           }
           var prev = qbPreview_(date, service);
-          if (prev.closed) {
+          /* 后端 slots 已回来时以它为准组按钮（见 qbFetchSlots_ 注释）；还没回来走下面 loading。 */
+          if (qbState_.slotsReadyFor === date + "|" + service && !qbState_.slotsLoading) {
+            var bGroups = [];
+            ["Goderich", "London"].forEach(function (clinic) {
+              var list = qbState_.slotsListByClinic[clinic] || [];
+              if (list.length) bGroups.push({ clinic: clinic, times: list });
+            });
+            prev = { closed: bGroups.length === 0, groups: bGroups };
+          }
+          if (prev.closed && qbState_.slotsReadyFor === date + "|" + service && !qbState_.slotsLoading) {
             var r = document.createElement("p");
             r.className = "empty";
             r.textContent = "休息";
@@ -4210,8 +4226,8 @@
             qbState_.service = qbDefaultService_(qbState_.type);
             qbState_.typeFetched = false;
             qbState_.fetchedFor = "";
-            qbState_.slotsSeq = 0;
-            qbState_.slotsByClinic = {};
+            /* slotsSeq 不重置：重置后旧病人的在途回包 seq 与新请求撞号，会覆盖新病人的时间表。 */
+            qbState_.slotsByClinic = {}; qbState_.slotsListByClinic = {};
             qbState_.slotsLoading = false; qbState_.slotsReadyFor = ""; qbState_.slotsError = false;
             qbState_.booked = {};
             qbState_.selected = null;
@@ -4226,7 +4242,7 @@
             if (t2 !== qbState_.type) {
               qbState_.type = t2;
               qbState_.service = qbDefaultService_(t2);
-              qbState_.slotsByClinic = {};
+              qbState_.slotsByClinic = {}; qbState_.slotsListByClinic = {};
               qbState_.selected = null; /* 服务换了，之前选的时间作废 */
               qbState_.fetchedFor = "";
             }
@@ -4250,7 +4266,7 @@
           dateIn.addEventListener("change", function () {
             if (!dateIn.value) return;
             qbState_.date = dateIn.value;
-            qbState_.slotsByClinic = {};
+            qbState_.slotsByClinic = {}; qbState_.slotsListByClinic = {};
             qbState_.selected = null; /* 日期换了，之前选的时间作废 */
             qbFetchSlots_();
             qbRenderTimes_();
@@ -4270,7 +4286,7 @@
           svcSel.addEventListener("change", function () {
             qbState_.service = svcSel.value;
             qbState_.serviceSet = true;
-            qbState_.slotsByClinic = {};
+            qbState_.slotsByClinic = {}; qbState_.slotsListByClinic = {};
             qbState_.selected = null; /* 服务换了，之前选的时间作废 */
             qbFetchSlots_();
             qbRenderTimes_();
