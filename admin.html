@@ -7206,7 +7206,7 @@
             el.value = val;
           } else {
             el = document.createElement("input");
-            el.type = key === "email" ? "email" : (key === "dob" ? "date" :
+            el.type = key === "email" ? "email" : (key === "dob" ? "date" : key === "age" ? "number" :
               (key === "phone" || key === "homePhone" || key === "workPhone" ||
                key === "emergencyPhone" || key === "physicianPhone") ? "tel" : "text");
             el.value = val;
@@ -7222,6 +7222,7 @@
           invalid_email: "邮箱格式不对，请检查。",
           invalid_phone: "电话格式不对，请检查。",
           invalid_dob: "生日格式不对，请用 YYYY-MM-DD。",
+          invalid_age: "年龄不对，请填 0–150 的整数。",
           missing_name: "请填姓名。",
           busy_retry: "系统正忙，请再试一次。"
         };
@@ -7234,7 +7235,7 @@
            v154：后端 updatePatient 改名/电话/邮箱后自动同步关联预约行（syncBookingsContact_），
            前端不用另调接口；回包带 syncedBookings。 */
         var PP_CONTACT_FIELDS = ["name", "firstName", "lastName", "phone", "homePhone", "workPhone",
-          "email", "dob", "gender", "maritalStatus", "occupation", "employmentStatus",
+          "email", "dob", "gender", "age", "source", "maritalStatus", "occupation", "employmentStatus",
           "address", "city", "province", "country", "postalCode",
           "physicianName", "physicianPhone", "emergencyName", "emergencyPhone", "emergencyRelation",
           "communications", "reminderPref", "referrer"];
@@ -7276,6 +7277,7 @@
           if (newEmail && newEmail.indexOf("@") < 0) return fail("邮箱格式不对，请检查。");
           if (newPhone && String(newPhone).replace(/\D/g, "").length < 7) return fail("电话格式不对，请检查。");
           if (newVals.dob !== undefined && newVals.dob && !/^\d{4}-\d{2}-\d{2}$/.test(newVals.dob)) return fail("生日格式不对，请用 YYYY-MM-DD。");
+          if (newVals.age !== undefined && newVals.age && (!/^\d{1,3}$/.test(newVals.age) || Number(newVals.age) > 150)) return fail("年龄不对，请填 0–150 的整数。");
           if (!Object.keys(changed).length) return fail("没有改动，不用保存。");
           var btn = $("pp-contact-save");
           btn.disabled = true;
@@ -7586,14 +7588,14 @@
             rows = [
               ["姓名", pt.name, null, "name"], ["名", pt.firstName, null, "firstName"], ["姓", pt.lastName, null, "lastName"],
               ["电话", pt.phone, null, "phone"], ["住宅电话", pt.homePhone, null, "homePhone"], ["工作电话", pt.workPhone, null, "workPhone"], ["邮箱", pt.email, null, "email"],
-              ["年龄", pt.age], ["性别", pt.gender, null, "gender"], ["婚姻状况", pt.maritalStatus, null, "maritalStatus"],
+              ["年龄", pt.age, null, "age"], ["性别", pt.gender, null, "gender"], ["婚姻状况", pt.maritalStatus, null, "maritalStatus"],
               ["生日", pt.dob || pt.dateOfBirth, null, "dob"], ["职业", pt.occupation, null, "occupation"], ["就业状况", pt.employmentStatus, null, "employmentStatus"],
               ["地址", pt.address, null, "address"], ["城市", pt.city, null, "city"], ["省/州", pt.province, null, "province"], ["国家", pt.country, null, "country"], ["邮编", pt.postalCode, null, "postalCode"],
               ["家庭医生", pt.physicianName || pt.familyDoctor, null, "physicianName"], ["家庭医生电话", pt.physicianPhone, null, "physicianPhone"],
               ["紧急联系人姓名", pt.emergencyName || pt.emergencyContact, null, "emergencyName"],
               ["紧急联系人电话", pt.emergencyPhone, null, "emergencyPhone"], ["紧急联系人关系", pt.emergencyRelation, null, "emergencyRelation"],
               ["联系方式偏好", pt.communications, null, "communications"],
-              ["提醒偏好", pt.reminderPref, null, "reminderPref"], ["推荐人", pt.referrer, null, "referrer"], ["累计预约", pt.visitCount]
+              ["提醒偏好", pt.reminderPref, null, "reminderPref"], ["推荐人", pt.referrer, null, "referrer"], ["来源", pt.source, null, "source"], ["累计预约", pt.visitCount]
             ];
           } else {
             rows = [["姓名", patientPanel.name], ["电话", (list[0] && list[0].phone) || ""], ["邮箱", patientPanel.email], ["推荐人", ""]];
@@ -10291,7 +10293,9 @@
           detail.querySelector(".meta").textContent = meta.join("　");
           /* v154：预约上的联系方式可改（管理者+医生）——改姓名/电话/邮箱走 updateBookingContact，
              改完同步回病人资料库（名字是两边的同一身份标识）；只发改动过的字段。 */
-          if (!cancelled && !noshow && canDo("patients")) {
+          /* 2026-12-15 用户令：预约表里可改病人名字/电话/邮箱（含已取消/爽约单，纠错用），
+             保存后自动同步原病人资料库与其余关联预约。 */
+          if (canDo("patients")) {
             var contactRow = document.createElement("div");
             contactRow.className = "pay-row";
             contactRow.style.flexWrap = "wrap";
@@ -10338,7 +10342,7 @@
                 bkContactSave.disabled = false;
                 bkContactSave.textContent = "保存联系方式";
                 if (res && res.ok === true) {
-                  bkContactMsg.textContent = "已保存 ✓" + (res.patientSynced ? "（病人资料已同步）" : "（病人资料未找到，未同步）");
+                  bkContactMsg.textContent = "已保存 ✓" + (res.patientSynced ? "（病人资料库已同步" + (res.syncedBookings ? "，其余 " + res.syncedBookings + " 单预约已跟随" : "") + "）" : "（病人资料未找到，未同步）");
                   /* 本单就是当前面板的病人时，面板身份跟着新值走，再重拉 */
                   if (patientPanel.name === (b.name || "") || patientPanel.email === (b.email || "")) {
                     if (nn !== (b.name || "")) patientPanel.name = nn;
