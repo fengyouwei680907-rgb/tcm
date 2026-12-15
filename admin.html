@@ -16358,6 +16358,10 @@
           clearOk();
           var postBody = {
             action: "updateInsurance", email: currentViewForm.email, name: currentViewForm.name,
+            /* 2026-12-15 Jamie Simek 事故：预约行有邮箱、病人行邮箱为空时只发邮箱
+               后端定位不到报“找不到这个病人”；电话一并发出供后端回落定位
+               （与病人信息区 savePatientInsurance 同口径）。 */
+            phone: patientPanel.phone || ((patientPanel.data && patientPanel.data.patient && patientPanel.data.patient.phone) || ""),
             insuranceCompany: merged.insuranceCompany, memberNumber: merged.memberNumber, groupNumber: merged.groupNumber || "",
             policyholderName: merged.policyholderName || "", policyholderRelationship: merged.policyholderRelationship || "",
             policyholderDob: merged.policyholderDob || "",
@@ -16402,6 +16406,9 @@
         var receiptDocKind = "receipt"; /* v73：弹窗当前是收据还是发票（receipt/invoice）；标题、取数、发邮件按它分流。 */
         var receiptPaymentsLoaded = []; /* v149：收据弹窗当前单的付款明细（getReceipt 回包；改金额/付款方式预填用） */
         var receiptPayMethodLoaded = ""; /* v149：同上，当前单的付款方式汇总（预付/坏账不显示改入口） */
+        var receiptSeq_ = 0; /* 2026-12-15 收据提速：开单代际，过期回包不覆盖新单 */
+        var receiptCalibrating_ = false; /* 先锁定显示、后台校准中：打印/发邮件/短信/备注先锁，校准后解锁 */
+        var receiptHtmlCache_ = {}; /* bookingId|kind -> {fp, html}：同单重开先出已校准版，仍后台校准 */
         /* v98：某预约的收发联系方式——预约行优先；统一页当前病人同名时用病人资料兜底
            （预约行电话/邮箱为空、资料库里有的情况，如 Julia/Isabelle）。
            同人判定：①该预约在 patientPanel.data.appointments 里（统一页当前病人的单，
@@ -16468,7 +16475,149 @@
             })
             .catch(function () { if (onFail) onFail(); showError("网络异常，短信可能已发出，请先查短信记录确认，不要连点重发。"); });
         }
+
+        /* 2026-12-15 收据生成慢优化（先锁定显示、再校准）：
+           慢的根源不在画收据（HTML 拼装是毫秒级），在等后端 getReceipt/getInvoice 一次往返——
+           Apps Script 冷启动 + 会话校验读账号表 + 预约表 A 列约 15,000 行扫描定位（findBookingById_）
+           + 单行读，无收据号时还要持锁写号，实测曾达 10 秒级。点开时本地已有这单的姓名/服务/
+           金额/付款明细（state.bookings 或病人面板 appointments），故先按后端同口径在本地画出收据
+           立刻显示，同时锁定打印/新窗口/发邮件/短信/备注/改金额（防拿未校准版打印发送、防连点），
+           后台回包后用服务端 HTML 校准替换并解锁；回包失败关弹窗报错（同旧口径）。
+           本地找不到这单时退回旧的「正在生成…」。收据号本地没有时写「生成中…」，不编假号。 */
+        function receiptLocalBooking_(bookingId) {
+          var b = findBookingById(bookingId);
+          if (b) return b;
+          var appts = (patientPanel.data && patientPanel.data.appointments) || [];
+          for (var i = 0; i < appts.length; i++) {
+            if ((appts[i].bookingId || appts[i].id || "") === bookingId) return appts[i];
+          }
+          return null;
+        }
+        function receiptMoney2_(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+        function receiptFingerprint_(b, kind) {
+          if (!b) return "";
+          return [kind, b.name, b.clinic, b.type, b.date, b.start, b.end, b.status,
+            b.originalPrice, b.finalPrice, b.paidTotal, b.payMethod,
+            JSON.stringify(b.payments || []), b.herbAmount, b.herbHst, b.herbName,
+            b.receiptNo, b.receiptNote, b.cancelFee, b.cancelFeeStatus, b.cancelType].join("|");
+        }
+        function setReceiptCalibrating_(on) {
+          receiptCalibrating_ = !!on;
+          ["receipt-print", "receipt-open-new", "receipt-email", "receipt-sms",
+           "receipt-note-save", "receipt-edit-toggle"].forEach(function (id) {
+            var el = $(id); if (el) el.disabled = !!on;
+          });
+          var note = $("receipt-note"); if (note) note.disabled = !!on;
+        }
+        function provisionalReceiptHtml_(b, kind) {
+          if (!b || !b.name) return "";
+          var esc = escHtml;
+          var isInvoice = kind === "invoice";
+          var addr = b.clinic === "Goderich" ? "62A West St, Goderich" : "279 Wharncliffe Rd N, Unit 220, London";
+          var docNo = String(b.receiptNo || "").trim() || "生成中…";
+          var herb = receiptMoney2_(b.herbAmount);
+          var hst = b.herbHst !== undefined && b.herbHst !== null && b.herbHst !== ""
+            ? receiptMoney2_(b.herbHst) : receiptMoney2_(herb * 0.13);
+          var herbName = String(b.herbName || "").trim();
+          var noteRow = String(b.receiptNote || "").trim()
+            ? '<tr><td colspan="3">Note: ' + esc(String(b.receiptNote).trim()) + '</td></tr>' : '';
+          var style = '<style>#receipt-body{font-family:Arial,Helvetica,sans-serif;color:#222;margin:0;padding:24px;max-width:640px}' +
+            '#receipt-body h1{font-size:20px;margin:0 0 4px}#receipt-body h2{font-size:16px;margin:0 0 16px;color:#555}' +
+            '#receipt-body .addr{color:#555;font-size:13px;line-height:1.5;margin-bottom:20px}' +
+            '#receipt-body .meta{margin-bottom:16px;font-size:14px;line-height:1.7}' +
+            '#receipt-body table{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:16px}' +
+            '#receipt-body th,#receipt-body td{border-bottom:1px solid #ccc;padding:8px 4px;text-align:left}' +
+            '#receipt-body th{background:#f5f5f5}#receipt-body .total{font-weight:bold;font-size:15px}' +
+            '#receipt-body .paid{display:inline-block;border:2px solid #c0392b;color:#c0392b;border-radius:50%;padding:6px 14px;font-weight:bold;letter-spacing:2px;transform:rotate(-6deg);margin:8px 0}' +
+            '#receipt-body .foot{font-size:13px;color:#555;line-height:1.6;margin-top:16px}</style>';
+          function docHtml(title, dateStr, rows, totalLabel, total, stamp, foot) {
+            return style +
+              '<h1>Harmony TCM Wellness</h1><h2>Youwei Feng Acupuncture &amp; TCM Clinic</h2>' +
+              '<div class="addr">' + esc(addr) + '<br>Tel: (226) 503-7258</div>' +
+              '<div class="meta"><strong>' + title + '&nbsp; #' + esc(docNo) + '</strong><br>' +
+              'Date: ' + esc(dateStr) + '<br>Patient: ' + esc(b.name) + '</div>' +
+              '<table><tr><th>Service</th><th>Appointment</th><th style="text-align:right">Amount (CAD)</th></tr>' +
+              rows +
+              '<tr class="total"><td colspan="2">' + totalLabel + '</td><td style="text-align:right">$' + total.toFixed(2) + '</td></tr></table>' +
+              stamp + '<div class="foot">' + foot + '</div>';
+          }
+          var appt = esc((b.date || "") + " " + (b.start || "") + " - " + (b.end || ""));
+          var footPaid = 'Practitioner: Youwei Feng, License: 6371<br>Thank you for visiting Harmony TCM Wellness.';
+          /* 取消费/爽约费单（与后端 feeReceiptAmounts_ 同口径的本地预显） */
+          var fee = receiptMoney2_(b.cancelFee);
+          if ((b.status === "已取消" || b.status === "未到诊") && fee > 0) {
+            var feeLabel = b.cancelType === "爽约" ? "No-show Fee" : "Cancellation Fee";
+            var feeStatus = String(b.cancelFeeStatus || "").trim();
+            var waived = feeStatus === "豁免";
+            var feePaid = feeStatus === "已收" || b.payMethod === "预付";
+            var origPaid = receiptMoney2_(b.paidTotal);
+            var applied = receiptMoney2_(Math.min(Math.max(origPaid, 0), fee));
+            var amountDue = (feePaid || waived) ? 0 : receiptMoney2_(Math.max(0, fee - applied));
+            var creditDue = receiptMoney2_(Math.max(0, origPaid - fee));
+            var feeIsInvoice = amountDue > 0;
+            var frows = '<tr><td>' + esc(feeLabel + " — " + (b.type || "")) + '</td><td>' + appt +
+              '</td><td style="text-align:right">$' + fee.toFixed(2) + '</td></tr>' +
+              '<tr><td colspan="2">Fee status: ' + (waived ? "Waived" : feePaid ? "Paid" : "Unpaid") +
+              '</td><td style="text-align:right">' + (waived ? "Waived" : feePaid ? "Paid" : "Unpaid") + '</td></tr>' +
+              (origPaid > 0 ? '<tr><td colspan="2">Original appointment payment received</td><td style="text-align:right">$' + origPaid.toFixed(2) + '</td></tr>' : '') +
+              (origPaid > 0 && applied > 0 ? '<tr><td colspan="2">Applied to ' + esc(feeLabel.toLowerCase()) + '</td><td style="text-align:right">-$' + applied.toFixed(2) + '</td></tr>' : '') +
+              (creditDue > 0 ? '<tr><td colspan="2">Credit due to patient</td><td style="text-align:right">$' + creditDue.toFixed(2) + '</td></tr>' : '') +
+              noteRow;
+            return docHtml(feeIsInvoice ? "INVOICE" : "RECEIPT",
+              feeIsInvoice ? todayToronto() : (b.date || ""), frows, "Amount due",
+              feeIsInvoice ? amountDue : 0,
+              feeIsInvoice ? '' : '<div class="paid">PAID</div>',
+              feeIsInvoice ? 'Please pay at the clinic.<br>' + footPaid : footPaid);
+          }
+          /* 服务原价：B 单目录价、H 单历史单用 T 列价（同后端 receiptServiceOrigOf_） */
+          var orig = receiptMoney2_(b.originalPrice);
+          if (String(b.bookingId || b.id || "").charAt(0) !== "B" &&
+              b.date && b.date < todayToronto() && b.finalPrice !== "" && b.finalPrice != null &&
+              !isNaN(Number(b.finalPrice))) {
+            orig = receiptMoney2_(b.finalPrice);
+          }
+          if (!orig) orig = receiptMoney2_(b.finalPrice);
+          var herbRow = (herb > 0 || herbName)
+            ? '<tr><td colspan="2">Herbs （中药' + (herbName ? '：' + esc(herbName) : '') + '）</td><td style="text-align:right">$' + herb.toFixed(2) + '</td></tr>' : '';
+          var hstRow = herb > 0
+            ? '<tr><td colspan="2">HST (13% on herbs; acupuncture services are HST-exempt)</td><td style="text-align:right">$' + hst.toFixed(2) + '</td></tr>'
+            : '<tr><td colspan="2">HST (acupuncture services are HST-exempt)</td><td style="text-align:right">$0.00</td></tr>';
+          var svcRow = '<tr><td>' + esc(b.type || "") + '</td><td>' + appt +
+            '</td><td style="text-align:right">$' + orig.toFixed(2) + '</td></tr>';
+          if (isInvoice) {
+            var price = receiptMoney2_(b.finalPrice) || orig;
+            var invDiscount = receiptMoney2_(orig - price);
+            var irows = svcRow +
+              (invDiscount > 0 ? '<tr><td colspan="2">Discount</td><td style="text-align:right">-$' + invDiscount.toFixed(2) + '</td></tr>' : '') +
+              herbRow + hstRow + noteRow;
+            return docHtml("INVOICE", todayToronto(), irows, "Amount due",
+              receiptMoney2_(price + herb + hst), '', 'Please pay at the clinic.<br>' + footPaid);
+          }
+          var payments = (b.payments && b.payments.length) ? b.payments
+            : (b.payMethod || b.paidTotal ? [{ method: b.payMethod || "Cash", amount: receiptMoney2_(b.paidTotal) }] : []);
+          var totalPaid = 0, gross = 0;
+          payments.forEach(function (pay) {
+            totalPaid = receiptMoney2_(totalPaid + (Number(pay.amount) || 0));
+            if (Number(pay.amount) > 0) gross = receiptMoney2_(gross + Number(pay.amount));
+          });
+          if (!payments.length) totalPaid = receiptMoney2_(b.paidTotal);
+          var svcPaidGross = gross;
+          if (herb > 0 && Math.abs(gross - receiptMoney2_(b.finalPrice)) >= 0.011) {
+            svcPaidGross = Math.max(0, receiptMoney2_(gross - herb - hst));
+          }
+          var discount = Math.max(0, receiptMoney2_(orig - svcPaidGross));
+          var rrows = svcRow + herbRow + hstRow +
+            payments.map(function (pay) {
+              return '<tr><td colspan="2">Payment — ' + esc(pay.method || "") + '</td><td style="text-align:right">$' +
+                receiptMoney2_(pay.amount).toFixed(2) + '</td></tr>';
+            }).join('') +
+            (discount > 0 ? '<tr><td colspan="2">Discount</td><td style="text-align:right">-$' + discount.toFixed(2) + '</td></tr>' : '') +
+            noteRow;
+          return docHtml("RECEIPT", b.date || "", rrows, "Total paid", totalPaid,
+            '<div class="paid">PAID</div>', footPaid);
+        }
         function openReceiptDoc(bookingId, kind) {
+          var seq = ++receiptSeq_;
           receiptBookingId = bookingId;
           receiptDocKind = kind;
           receiptNoteLoaded = "";
@@ -16478,35 +16627,43 @@
           $("receipt-edit-row").classList.add("hidden");
           var isInvoice = kind === "invoice";
           $("receipt-title").textContent = isInvoice ? "发票" : "收据";
-          $("receipt-body").innerHTML = isInvoice ? "正在生成发票…" : "正在生成收据…";
-          $("receipt-note").value = "";
-          $("receipt-status").textContent = "";
-          $("receipt-email").disabled = false;
-          $("receipt-open-new").disabled = false;
-          /* v98：收据短信按钮——收据档且有手机号才显示；邮件按钮只在“这单找得到且确实无邮箱”
-             时隐藏（找得到 = 预约行或病人面板里有；找不到时不下结论，按钮留着、以后端为准，
-             如 v66 直接 openReceipt 的单、v73 面板里的单）；两者都没有且找得到时状态行给文字提示。
-             v99：改按“确实无联系方式”判定——行上空、面板未加载、面板是另一病人时都视为未知，
-             按钮照常显示（Julia #115209 从日视图打开时面板未加载，旧逻辑把两个按钮都藏了）。 */
+          /* 先锁定显示：本地有这单就立刻画出收据（同单重开优先已校准缓存），
+             按钮先锁、状态行说明校准中；本地没有才退回「正在生成…」。 */
+          var localBk = receiptLocalBooking_(bookingId);
+          var fp = receiptFingerprint_(localBk, kind);
+          var cached = receiptHtmlCache_[bookingId + "|" + kind];
+          var instantHtml = (cached && fp && cached.fp === fp) ? cached.html
+            : provisionalReceiptHtml_(localBk, kind);
+          $("receipt-body").innerHTML = instantHtml ||
+            (isInvoice ? "正在生成发票…" : "正在生成收据…");
+          $("receipt-note").value = localBk ? String(localBk.receiptNote || "") : "";
+          $("receipt-status").textContent = instantHtml
+            ? "已先显示，正在与后台校准…" : "";
+          /* v98/v99 联系方式按钮显隐口径不变（见 bookingContact_ 注释） */
           var rcOpen = bookingContact_(bookingId);
           $("receipt-sms").style.display = (!isInvoice && !rcOpen.definitelyNoPhone) ? "" : "none";
-          $("receipt-sms").disabled = false;
           $("receipt-sms").textContent = "短信发送收据";
           $("receipt-email").style.display = rcOpen.definitelyNoEmail ? "none" : "";
           if (rcOpen.definitelyNoEmail && rcOpen.definitelyNoPhone) {
             $("receipt-status").textContent = "该病人没有邮箱和电话，无法发送收据。";
           }
+          setReceiptCalibrating_(true);
           $("receipt-modal").classList.add("show");
           apiPost({ action: isInvoice ? "getInvoice" : "getReceipt", bookingId: bookingId, sessionToken: getSession() })
             .then(function (res) {
+              if (seq !== receiptSeq_) return; /* 过期回包：已开另一单/已关弹窗，不覆盖 */
+              setReceiptCalibrating_(false);
               if (res && res.ok === true) {
+                /* 校准：服务端 HTML 替换预显，备注/付款明细以回包为准 */
                 $("receipt-body").innerHTML = res.html || "";
+                if (res.html && fp) {
+                  receiptHtmlCache_[bookingId + "|" + kind] = { fp: fp, html: res.html };
+                }
                 receiptNoteLoaded = res.receiptNote || "";
                 $("receipt-note").value = receiptNoteLoaded;
                 if (!isInvoice && res.receiptEmailed === "是") $("receipt-status").textContent = "这张收据已经发给病人了。";
-                /* v149：改入口只对已出收据的单（发票不显示；预付/坏账不显示）。付款明细优先取
-                   getReceipt 回包（Version 91 起有 payments/payMethod 字段）；后端未部署时回包无此字段，
-                   预填与守卫走本地副本兜底（receiptCurrentPayments_ / receiptCurrentPayMethod_）。 */
+                else if (!(rcOpen.definitelyNoEmail && rcOpen.definitelyNoPhone)) $("receipt-status").textContent = "";
+                /* v149：改入口只对已出收据的单（发票不显示；预付/坏账不显示）。 */
                 if (!isInvoice) {
                   receiptPaymentsLoaded = Array.isArray(res.payments) ? res.payments : [];
                   receiptPayMethodLoaded = String(res.payMethod || "");
@@ -16519,6 +16676,8 @@
               }
             })
             .catch(function () {
+              if (seq !== receiptSeq_) return;
+              setReceiptCalibrating_(false);
               $("receipt-modal").classList.remove("show");
               showError(isInvoice ? "网络异常，发票没有生成，请再试一次。" : "网络异常，收据没有生成，请再试一次。");
             });
@@ -16688,7 +16847,7 @@
               return false;
             });
         }
-        $("receipt-close").addEventListener("click", function () { $("receipt-modal").classList.remove("show"); });
+        $("receipt-close").addEventListener("click", function () { receiptSeq_++; setReceiptCalibrating_(false); $("receipt-modal").classList.remove("show"); });
         $("receipt-note-save").addEventListener("click", function () {
           var nb = $("receipt-note-save");
           if (nb.disabled) return;
@@ -16706,6 +16865,7 @@
            （保存失败时 saveReceiptNote 自己报错）。取舍：刚改的备注要等保存回来才刷新收据正文，这次印出的
            可能是改备注前的正文，备注行本身打印时是隐藏的；保存完的备注下次打印/发邮件即带上。 */
         $("receipt-print").addEventListener("click", function () {
+          if (receiptCalibrating_) return; /* 校准中不印预显版 */
           if ($("receipt-note").value !== receiptNoteLoaded) {
             saveReceiptNote();
           }
