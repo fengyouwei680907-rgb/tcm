@@ -10614,6 +10614,9 @@
               noteRow.appendChild(document.createTextNode("备注（打折原因）"));
               noteRow.appendChild(noteInput);
               payForm.appendChild(noteRow);
+              var giftRow=document.createElement("label"); giftRow.className="pay-note";
+              var giftInput=document.createElement("input"); giftInput.type="text"; giftInput.placeholder="Gift card / promo code（GIFT-…，余额自动保留）"; giftInput.setAttribute("aria-label","礼品卡代码");
+              giftRow.appendChild(document.createTextNode("礼品卡")); giftRow.appendChild(giftInput); payForm.appendChild(giftRow);
               /* v151：备注（打折原因）独立保存——未付款时也能存，不记付款、不清备注、不刷新付款状态。 */
               var detNoteSaveBtn = document.createElement("button");
               detNoteSaveBtn.type = "button";
@@ -10724,12 +10727,12 @@
                     payments.push({ method: mm, amount: Math.round(a * 100) / 100 });
                   }
                 });
-                if (!payments.length) { showError("请至少勾选一种付款方式。"); return; }
+                if (!payments.length && !giftInput.value.trim()) { showError("请至少勾选一种付款方式，或输入礼品卡代码。"); return; }
                 /* v144：非法金额不提交（负数拦截；留空按 0 算，沿用 v84 口径）。 */
                 if (payments.some(function (p) { return p.amount < 0; })) { showError("金额不能是负数。"); return; }
                 /* v27：中药金额随收款一起提交（> 0 才传；留空/0 表示没有中药）。v72：中药名同理（填了就传）。 */
                 var herbAmt = Math.max(0, Number(herbInput.value) || 0);
-                var payBody = { action: "markPaid", bookingId: b.bookingId, payments: payments, idempotencyKey: newIdempotencyKey(), sessionToken: getSession() };
+                var payBody = { action: "markPaid", bookingId: b.bookingId, payments: payments, idempotencyKey: newIdempotencyKey(), sessionToken: getSession() }; if (giftInput.value.trim()) payBody.giftCode = giftInput.value.trim().toUpperCase();
                 if (herbAmt > 0) payBody.herbAmount = Math.round(herbAmt * 100) / 100;
                 var herbName = herbNameInput.value.trim();
                 if (herbName) payBody.herbName = herbName;

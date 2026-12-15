@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gift Cards — Harmony TCM Wellness</title><style>body{font-family:system-ui,sans-serif;background:#FFF8E1;color:#111;margin:0}main{max-width:560px;margin:40px auto;padding:24px}label{display:block;margin:14px 0}input,select,textarea{width:100%;padding:12px;box-sizing:border-box}button{background:#111;color:#fff;border:0;padding:14px 20px;width:100%;font-size:16px}#msg{margin-top:16px}</style></head>
+<body><main><h1>Gift Card</h1><p>Buy a gift card securely through Square. After payment is confirmed, the gift card code is emailed to the recipient. Any remaining balance stays on the code for the next visit.</p>
+<label>Amount (CAD)<select id="amount"><option>50</option><option>100</option><option selected>150</option><option>200</option><option>300</option></select></label>
+<label>Your name<input id="name" autocomplete="name"></label>
+<label>Your email<input id="email" type="email" autocomplete="email" required></label>
+<label>Recipient email (leave blank to send to yourself)<input id="recipient" type="email"></label>
+<label>Message<textarea id="message" maxlength="500"></textarea></label>
+<section aria-label="Gift card terms"><h2>Gift card terms</h2><ul>
+<li>Amounts are in Canadian dollars (CAD).</li>
+<li>Gift cards have no expiry date. Any remaining balance stays on the code for a future visit.</li>
+<li>The code is sent by email after payment is confirmed. Please keep it safe and treat it like cash — anyone with the code can use it.</li>
+<li>When a gift card is redeemed, the receipt shows the gift card as the payment method.</li>
+<li>Whether a visit paid with a gift card is reimbursable is decided by your insurance plan. Please check with your insurer.</li>
+</ul></section>
+<button id="buy">Pay with Square</button><p id="msg"></p>
+<hr><h2>Check balance</h2><label>Gift card code<input id="code" placeholder="GIFT-XXXX-XXXX-XXXX"></label><button id="check">Check balance</button><p id="bal"></p>
+<script>
+var API="https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
+var idem=(crypto.randomUUID?crypto.randomUUID():"gc-"+Date.now()+"-"+Math.random());
+document.getElementById("buy").onclick=async function(){var m=document.getElementById("msg");m.textContent="Creating secure Square checkout…";this.disabled=true;
+try{var r=await fetch(API,{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({action:"createGiftCardOrder",amount:Number(amount.value),name:name.value,email:email.value,recipientEmail:recipient.value||email.value,message:message.value,idempotencyKey:idem})});var d=await r.json();
+if(d.ok&&d.checkoutUrl){location.href=d.checkoutUrl;}else{m.textContent=d.error==="square_not_configured"?"Online gift card sales are not open yet. Please contact the clinic.":"Could not start checkout. Please try again.";this.disabled=false;}}
+catch(e){m.textContent="Network error. Please try again.";this.disabled=false;}};
+document.getElementById("check").onclick=async function(){var r=await fetch(API+"?action=giftCardBalance&code="+encodeURIComponent(code.value.trim()));var d=await r.json();bal.textContent=d.ok?("Balance: $"+Number(d.balance).toFixed(2)):"Code not found.";};
+var q=new URLSearchParams(location.search);if(q.get("order"))msg.textContent="Thank you. Once Square confirms payment, the code will be emailed to the recipient.";
+</script></main></body></html>
