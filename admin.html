@@ -2079,11 +2079,19 @@
           var ln = $("list-note"); if (ln) ln.textContent = loading ? "正在加载…" : "";
         }
 
+        /* 2026-12-15 Alex 收据/保存卡死：fetch 无超时时后端一挂，按钮 disabled 永久不解锁、
+           收据弹窗停在“正在生成”。每发请求 60 秒超时（后端正常最慢约 30 秒、busy 重试在
+           apiPost 层另算），超时走 catch 解锁；写操作超时文案已提示先刷新确认、不连点。 */
+        function fetchTimeout_(url, opts) {
+          opts = opts || {};
+          if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) opts.signal = AbortSignal.timeout(60000);
+          return fetch(url, opts);
+        }
         function apiGet(action, params) {
           var q = Object.keys(params || {}).map(function (k) {
             return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]);
           }).join("&");
-          return fetch(BACKEND_URL + "?action=" + action + (q ? "&" + q : ""))
+          return fetchTimeout_(BACKEND_URL + "?action=" + action + (q ? "&" + q : ""))
             .then(function (r) { return r.json(); });
         }
         /* v108：busy_retry 自动重试——后端写操作共用一把锁，锁被占时 tryLock(10000) 失败即报
@@ -2103,7 +2111,7 @@
         }
         function apiPost(body, attempt, onRetry) {
           attempt = attempt || 0;
-          return fetch(BACKEND_URL, {
+          return fetchTimeout_(BACKEND_URL, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
             body: JSON.stringify(body)
@@ -2126,6 +2134,8 @@
         function handleAdminError(res, fallbackMsg) {
           if (isSessionError(res)) {
             clearSession();
+            paySubmitLock_ = {}; /* 2026-12-15：会话失效后重新登录不刷新页面，旧付款锁必须清掉，否则保存永远点不动 */
+            var rm = $("receipt-modal"); if (rm) rm.classList.remove("show"); /* 收据弹窗不能留在登录弹窗下面，登录后盖住整页 */
             clearAdminData_(false); /* v173：会话失效清旧名字，不留在登录弹窗后 */
             askLogin();
             showError(res && res.error === "account_disabled" ? "账号已停用，请联系管理者。" : "登录已失效，请重新登录。");
@@ -2570,6 +2580,8 @@
               $("login-password").value = "";
               $("login-password2").value = "";
               hideLoginModal();
+              paySubmitLock_ = {}; /* 2026-12-15 Alex：重新登录不清锁时保存付款永久无反应 */
+              var rm2 = $("receipt-modal"); if (rm2) rm2.classList.remove("show");
               hideError();
               applyRoleUI();
               /* v173：登录首屏固定回到今天——页面开着跨夜/之前看过别的日期时，
@@ -6899,7 +6911,13 @@
            中药/中药名/备注不能丢；重建时按同一 bookingId 恢复，标记已付成功后清除。 */
         var detPayDraft_ = {};
         /* 2026-12-14 Jean 重复付款：两付款入口共用全局锁（按 bookingId），任一入口提交中另一入口点不动。 */
-        var paySubmitLock_ = {};
+        var paySubmitLock_ = {}; /* bookingId -> 提交时刻；90 秒自动过期自愈，防回包丢失后永久锁死（2026-12-15 Alex） */
+        function payLockActive_(bookingId) {
+          var t = paySubmitLock_[bookingId];
+          if (!t) return false;
+          if (Date.now() - t > 90000) { delete paySubmitLock_[bookingId]; return false; }
+          return true;
+        }
         function buildPpAppt(b) {
           var cancelled = (b.status || "") === "已取消";
           var noshow = (b.status || "") === "未到诊";
@@ -8285,10 +8303,10 @@
           saveBtn.className = "pay-btn";
           saveBtn.textContent = "确认已付";
           saveBtn.addEventListener("click", function () {
-            if (paySubmitLock_[b.bookingId]) return;
+            if (payLockActive_(b.bookingId)) return;
             var amount = Number(amtInput.value);
             if (isNaN(amount) || amount < 0) { showError("实收金额不能是负数。"); return; }
-            paySubmitLock_[b.bookingId] = true;
+            paySubmitLock_[b.bookingId] = Date.now();
             var herb = Math.max(0, Number(herbInput.value) || 0);
             saveBtn.disabled = true;
             var herbName = herbNameInput.value.trim();
@@ -10491,6 +10509,7 @@
                     else { undo.disabled = false; undo.textContent = "撤销已付"; handleAdminError(res, "撤销失败"); }
                   })
                   .catch(function () {
+                    delete paySubmitLock_[b.bookingId];
                     undo.disabled = false; undo.textContent = "撤销已付";
                     showError("网络异常，撤销没有成功，请再试一次。");
                   });
@@ -10713,9 +10732,9 @@
                 /* v125：收据备注填了就随 markPaid 一起提交（留空不传、不清旧备注）。 */
                 var note = noteInput.value.trim();
                 if (note) payBody.receiptNote = note;
-                if (paySubmitLock_[b.bookingId]) return; /* 全局锁：另一入口提交中 */
+                if (payLockActive_(b.bookingId)) return; /* 全局锁：另一入口提交中 */
                 if (mark.disabled && savePayBtn.disabled) return; /* v193 防连点 */
-                paySubmitLock_[b.bookingId] = true;
+                paySubmitLock_[b.bookingId] = Date.now();
                 mark.disabled = true; savePayBtn.disabled = true;
                 var markText0 = btn.textContent;
                 btn.textContent = "已收款，保存中…";
@@ -10729,6 +10748,7 @@
                 var markText = markText0;
                 apiPost(payBody, 0, function () { btn.textContent = "系统正忙，重试中…"; })
                   .then(function (res) {
+                    delete paySubmitLock_[b.bookingId]; /* 2026-12-15 Alex 根源：此处原先不删锁，部分付款后第二笔保存永远点不动，重新登录也不解 */
                     if (res && res.ok === true) {
                       /* v144（部分付费）：乐观更新改按回包的累计值写（同病人面板收款表单口径）——
                          payStatus/paidTotal/payments 以回包为准；回包缺字段时按累计口径兜底
@@ -16670,7 +16690,11 @@
         }
         $("receipt-close").addEventListener("click", function () { $("receipt-modal").classList.remove("show"); });
         $("receipt-note-save").addEventListener("click", function () {
+          var nb = $("receipt-note-save");
+          if (nb.disabled) return;
+          nb.disabled = true; nb.textContent = "保存中…";
           saveReceiptNote().then(function (ok) {
+            nb.disabled = false; nb.textContent = "保存备注";
             if (ok) $("receipt-status").textContent = "备注已保存。";
           });
         });
