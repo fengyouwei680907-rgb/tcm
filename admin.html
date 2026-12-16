@@ -4351,6 +4351,28 @@
         function renderUnifiedDetail() {
           var el = $("unified-detail");
           if (!el) return;
+          /* 2026-12-16 改约回退修复：同单快速改约表单若有未保存编辑（取消按钮可见）、
+             冲突警告（确认改期待点）或正在保存，重渲染时保留原表单节点（闭包里的
+             orig/confirmArmed/busy 一并保留），不被慢回包触发的重渲染抹回原状态、
+             逼用户改两次。已保存（按钮“已保存”）不保留，重建表单以新值为 orig。 */
+          var keepForm = null;
+          var bKeep = unifiedBooking();
+          var oldWrap = el.querySelector(".cal-detail");
+          var oldForm = oldWrap ? oldWrap.querySelector(".fast-resched") : null;
+          if (bKeep && oldForm && oldWrap.dataset.bookingId === (bKeep.bookingId || bKeep.id || "")) {
+            var oldSave = null;
+            Array.prototype.forEach.call(oldForm.querySelectorAll("button"), function (btn) {
+              if (["保存", "确认改期", "已保存"].indexOf(btn.textContent.trim()) >= 0 || /保存中/.test(btn.textContent)) oldSave = btn;
+            });
+            var oldCancel = oldForm.querySelector(".fr-cancel");
+            var oldWarn = oldForm.querySelector(".fr-warn:not(.hidden)");
+            var oldDirty = !!(oldCancel && !oldCancel.classList.contains("hidden"));
+            if ((oldDirty || oldWarn || (oldSave && oldSave.disabled)) &&
+                !(oldSave && oldSave.textContent.trim() === "已保存")) {
+              keepForm = oldForm;
+              keepForm.remove();
+            }
+          }
           el.innerHTML = "";
           /* v101-quick-book：快速预约块放预约区最前面（管理者+前台可见；没选中单时也显示）。 */
           if (qbCanUse_() && qbPatient_().name) el.appendChild(qbRenderBlock_());
@@ -4385,7 +4407,7 @@
           }
           var sharedNotifyCb = null;
           if (editable) {
-            var frForm = createFastReschedForm(b);
+            var frForm = keepForm || createFastReschedForm(b);
             sharedNotifyCb = frForm.querySelector('input[aria-label="通知病人"]');
             wrap.appendChild(frForm);
           }
@@ -6770,10 +6792,17 @@
           if (email) params.email = email;
           if (phone) params.phone = phone;
           if (patientPanel.name) params.name = patientPanel.name;
+          /* 2026-12-16 改约回退修复：patientDetail 代际守卫（与 admin 拉取同口径）——
+             发出时记下 adminGen_；期间发生本地变更（改约乐观更新/成功/回滚、打折、
+             refreshAdminData 等都会 bump），说明本回包读的是变更前的旧表，落地时
+             丢弃（不 patch、不渲染、不写缓存），并补发一次新鲜拉取确认服务端状态。
+             此前只有换人守卫，慢回包会在改约存完后把新时间冲回原时间、需改两次。 */
+          var detailGen = adminGen_;
           apiGet("patientDetail", params).then(function (res) {
             /* v112：竞态守卫——连着点开两单时，先点的响应晚到不许盖掉后点的面板（线上 patientDetail 回来要 10–30 秒）；
                当前病人已换人（或已关页面）就直接丢弃，什么都不写、不渲染、不 patch。 */
             if (patientPanel.email !== email || patientPanel.phone !== phone || patientPanel.name !== name) return;
+            if (detailGen !== adminGen_) { refreshPatientPanel(opts); return; }
             if (!res || res.ok !== true) {
               if (silentOnError && patientPanel.data) return;
               $("pp-sub").textContent = "";
@@ -6794,6 +6823,7 @@
             renderCurrentView();
           }).catch(function () {
             if (patientPanel.email !== email || patientPanel.phone !== phone || patientPanel.name !== name) return; /* v112：竞态守卫——当前病人已换人时不写错误信息 */
+            if (detailGen !== adminGen_) { refreshPatientPanel(opts); return; } /* 2026-12-16：旧请求失败也不报错，补发新鲜拉取 */
             if (silentOnError && patientPanel.data) return;
             $("pp-sub").textContent = "";
             var err = document.createElement("p");
@@ -9367,6 +9397,7 @@
           var panel = document.createElement("div");
           panel.className = "inline-edit";
           panel.dataset.field = field;
+          panel.dataset.bookingId = b.bookingId || b.id || ""; /* 2026-12-16：列表重渲染时按单挂回，不丢冲突确认/未保存编辑 */
           var labels = { name: "名字", date: "日期", time: "时间", service: "服务", clinic: "诊所", doctor: "医生" };
           var lab = document.createElement("span");
           lab.className = "ie-label";
@@ -11213,6 +11244,14 @@
 
         function renderBookings() {
           var list = $("appt-list");
+          /* 2026-12-16 改约回退修复：行内编辑面板（冲突确认/未保存编辑）重渲染时先摘下，
+             行重建后挂回同单行（闭包 ui.confirmArmed 保留）；同单已不在列表（改走日期等）
+             则正式关闭，不留悬空面板。 */
+          var keepPanel = null;
+          if (inlineEditState_ && inlineEditState_.panel && list.contains(inlineEditState_.panel)) {
+            keepPanel = inlineEditState_.panel;
+            keepPanel.remove();
+          }
           list.innerHTML = "";
           var selDate = $("admin-date").value;
           var rows = state.bookings.filter(function (b) { return !b.date || b.date === selDate; }).slice().sort(function (a, b) { /* v173：只画标题日期当天的单 */
@@ -11252,8 +11291,13 @@
             }
             /* v171：六项 chip 原地改（点行头仍开统一页面；点 chip 在本行下方原位置编辑） */
             div.appendChild(inlineChips_(div, b, !cancelled && !noshow && canDo("reschedule")));
+            if (keepPanel && keepPanel.dataset.bookingId === div.dataset.bookingId && !cancelled && !noshow) {
+              div.appendChild(keepPanel);
+              keepPanel = null;
+            }
             list.appendChild(div);
           });
+          if (keepPanel) closeInlineEdit_();
           /* v30：周视图点色块回列表时，渲染完再滚动到那一行 */
           if (weekJumpToBookingId) {
             var targetId = weekJumpToBookingId;
