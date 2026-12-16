@@ -62,6 +62,15 @@
       .brand .en { font-size: 13px; color: var(--ink-soft); letter-spacing: .08em; }
       .brand .sub { margin-top: 10px; font-size: 14px; color: var(--ink-soft); }
       .brand .sub b { color: var(--accent); font-weight: 600; }
+      .gift-link {
+        display: inline-flex; align-items: center; gap: 8px; margin-top: 14px;
+        min-height: 2.75rem; padding: 10px 22px; border-radius: 999px;
+        background: var(--accent); color: var(--accent-ink);
+        font-size: 16px; font-weight: 700; text-decoration: none;
+        box-shadow: var(--shadow);
+      }
+      .gift-link:hover, .gift-link:focus-visible { filter: brightness(1.08); }
+      .gift-link .gift-sub { font-size: 13px; font-weight: 500; opacity: .92; }
 
       .err-banner {
         margin: 18px auto 0; max-width: 640px;
@@ -248,6 +257,7 @@
       <header class="brand">
         <h1>Harmony TCM Wellness <span class="paren">(Youwei Feng Acupuncture &amp; TCM Clinic)</span></h1>
         <p class="sub">Book online — acupuncture &amp; TCM care</p>
+        <a class="gift-link" href="gift-card.html">Gift Cards <span class="gift-sub">Give the gift of wellness →</span></a>
         <div class="err-banner" id="err-banner" role="alert"></div>
       </header>
 
