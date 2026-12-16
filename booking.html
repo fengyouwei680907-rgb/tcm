@@ -1093,7 +1093,7 @@
            键带版本号，格式一变旧缓存即丢弃；读写全包 try/catch，localStorage 不可用时
            静默走网络（fail-open）。v142：dates 回包带 hours（后端 handleDates_ 追加），
            旧缓存无 hours 时预告版时间表画不出、自动退回原有流程。 */
-        var CACHE_VERSION = "v149"; /* 2026-12-14 周六下午 London 两轮错峰（待确认未部署），清旧 slots 缓存 */
+        var CACHE_VERSION = "v150"; /* 2026-12-15 London 周二/三/四 20 分钟档、周日 30 分钟档（待确认未部署），清旧 slots 缓存 */
         var DATES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
         var DATES_CACHE_PREFIX = "hmtcm-booking-" + CACHE_VERSION + ":dates:";
         var LAST_CLINIC_KEY = "hmtcm-booking-" + CACHE_VERSION + ":last-clinic";
@@ -1538,12 +1538,16 @@
           if (!day || day.closed || !Array.isArray(day.hours) || day.hours.length === 0) return false;
           var duration = serviceMinutes();
           if (!duration) return false;
-          /* 档位与后端同口径：London 30 分钟、其余用 settings.stepMinutes（Goderich 30 分钟）；
+          /* 档位与后端同口径（2026-12-15 用户定）：London 周二/三/四 20 分钟一单、
+             周日与其余日子 30 分钟一单；Goderich 用 settings.stepMinutes（30 分钟）；
              例外仅周六下午 London 两轮错峰（2026-12-14 用户定，待确认未部署）——以该下午
              营业段起点为锚，只放锚+0/15/30 分钟、每小时重复（常规 17:00/17:15/17:30、
              18:00/18:15/18:30，无 17:45；非整点开门如 18:30 锚定 18:30/18:45/19:00…），
              再按服务时长与关门过滤。营业段跨中午时上午仍 30 分钟档、12:00 起锚定。 */
-          var step = (state.clinic === "London") ? 30 : ((state.settings && state.settings.stepMinutes) || 30);
+          var dow = new Date(state.dateISO + "T12:00:00").getDay();
+          var step = (state.clinic === "London")
+            ? ((dow === 2 || dow === 3 || dow === 4) ? 20 : 30)
+            : ((state.settings && state.settings.stepMinutes) || 30);
           var isSaturday = new Date(state.dateISO + "T12:00:00").getDay() === 6;
           var isToday = (state.dateISO === todayToronto());
           var nowMin = isToday ? nowTorontoMinutes() : -1;

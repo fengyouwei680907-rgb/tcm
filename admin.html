@@ -3901,7 +3901,7 @@
           });
           return h * 60 + m;
         }
-        /* 预告版时间表：每家诊所的营业段 × 服务时长 × 档位（两店均 30 分钟，2026-12-14 London 改半小时档，
+        /* 预告版时间表：每家诊所的营业段 × 服务时长 × 档位（2026-12-15 London 周二/三/四 20 分钟档、周日 30 分钟档，
            复用 serviceStepFor；最后一个开始时间 ≤ 结束 − 服务时长，与 computeSlots_ 同口径）。
            当天已过的时间档变灰（只对今天生效；开始时间 ≤ 现在不可约，与 computeSlots_ v21 一致）。
            只一家开门就只出那家；两家都开按诊所分组；两家都休息返回 closed。 */
@@ -3913,7 +3913,7 @@
           ["Goderich", "London"].forEach(function (clinic) {
             var segs = hoursSegmentsForDate(clinic, doctor, date);
             if (!segs.length) return;
-            var step = serviceStepFor(clinic, service);
+            var step = serviceStepFor(clinic, service, date);
             var times = [];
             segs.forEach(function (sg) {
               /* 周六下午 London 两轮错峰与后端同口径（slotStartsForSegment） */
@@ -5832,14 +5832,14 @@
         $("week-today").addEventListener("click", function () { setAdminDate(todayToronto()); });
 
         /* ---------- v30：周视图改时间（点预约色块） ---------- */
-        /* 2026-12-14 用户定：两店全部服务起步间隔统一 30 分钟（London 半小时档、
-           平均分配 3 间治疗室；Goderich 30 分钟）。serviceName 参数保留兼容调用方。 */
-        var LONDON_STEP_BY_SERVICE_ID = { "tcm-assessment": 30, "assessment-acupuncture": 30, "acupuncture-cupping": 30, "extended-acupuncture": 30 };
-        function serviceStepFor(clinic, serviceName) {
+        /* 2026-12-15 用户定（待确认未部署）：London 按星期分档——周二/三/四
+           20 分钟一单、周日与其余日子 30 分钟一单，平均分配 3 间治疗室；
+           Goderich 30 分钟。周六下午两轮错峰由 slotStartsForSegment 特判不变。
+           serviceName 参数保留兼容调用方；date 缺失时 London 按 30 兜底。 */
+        function serviceStepFor(clinic, serviceName, date) {
           if (clinic !== "London") return 30;
-          var id = "";
-          (state.services || []).forEach(function (s) { if (s.name === serviceName) id = s.id; });
-          if (id && LONDON_STEP_BY_SERVICE_ID[id]) return LONDON_STEP_BY_SERVICE_ID[id];
+          var wd = date ? weekdayCn(date) : "";
+          if (wd === "周二" || wd === "周三" || wd === "周四") return 20;
           return 30;
         }
         /* 2026-12-14 用户定（待确认未部署）：仅周六下午 London 两轮错峰，与后端
@@ -5869,7 +5869,7 @@
         function weekReschedStartOptions(clinic, date, keep, serviceName) {
           var wd = weekdayCn(date);
           var segs = (HOURS_BY_CLINIC[clinic] || {})[wd] || [];
-          var step = serviceStepFor(clinic, serviceName);
+          var step = serviceStepFor(clinic, serviceName, date);
           var opts = [];
           segs.forEach(function (sg) {
             var a = toMin(sg[0]), b = toMin(sg[1]);
@@ -6064,7 +6064,7 @@
           var date = $("ab-date").value;
           var wd = weekdayCn(date);
           var segs = (HOURS_BY_CLINIC[clinic] || {})[wd] || [];
-          var step = serviceStepFor(clinic, $("ab-service").value);
+          var step = serviceStepFor(clinic, $("ab-service").value, date);
           var opts = [];
           segs.forEach(function (sg) {
             var a = toMin(sg[0]), b = toMin(sg[1]);
