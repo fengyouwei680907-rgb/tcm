@@ -1619,7 +1619,7 @@
           <li>病人管理：个别病人可禁止网上预约、设为需预付（先充余额、约上时自动扣费，取消或爽约按取消费规则退回）；</li>
           <li>取消费：24 小时内取消或爽约收这次费用的一半（按折后价），后台取消时自动算、爽约在后台标记；紧急情况或生病可豁免；病人网上只能在 24 小时以外改期或取消；</li>
           <li>每条预约可从后台取消（取消后时段重新可约）；</li>
-          <li>统计分析：按日期、诊所、医生、服务看汇总、收入、实收收入、预约、付款、应收、优惠码七张表，另加年度对比一张表（ClinicSense 2021 年起历年数据 + 新系统实时数据，每年一行），每张表能下载 CSV；顶栏「历年年度报表」点开下拉勾选年份（可多选），选 1 年看单年年报、选 2 年以上生成对比图（收入/预约数/到诊/收款合计/到诊率可切换）和对比表，并可下载 PDF/CSV；实收收入按实际收到的钱算，分诊所、分医生，可按月、按年或自选时间段看，含中药与 HST（HST 代收代缴）；每条预约可标记已付（现金 / 借记 / e-Transfer / 信用卡 / 保险）或撤销，标记已付时可填中药金额（HST 按 13% 自动算）；</li>
+          <li>统计分析：按日期、诊所、医生、服务看汇总、收入、实收收入、预约、付款、应收、优惠码七张表，另加年度对比一张表（ClinicSense 2021 年起历年数据 + 新系统实时数据，每年一行），每张表能下载 CSV；顶栏「历年年度报表」点开下拉勾选年份（可多选），选 1 年看单年年报、选 2 年以上生成对比图（实际预约数/年实际收入/爽约数/取消数四项主指标可切换）和对比表，并可下载 PDF/CSV；实收收入按实际收到的钱算，分诊所、分医生，可按月、按年或自选时间段看，含中药与 HST（HST 代收代缴）；每条预约可标记已付（现金 / 借记 / e-Transfer / 信用卡 / 保险）或撤销，标记已付时可填中药金额（HST 按 13% 自动算）；</li>
           <li>给订通讯的病人群发邮件，先演练看人数，确认后再正式发送；</li>
           <li>收费、保险直付、正式病历不走这里，维持现在的做法不变。</li>
         </ul>
@@ -2368,7 +2368,7 @@
         var yearlySelected = null; /* 当前年报行（单年时） */
         var yearlyChecked = {}; /* 多选勾选状态 {年份: true}，关菜单再开保留 */
         var yearlySelectedRows = []; /* 当前对比的年份行（按年份升序） */
-        var yearlyChartMetric = "revenue"; /* 对比图当前指标 */
+        var yearlyChartMetric = "attended"; /* 对比图当前指标，默认实际预约数 */
         function closeYearlyMenu() {
           var menu = $("yearly-menu");
           if (menu) menu.classList.add("hidden");
@@ -17551,13 +17551,14 @@
           ];
         }
         /* 2026-12-17：年份多选对比——柱状对比图（指标可切换）+ 对比表；选 1 年时退化为单年年报（无图）。
-           图为内联 SVG 自绘，不引外部图表库；精确数值看下方对比表。 */
+           图为内联 SVG 自绘，不引外部图表库；精确数值看下方对比表。
+           主指标四项（用户 2026-12-17 定）：实际预约数（到诊，即预约总数减取消/爽约）、
+           年实际收入（收款合计，实收口径）、爽约数、取消数。下方对比表仍保留全部 13 项。 */
         var YEARLY_CHART_METRICS = [
-          { key: "revenue", label: "收入", en: "Revenue", money: true },
-          { key: "appointments", label: "预约数", en: "Appointments" },
-          { key: "attended", label: "到诊", en: "Attended" },
-          { key: "paymentsTotal", label: "收款合计", en: "Total payments", money: true },
-          { key: "attendRate", label: "到诊率", en: "Attendance rate", pct: true }
+          { key: "attended", label: "实际预约数", en: "Actual appointments" },
+          { key: "paymentsTotal", label: "年实际收入", en: "Actual annual income", money: true },
+          { key: "noShow", label: "爽约数", en: "No-shows" },
+          { key: "cancelled", label: "取消数", en: "Cancellations" }
         ];
         var YEARLY_BAR_COLORS = ["#1f6f5c", "#c2410c", "#1d4ed8", "#9333ea", "#b45309", "#0f766e", "#be123c"];
         function yearlyChartMetricDef() {
@@ -17613,7 +17614,8 @@
             h += '<div class="yearly-chart-tabs">' + YEARLY_CHART_METRICS.map(function (m) {
               return '<button type="button" data-chart-metric="' + m.key + '"' +
                 (m.key === def.key ? ' class="active"' : "") + ">" + escHtml(m.label) + "</button>";
-            }).join("") + "</div>" + yearlyChartSvg(rows, def);
+            }).join("") + "</div>" + yearlyChartSvg(rows, def) +
+              '<p class="report-note">实际预约数 = 到诊数（预约总数减取消、爽约）；年实际收入 = 收款合计（实收）。</p>';
           }
           h += '<div class="yearly-table-scroll"><table class="report-table"><thead><tr><th>项目</th>' +
             rows.map(function (r) { return '<th class="num">' + escHtml(r.label) + " 年</th>"; }).join("") +
