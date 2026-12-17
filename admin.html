@@ -968,6 +968,8 @@
           <button type="button" id="monthly-count-btn">月预约数</button>
           <!-- v168：统计分析顶栏直达（用户 2026-12-11：加到月预约数右侧；设置页里的导航项保留，双入口） -->
           <button type="button" id="page-toggle-report">统计分析</button>
+          <!-- 2026-12-17：历年年度报表快捷键（用户定：放统计分析右侧，点击直达年度对比表） -->
+          <button type="button" id="page-toggle-yearly">历年年度报表</button>
         </div>
         <!-- v148：月预约数结果改下拉面板（原 inline span 挤占切换栏、把切换栏撑变形；面板绝对定位在切换栏下方，不占位、不推页面） -->
         <div id="monthly-count-result" class="monthly-count-panel hidden" role="status"></div>
@@ -2181,6 +2183,7 @@
           { id: "help-card", label: "后台能做的事", perm: null }
         ];
         var settingsSection = null; /* 当前打开的设置分类；null 时默认第一个可见分类 */
+        var yearlyShortcut = false; /* 2026-12-17：经历年年度报表快捷键进入时高亮该钮 */
         var waitlistLoadedOnce = false, accountsLoadedOnce = false; /* v96 F3：候补名单/后台账号首次打开分类时才拉 */
         function settingsVisibleSections() {
           return SETTINGS_SECTIONS.filter(function (s) { return !s.perm || canDo(s.perm); });
@@ -2212,9 +2215,10 @@
           });
           /* v176预览：顶栏直达按钮与当前分类同步高亮（双入口是用户定的，保留；
              在客户资料库/统计分析时高亮对应顶栏按钮，不再只亮“设置”） */
-          var pdbBtn = $("page-toggle-patient-db"), repBtn = $("page-toggle-report"), setBtn = $("page-toggle-settings");
+          var pdbBtn = $("page-toggle-patient-db"), repBtn = $("page-toggle-report"), setBtn = $("page-toggle-settings"), yrBtn = $("page-toggle-yearly");
           if (pdbBtn) pdbBtn.classList.toggle("active", adminPage === "settings" && id === "patient-db-card");
-          if (repBtn) repBtn.classList.toggle("active", adminPage === "settings" && id === "report-card");
+          if (repBtn) repBtn.classList.toggle("active", adminPage === "settings" && id === "report-card" && !yearlyShortcut);
+          if (yrBtn) yrBtn.classList.toggle("active", adminPage === "settings" && id === "report-card" && yearlyShortcut);
           if (setBtn) setBtn.classList.toggle("active", adminPage === "settings" && id !== "patient-db-card" && id !== "report-card");
           /* v49：切到邮件时拉一次邮件记录（设置页可见时才拉；登录时默认分类不是它，不会多请求） */
           if (id === "mail-card" && !$("settings-page").classList.contains("hidden")) loadEmailLog();
@@ -2277,6 +2281,8 @@
           /* v168：顶栏“统计分析”按钮显隐按 reports 权限走（与设置导航同口径，仅管理者） */
           var reportTopBtn = $("page-toggle-report");
           if (reportTopBtn) reportTopBtn.classList.toggle("hidden", !canDo("reports"));
+          var yearlyTopBtn = $("page-toggle-yearly");
+          if (yearlyTopBtn) yearlyTopBtn.classList.toggle("hidden", !canDo("reports"));
           setSettingsSection(settingsSection);
           var who = $("login-who");
           if (who) who.textContent = (state.userName || "") + (state.role ? " · " + state.role : "");
@@ -2290,9 +2296,10 @@
           $("page-toggle-appt").classList.toggle("active", p === "appt");
           /* v176预览：设置高亮由 setSettingsSection 按分类细化（客户/统计时亮对应顶栏） */
           $("page-toggle-settings").classList.toggle("active", p === "settings" && settingsSection !== "patient-db-card" && settingsSection !== "report-card");
-          var pdbB2 = $("page-toggle-patient-db"), repB2 = $("page-toggle-report");
+          var pdbB2 = $("page-toggle-patient-db"), repB2 = $("page-toggle-report"), yrB2 = $("page-toggle-yearly");
           if (pdbB2) pdbB2.classList.toggle("active", p === "settings" && settingsSection === "patient-db-card");
-          if (repB2) repB2.classList.toggle("active", p === "settings" && settingsSection === "report-card");
+          if (repB2) repB2.classList.toggle("active", p === "settings" && settingsSection === "report-card" && !yearlyShortcut);
+          if (yrB2) yrB2.classList.toggle("active", p === "settings" && settingsSection === "report-card" && yearlyShortcut);
           $("appointments-card").classList.toggle("hidden", p !== "appt");
           $("settings-page").classList.toggle("hidden", p !== "settings");
           var mcPanel = $("monthly-count-result");
@@ -2309,8 +2316,16 @@
         });
         /* v168：统计分析顶栏直达（用户 2026-12-11：月预约数右侧）——切到设置页并选中统计分析分类，复用现有报表 */
         $("page-toggle-report").addEventListener("click", function () {
+          yearlyShortcut = false;
           settingsSection = "report-card";
           setPage("settings");
+        });
+        /* 2026-12-17：历年年度报表快捷键——进统计分析并直达年度对比表（只拉 yearly，不重跑全套报表） */
+        $("page-toggle-yearly").addEventListener("click", function () {
+          yearlyShortcut = true;
+          settingsSection = "report-card";
+          setPage("settings");
+          loadYearlyOnly();
         });
         /* v148：月预约数下拉面板——点按钮弹出（再点收起；切页面也收起），面板绝对定位在切换栏下方，不占位、不推页面；
            fetch 逻辑（调 monthlyCount、带 sessionToken、成功/失败文案）与 v146 一字不动，只改结果写到下拉面板里。 */
@@ -2335,7 +2350,7 @@
         $("monthly-count-btn").addEventListener("click", toggleMonthlyCount);
         /* v48：设置导航点选——点一个分类只显示该板块 */
         document.querySelectorAll("#settings-nav .settings-nav-item").forEach(function (b) {
-          b.addEventListener("click", function () { setSettingsSection(b.dataset.section); });
+          b.addEventListener("click", function () { yearlyShortcut = false; setSettingsSection(b.dataset.section); });
         });
 
         /* ---------- v49：邮件记录（通知邮件发送/打开/点击/退回） ---------- */
@@ -17355,7 +17370,45 @@
           setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
         }
 
+        /* 2026-12-17：历年年度报表直达——已有年度表直接滚过去；没有则只拉 yearly 一张表渲染并滚动到表位。
+           年度对比不按日期范围筛（后端忽略 start/end）；CSV 复用现有 wireReportSection。 */
+        function loadYearlyOnly() {
+          if (!getSession()) { askLogin(); return; }
+          hideError();
+          var existing = $("report-sec-yearly");
+          if (existing && state.reportData && state.reportData.yearly) {
+            existing.scrollIntoView({ behavior: "smooth", block: "start" });
+            return;
+          }
+          var btn = $("page-toggle-yearly");
+          if (btn) btn.disabled = true;
+          $("report-status").textContent = "正在加载历年年度报表…";
+          $("report-results").innerHTML = '<p class="report-note">正在加载历年年度报表…</p>';
+          var p = reportParams();
+          apiGet("report", { type: "yearly", start: p.start, end: p.end, sessionToken: p.sessionToken }).then(function (res) {
+            if (btn) btn.disabled = false;
+            if (!res || res.ok !== true) {
+              $("report-status").textContent = "";
+              $("report-results").innerHTML = "";
+              handleAdminError(res, "历年年度报表加载失败");
+              return;
+            }
+            state.reportData = Object.assign({}, state.reportData || {}, { yearly: res });
+            var box = $("report-results");
+            box.innerHTML = renderYearly(res);
+            wireReportSection(box);
+            $("report-status").textContent = "历年年度报表（年度对比，不按日期范围筛）";
+            var sec = $("report-sec-yearly");
+            if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+          }).catch(function () {
+            if (btn) btn.disabled = false;
+            $("report-status").textContent = "";
+            $("report-results").innerHTML = "";
+            showError("网络异常，历年年度报表没能加载出来，请重试。");
+          });
+        }
         function loadReport() {
+          yearlyShortcut = false;
           if (!getSession()) { askLogin(); return; }
           hideError();
           var p = reportParams();
