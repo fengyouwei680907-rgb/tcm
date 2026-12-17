@@ -138,6 +138,17 @@
         font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer;
       }
       .date-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      /* 展开后按月翻页：‹ December 2026 ›，箭头 44px 触摸区 */
+      .date-month-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+      .date-month-nav.hidden { display: none; }
+      .date-month-label { font-size: 16px; font-weight: 700; min-width: 150px; text-align: center; }
+      .date-month-arrow {
+        width: 44px; height: 44px; flex: none; border: 1.5px solid var(--accent); border-radius: 999px;
+        background: transparent; color: var(--accent); font: inherit; font-size: 22px; font-weight: 700;
+        cursor: pointer; line-height: 1;
+      }
+      .date-month-arrow:disabled { opacity: .35; cursor: not-allowed; }
+      .date-month-arrow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
       /* slots */
       .slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 14px; }
@@ -294,6 +305,11 @@
 
         <div class="card" id="step-datetime">
           <div class="step-head"><span class="step-num"></span><h2>Date &amp; time</h2><span class="hint">Greyed-out times are taken</span></div>
+          <div class="date-month-nav hidden" id="date-month-nav">
+            <button type="button" class="date-month-arrow" id="date-month-prev" aria-label="Previous month">&#8249;</button>
+            <span class="date-month-label" id="date-month-label"></span>
+            <button type="button" class="date-month-arrow" id="date-month-next" aria-label="Next month">&#8250;</button>
+          </div>
           <div class="date-row" id="date-row" aria-label="Choose a date"></div>
           <button type="button" class="date-toggle hidden" id="date-toggle" aria-expanded="false">Show more dates</button>
           <div class="slot-grid" id="slot-grid" aria-label="Choose a time"></div>
@@ -481,7 +497,8 @@
           clinics: [],          // 该医生有出诊日的诊所
           doctor: null, clinic: null, service: null,  // service 为服务 id
           days: [],             // dates 接口返回 [{date, weekday, closed, hours}]（v142：hours 为按日营业段 [{start, end}] 分钟数，休息日 []）
-          datesExpanded: false, // 日期默认只显示一周，点开再展开全部
+          datesExpanded: false, // 日期默认只显示一周，点开按月显示（一个月一页，箭头翻月）
+          dateMonth: null, // 展开时当前显示的月份 "YYYY-MM"
           dateISO: null, dateLabel: "",
           slot: null,
           promo: null,          // 已验证通过的优惠码 {code, originalPrice, finalPrice}，否则 null
@@ -1171,15 +1188,43 @@
           renderDateVisibility();
           updateDateNote();
         }
-        /* 日期默认只显示一周，点开再展开全部（~60 天）：
+        /* 日期默认只显示一周，点开按月显示（一个月一页，右箭头下个月、左箭头上个月）：
            收起时若已选日期在第一周之外，显示包含已选日期的那一周，
            保证已选日期始终可见、选中状态不丢。
            v140 有限渲染：只创建可见周的 chip 节点（初始 7 个），其余数据只留在 state.days 里；
-           点开才追加下一周，不再一次建 60 个节点。 */
+           展开也只建当月节点，不再一次建 60 个节点。 */
         var DATES_COLLAPSED_COUNT = 7;
         var renderedDateCount = -1;
+        var renderedDateKey = "";
+        var MONTH_NAMES = ["January", "February", "March", "April", "May", "June",
+                           "July", "August", "September", "October", "November", "December"];
+        function monthKeyOf(iso) { return iso ? iso.slice(0, 7) : null; }
+        function availableMonths() {
+          var seen = {}, out = [];
+          state.days.forEach(function (d) {
+            var k = monthKeyOf(d.date);
+            if (k && !seen[k]) { seen[k] = true; out.push(k); }
+          });
+          return out;
+        }
+        /* 展开时确保当前月有效：优先已选日期所在月，其次第一个月 */
+        function ensureDateMonth() {
+          var months = availableMonths();
+          if (!months.length) { state.dateMonth = null; return months; }
+          if (!state.dateMonth || months.indexOf(state.dateMonth) < 0) {
+            var sel = monthKeyOf(state.dateISO);
+            state.dateMonth = (sel && months.indexOf(sel) >= 0) ? sel : months[0];
+          }
+          return months;
+        }
+        function visibleDays() {
+          if (state.datesExpanded) {
+            ensureDateMonth();
+            return state.days.filter(function (d) { return monthKeyOf(d.date) === state.dateMonth; });
+          }
+          return state.days.slice(0, visibleDateCount());
+        }
         function visibleDateCount() {
-          if (state.datesExpanded) return state.days.length;
           if (state.dateISO) {
             var idx = -1;
             state.days.forEach(function (d, i) { if (d.date === state.dateISO) idx = i; });
@@ -1206,11 +1251,26 @@
         }
         function renderDateVisibility() {
           if (!state.days.length) return; /* 还没数据：骨架留着 */
-          var count = visibleDateCount();
-          if (count !== renderedDateCount) {
-            renderedDateCount = count;
+          var days = visibleDays();
+          var key = state.datesExpanded ? "m:" + state.dateMonth : "c:" + days.length;
+          if (key !== renderedDateKey || days.length !== renderedDateCount) {
+            renderedDateKey = key;
+            renderedDateCount = days.length;
             dateRow.innerHTML = "";
-            state.days.slice(0, count).forEach(function (day) { dateRow.appendChild(buildDateChip(day)); });
+            days.forEach(function (day) { dateRow.appendChild(buildDateChip(day)); });
+          }
+          /* 月份导航：只在展开时显示，箭头到头禁用 */
+          var nav = $("date-month-nav");
+          if (state.datesExpanded) {
+            var months = ensureDateMonth();
+            var idx = months.indexOf(state.dateMonth);
+            nav.classList.remove("hidden");
+            var parts = state.dateMonth.split("-");
+            $("date-month-label").textContent = MONTH_NAMES[+parts[1] - 1] + " " + parts[0];
+            $("date-month-prev").disabled = idx <= 0;
+            $("date-month-next").disabled = idx < 0 || idx >= months.length - 1;
+          } else {
+            nav.classList.add("hidden");
           }
           dateRow.querySelectorAll(".date-chip").forEach(function (c) {
             c.setAttribute("aria-pressed", String(c.dataset.iso === state.dateISO));
@@ -1235,8 +1295,18 @@
         }
         $("date-toggle").addEventListener("click", function () {
           state.datesExpanded = !state.datesExpanded;
+          if (state.datesExpanded) { state.dateMonth = null; ensureDateMonth(); }
           renderDateVisibility();
         });
+        function stepDateMonth(delta) {
+          var months = ensureDateMonth();
+          var idx = months.indexOf(state.dateMonth) + delta;
+          if (idx < 0 || idx >= months.length) return;
+          state.dateMonth = months[idx];
+          renderDateVisibility();
+        }
+        $("date-month-prev").addEventListener("click", function () { stepDateMonth(-1); });
+        $("date-month-next").addEventListener("click", function () { stepDateMonth(1); });
         /* 只渲染最新一次 dates 请求的回包：旧请求回来得晚时直接丢弃，
            否则切诊所时旧诊所的开/关状态会盖掉新诊所的——两店开门日正好相反，
            看起来像禁用状态整体翻转了一次；订满的日子在另一家店的回包里是
@@ -1250,6 +1320,7 @@
           $("slot-note").textContent = "";
           state.days = [];
           state.datesExpanded = false;
+          state.dateMonth = null;
           renderedDateCount = -1;
           var cached = readDatesCache(state.doctor, state.clinic);
           if (cached) {
