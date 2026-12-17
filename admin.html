@@ -6890,6 +6890,7 @@
             var cached = cacheEntry ? cacheEntry.data : null;
             if (cached) {
               patientPanel.data = cached;
+              syncPatientPanelIdentity_(cached); /* 2026-12-17：缓存里资料已有邮箱/电话，身份立即跟上 */
               renderPatientPanel(cached);
               patchBookingsFromPanel(cached.appointments || []);
               renderCurrentView();
@@ -6954,6 +6955,23 @@
             state.bookings = merge(state.bookings || [], function (b) { return b.date === today; });
           }
         }
+        /* 2026-12-17 病人资料及时更新：面板数据（病人资料库）里的邮箱/电话回填面板身份。
+           预约行没邮箱、资料里已有时（Julia 场景），patientPanel.email 原来一直是空，
+           点开同意书就误报“没有邮箱存不了”；现在数据一回来身份就跟资料走。
+           只在姓名对得上（或面板没姓名）时同步，防共用邮箱回落到家人时串身份；
+           资料里为空不清空面板已有值。 */
+        function syncPatientPanelIdentity_(data) {
+          var pt = data && data.patient;
+          if (!pt) return;
+          var ptName = String(pt.name || "").trim();
+          if (patientPanel.name && ptName &&
+              patientPanel.name.trim().toLowerCase() !== ptName.toLowerCase()) return;
+          if (!patientPanel.name && ptName) patientPanel.name = ptName;
+          var ptEmail = String(pt.email || "").trim().toLowerCase();
+          if (ptEmail) patientPanel.email = ptEmail;
+          var ptPhone = String(pt.phone || "").trim();
+          if (ptPhone) patientPanel.phone = ptPhone;
+        }
         function refreshPatientPanel(opts) {
           var email = patientPanel.email;
           var phone = patientPanel.phone;
@@ -6988,6 +7006,10 @@
               return;
             }
             patientDetailCacheSet(email, res, phone, name); /* v74：拉回来顺带更新缓存 */
+            syncPatientPanelIdentity_(res); /* 2026-12-17：身份跟病人资料走（资料里已有邮箱立即生效） */
+            if (patientPanel.email !== email || patientPanel.phone !== phone) {
+              patientDetailCacheSet(patientPanel.email, res, patientPanel.phone, patientPanel.name);
+            }
             /* v154：先按旧病人行快照正在编辑未存的输入值，再更新数据重渲染（重渲染会恢复快照，不冲掉正在输入的内容） */
             var keepEdits = ppDirtyContactEdits_(patientPanel.data);
             normalizeAssessmentEnds_(res && res.appointments); /* v174 */
@@ -7367,7 +7389,7 @@
           return el;
         }
         var PP_INS_ERR = {
-          invalid_email: "该病人没有邮箱，保存前请先在病人资料里补邮箱。", /* v136：与 openBlankForm 的 meta 提示同一句人话，不只显示英文 error 码 */
+          invalid_email: "该病人没有邮箱和电话，无法保存保险。", /* 2026-12-17：没邮箱有电话也能存，两者都缺才报 */
           missing_name: "病人姓名不对。",
           missing_insuranceCompany: "请填保险公司。",
           missing_memberNumber: "请填保险号。",
@@ -7936,7 +7958,7 @@
              管理者/医生见全部行，前台只见保险授权一行（v136：前台能补保险授权）。 */
           /* v154：FORMS 区不再要求病人已在资料表里——表单状态只来自各预约的 forms 数据，
              不在资料表里的病人（如只有名字的单）点开名字也要能看到问诊表与四份授权；
-             空白表单入口走 patientPanel 身份，无邮箱时已有“补邮箱”提示。 */
+             空白表单入口走 patientPanel 身份（2026-12-17：身份跟病人资料及时同步，没邮箱也能存）。 */
           if (canDo("patients") || canDo("insuranceEdit")) {
             var formsFold = ppFoldSection("forms", "FORMS 表单", "");
             var isNewPatient = ppIsNewPatient_(list);
@@ -16063,7 +16085,7 @@
           verify_failed: "保存后核对不上，请刷新页面再试。",
           busy_retry: "系统正忙，请再试一次。",
           forbidden: "没有权限改问诊表。",
-          invalid_email: "该病人没有邮箱，保存前请先在病人资料里补邮箱。" /* v136：无邮箱病人空白问诊表保存报 invalid_email 时显示人话 */
+          invalid_email: "邮箱格式不对，请检查病人资料里的邮箱。" /* 2026-12-17：没邮箱也能存，只剩格式不对 */
         };
         function saveIntakeEdit() {
           if (!currentViewForm || !intakeEditShown) return;
@@ -16086,8 +16108,15 @@
           clearFail();
           clearOk();
           /* v130：空白表单新建——走 savePatientForm（无 formId），不走 updateIntake。 */
+          var ptI = (patientPanel.data && patientPanel.data.patient) || {};
           var saveReq = currentViewForm.isNew
-            ? apiPost({ action: "savePatientForm", email: currentViewForm.email, name: currentViewForm.name, formType: "intake", content: diff, sessionToken: getSession() })
+            ? apiPost({
+                action: "savePatientForm",
+                email: currentViewForm.email || patientPanel.email || ptI.email || "",
+                phone: currentViewForm.phone || patientPanel.phone || ptI.phone || "",
+                bookingId: currentViewForm.bookingId || patientPanel.focusBookingId || "",
+                name: currentViewForm.name, formType: "intake", content: diff, sessionToken: getSession()
+              })
             : apiPost({ action: "updateIntake", formId: currentViewForm.id, content: diff, sessionToken: getSession() });
           saveReq.then(function (res) {
             btn.disabled = false;
@@ -16096,6 +16125,8 @@
             btnB.textContent = "保存问诊表";
             if (res && res.ok === true) {
               if (res.formId) { currentViewForm.id = res.formId; currentViewForm.isNew = false; }
+              if (res.email) { currentViewForm.email = res.email; patientPanel.email = res.email; }
+              if (res.phone) { currentViewForm.phone = res.phone; patientPanel.phone = res.phone; }
               onIntakeSaved_(currentViewForm.email);
               /* 改动合并进当前表单内容，原地重渲染编辑表单显示新值（后端已读回核对过，不用再拉一次） */
               Object.keys(diff).forEach(function (k) { currentViewForm.content[k] = diff[k]; });
@@ -16376,21 +16407,32 @@
           btnB.textContent = "保存中…";
           clearFail();
           clearOk();
-          apiPost({ action: "savePatientForm", email: currentViewForm.email, name: currentViewForm.name, formType: currentViewForm.formType, content: content, signature: signature, sessionToken: getSession() }).then(function (res) {
+          var ptS = (patientPanel.data && patientPanel.data.patient) || {};
+          apiPost({
+            action: "savePatientForm",
+            email: currentViewForm.email || patientPanel.email || ptS.email || "",
+            phone: currentViewForm.phone || patientPanel.phone || ptS.phone || "",
+            bookingId: currentViewForm.bookingId || patientPanel.focusBookingId || "",
+            name: currentViewForm.name, formType: currentViewForm.formType,
+            content: content, signature: signature, sessionToken: getSession()
+          }).then(function (res) {
             btn.disabled = false;
             btnB.disabled = false;
             btn.textContent = "保存表单";
             btnB.textContent = "保存表单";
             if (res && res.ok === true) {
               if (res.formId) { currentViewForm.id = res.formId; currentViewForm.isNew = false; }
+              /* 2026-12-17：后端按资料定位到的邮箱/电话回同步面板身份，立即生效。 */
+              if (res.email) { currentViewForm.email = res.email; patientPanel.email = res.email; }
+              if (res.phone) { currentViewForm.phone = res.phone; patientPanel.phone = res.phone; }
               refreshPatientPanel(); /* FORMS 行变成“已提交”带日期 */
               $("form-view-edit-ok").classList.add("show");
               $("form-view-edit-ok-bottom").classList.add("show");
             } else if (res && (isSessionError(res) || res.error === "forbidden")) {
               handleAdminError(res, "保存失败");
             } else if (res && res.error === "invalid_email") {
-              /* v136：无邮箱病人空白同意书保存报 invalid_email 时显示人话，不只显示英文 error 码 */
-              fail("该病人没有邮箱，保存前请先在病人资料里补邮箱。");
+              /* 2026-12-17：没邮箱也能存，invalid_email 只剩邮箱格式不对一种情况。 */
+              fail("邮箱格式不对，请检查病人资料里的邮箱。");
             } else {
               fail("保存失败" + (res && res.error ? "：" + res.error : "，请再试一次。"));
             }
@@ -16405,7 +16447,16 @@
         function openBlankForm(formType, shortLabel) {
           /* v136：前台仅开保险授权空白表单时放行（canDo("insuranceEdit")），其余类型仍拦 */
           if (!canDo("patients") && !(formType === "insurance" && canDo("insuranceEdit"))) return;
-          var f = { id: null, formType: formType, email: patientPanel.email, name: patientPanel.name, content: {}, isNew: true };
+          /* 2026-12-17：身份以病人资料为准（面板身份可能过期：预约行没邮箱、资料里已有）；
+             没邮箱也要能存——电话/当前预约号一并带上，后端按电话+姓名/预约号定位。 */
+          var ptB = (patientPanel.data && patientPanel.data.patient) || {};
+          var f = {
+            id: null, formType: formType,
+            email: patientPanel.email || ptB.email || "",
+            phone: patientPanel.phone || ptB.phone || "",
+            bookingId: patientPanel.focusBookingId || "",
+            name: patientPanel.name || ptB.name || "", content: {}, isNew: true
+          };
           currentViewForm = f;
           intakeEditShown = false;
           intakeZhView = false;
@@ -16413,9 +16464,8 @@
           insuranceEditShown = false;
           blankFormShown = false;
           $("form-view-title").textContent = shortLabel || "病人表单";
-          /* v136：无邮箱病人点开空白表单时在 meta 行明示补邮箱，不要等保存失败才让用户猜 */
-          $("form-view-meta").textContent = (f.name || "") + " · " + (f.email || "") + " · 未提交（新建）" +
-            (patientPanel.email ? "" : "；该病人没有邮箱，保存前请先在病人资料里补邮箱。");
+          /* 2026-12-17：没邮箱也能存，meta 显示邮箱或电话，不再提示补邮箱。 */
+          $("form-view-meta").textContent = (f.name || "") + " · " + (f.email || f.phone || "") + " · 未提交（新建）";
           $("form-view-lang-wrap").style.display = "none";
           $("form-view-edit-bar").style.display = "none";
           $("form-view-edit-bar-bottom").style.display = "none";
