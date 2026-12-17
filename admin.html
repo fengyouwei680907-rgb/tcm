@@ -746,6 +746,14 @@
          容器 .page-toggle-wrap 相对定位、宽度跟切换栏走；面板绝对定位、left/right 贴齐切换栏，手机上不溢出屏幕 */
       .page-toggle-wrap { position: relative; display: inline-block; }
       .monthly-count-panel { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 40; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 10px 14px; font-size: 13.5px; color: var(--ink-soft); line-height: 1.5; max-width: calc(100vw - 24px); }
+      /* 2026-12-17：历年年报下拉选年份——菜单挂在切换栏容器下方（切换栏本身 overflow:hidden，菜单不能放里面）；
+         年份项 44px 触摸区；单年年报是独立卡，不进统计分析 */
+      .yearly-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 41; min-width: 180px; max-width: calc(100vw - 24px); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 6px; }
+      .yearly-menu-item { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; text-align: left; box-sizing: border-box; }
+      .yearly-menu-item:hover { background: var(--surface-2); }
+      .yearly-menu-item:disabled { opacity: .55; cursor: default; font-weight: 400; }
+      .yearly-report-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+      .yearly-report-head h2 { margin: 0; flex: 1 1 auto; }
       .week-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
       .week-nav .week-label { font-size: 15px; font-weight: 700; margin: 0 4px; }
       .week-nav .view-toggle { margin-bottom: 0; margin-left: auto; }
@@ -968,11 +976,24 @@
           <button type="button" id="monthly-count-btn">月预约数</button>
           <!-- v168：统计分析顶栏直达（用户 2026-12-11：加到月预约数右侧；设置页里的导航项保留，双入口） -->
           <button type="button" id="page-toggle-report">统计分析</button>
-          <!-- 2026-12-17：历年年度报表快捷键（用户定：放统计分析右侧，点击直达年度对比表） -->
-          <button type="button" id="page-toggle-yearly">历年年度报表</button>
+          <!-- 2026-12-17：历年年报（用户定：不要和统计分析一样——点击出现下拉菜单选年份，点年份看该年年报，可下载 PDF/CSV） -->
+          <button type="button" id="page-toggle-yearly" aria-haspopup="menu" aria-expanded="false">历年年度报表 ▾</button>
         </div>
         <!-- v148：月预约数结果改下拉面板（原 inline span 挤占切换栏、把切换栏撑变形；面板绝对定位在切换栏下方，不占位、不推页面） -->
         <div id="monthly-count-result" class="monthly-count-panel hidden" role="status"></div>
+        <!-- 2026-12-17：历年年报年份下拉（年份由 yearly 接口返回的行生成，倒序；点外面/Esc 收起） -->
+        <div id="yearly-menu" class="yearly-menu hidden" role="menu" aria-label="选择年份"></div>
+      </div>
+
+      <!-- 2026-12-17：单年年报独立卡（点下拉里的年份出现；与统计分析分开，不进报表页） -->
+      <div class="card hidden" id="yearly-report-card">
+        <div class="yearly-report-head">
+          <h2 id="yearly-report-title">历年年报</h2>
+          <button type="button" class="csv-btn" id="yearly-download-pdf">下载 PDF</button>
+          <button type="button" class="csv-btn" id="yearly-download-csv">下载 CSV</button>
+          <button type="button" class="csv-btn" id="yearly-report-close">✕ 关闭</button>
+        </div>
+        <div id="yearly-report-body"></div>
       </div>
 
       <!-- v79：统一页面——点预约后只进这一个页面（ClinicSense 式：左侧五区导航 预约/病人资料/病历/预约记录/发票收据 + 右侧表单状态与冲突提示），不再两级跳转；放在预约表上方，预约表仍在下面可见；v100：新增“预约记录”区（该病人全部预约 + 统计次数） -->
@@ -1581,7 +1602,7 @@
           <li>病人管理：个别病人可禁止网上预约、设为需预付（先充余额、约上时自动扣费，取消或爽约按取消费规则退回）；</li>
           <li>取消费：24 小时内取消或爽约收这次费用的一半（按折后价），后台取消时自动算、爽约在后台标记；紧急情况或生病可豁免；病人网上只能在 24 小时以外改期或取消；</li>
           <li>每条预约可从后台取消（取消后时段重新可约）；</li>
-          <li>统计分析：按日期、诊所、医生、服务看汇总、收入、实收收入、预约、付款、应收、优惠码七张表，另加年度对比一张表（ClinicSense 2021 年起历年数据 + 新系统实时数据，每年一行），每张表能下载 CSV；实收收入按实际收到的钱算，分诊所、分医生，可按月、按年或自选时间段看，含中药与 HST（HST 代收代缴）；每条预约可标记已付（现金 / 借记 / e-Transfer / 信用卡 / 保险）或撤销，标记已付时可填中药金额（HST 按 13% 自动算）；</li>
+          <li>统计分析：按日期、诊所、医生、服务看汇总、收入、实收收入、预约、付款、应收、优惠码七张表，另加年度对比一张表（ClinicSense 2021 年起历年数据 + 新系统实时数据，每年一行），每张表能下载 CSV；顶栏「历年年度报表」点开下拉选年份，看单年年报并可下载 PDF/CSV；实收收入按实际收到的钱算，分诊所、分医生，可按月、按年或自选时间段看，含中药与 HST（HST 代收代缴）；每条预约可标记已付（现金 / 借记 / e-Transfer / 信用卡 / 保险）或撤销，标记已付时可填中药金额（HST 按 13% 自动算）；</li>
           <li>给订通讯的病人群发邮件，先演练看人数，确认后再正式发送；</li>
           <li>收费、保险直付、正式病历不走这里，维持现在的做法不变。</li>
         </ul>
@@ -2183,7 +2204,7 @@
           { id: "help-card", label: "后台能做的事", perm: null }
         ];
         var settingsSection = null; /* 当前打开的设置分类；null 时默认第一个可见分类 */
-        var yearlyShortcut = false; /* 2026-12-17：经历年年度报表快捷键进入时高亮该钮 */
+        var yearlyShortcut = false; /* 2026-12-17：历年年报已改独立卡+年份下拉，此标记保留兼容旧高亮逻辑，恒 false */
         var waitlistLoadedOnce = false, accountsLoadedOnce = false; /* v96 F3：候补名单/后台账号首次打开分类时才拉 */
         function settingsVisibleSections() {
           return SETTINGS_SECTIONS.filter(function (s) { return !s.perm || canDo(s.perm); });
@@ -2218,7 +2239,7 @@
           var pdbBtn = $("page-toggle-patient-db"), repBtn = $("page-toggle-report"), setBtn = $("page-toggle-settings"), yrBtn = $("page-toggle-yearly");
           if (pdbBtn) pdbBtn.classList.toggle("active", adminPage === "settings" && id === "patient-db-card");
           if (repBtn) repBtn.classList.toggle("active", adminPage === "settings" && id === "report-card" && !yearlyShortcut);
-          if (yrBtn) yrBtn.classList.toggle("active", adminPage === "settings" && id === "report-card" && yearlyShortcut);
+          if (yrBtn) yrBtn.classList.toggle("active", adminPage === "yearly");
           if (setBtn) setBtn.classList.toggle("active", adminPage === "settings" && id !== "patient-db-card" && id !== "report-card");
           /* v49：切到邮件时拉一次邮件记录（设置页可见时才拉；登录时默认分类不是它，不会多请求） */
           if (id === "mail-card" && !$("settings-page").classList.contains("hidden")) loadEmailLog();
@@ -2299,9 +2320,12 @@
           var pdbB2 = $("page-toggle-patient-db"), repB2 = $("page-toggle-report"), yrB2 = $("page-toggle-yearly");
           if (pdbB2) pdbB2.classList.toggle("active", p === "settings" && settingsSection === "patient-db-card");
           if (repB2) repB2.classList.toggle("active", p === "settings" && settingsSection === "report-card" && !yearlyShortcut);
-          if (yrB2) yrB2.classList.toggle("active", p === "settings" && settingsSection === "report-card" && yearlyShortcut);
+          if (yrB2) yrB2.classList.toggle("active", p === "yearly");
           $("appointments-card").classList.toggle("hidden", p !== "appt");
           $("settings-page").classList.toggle("hidden", p !== "settings");
+          var yrCard = $("yearly-report-card");
+          if (yrCard) yrCard.classList.toggle("hidden", p !== "yearly");
+          if (p !== "yearly") closeYearlyMenu();
           var mcPanel = $("monthly-count-result");
           if (mcPanel) mcPanel.classList.add("hidden"); /* v148：切到预约表/设置时收起月预约数下拉面板 */
           if (p === "settings") setSettingsSection(settingsSection); /* v48：进设置页时确保落在可见分类上 */
@@ -2320,12 +2344,85 @@
           settingsSection = "report-card";
           setPage("settings");
         });
-        /* 2026-12-17：历年年度报表快捷键——进统计分析并直达年度对比表（只拉 yearly，不重跑全套报表） */
-        $("page-toggle-yearly").addEventListener("click", function () {
-          yearlyShortcut = true;
-          settingsSection = "report-card";
-          setPage("settings");
-          loadYearlyOnly();
+        /* 2026-12-17：历年年报——点击出现下拉菜单选年份（不进统计分析）；点年份出该年年报独立卡。
+           年份来自 yearly 接口；已拉过用缓存，菜单先出「正在加载年份…」再校准（锁防重复拉取）。 */
+        var yearlyData = null; /* yearly 接口缓存 {rows,note} */
+        var yearlyLoading = false;
+        var yearlySelected = null; /* 当前年报行 */
+        function closeYearlyMenu() {
+          var menu = $("yearly-menu");
+          if (menu) menu.classList.add("hidden");
+          var btn = $("page-toggle-yearly");
+          if (btn) btn.setAttribute("aria-expanded", "false");
+        }
+        function yearlyRowsDesc() {
+          var rows = (yearlyData && yearlyData.rows) || [];
+          return rows.slice().sort(function (a, b) { return String(b.label).localeCompare(String(a.label)); });
+        }
+        function renderYearlyMenu() {
+          var menu = $("yearly-menu");
+          if (!menu) return;
+          var rows = yearlyRowsDesc();
+          if (!rows.length) {
+            menu.innerHTML = '<button type="button" class="yearly-menu-item" disabled>没有年度数据</button>';
+            return;
+          }
+          menu.innerHTML = rows.map(function (row) {
+            return '<button type="button" class="yearly-menu-item" role="menuitem" data-year="' +
+              escHtml(row.label) + '">' + escHtml(row.label) + ' 年</button>';
+          }).join("");
+          menu.querySelectorAll(".yearly-menu-item[data-year]").forEach(function (item) {
+            item.addEventListener("click", function () { openYearlyReport(item.dataset.year); });
+          });
+        }
+        function toggleYearlyMenu() {
+          var menu = $("yearly-menu");
+          var btn = $("page-toggle-yearly");
+          if (!menu) return;
+          if (!menu.classList.contains("hidden")) { closeYearlyMenu(); return; }
+          if (!getSession()) { askLogin(); return; }
+          hideError();
+          var mcPanel = $("monthly-count-result");
+          if (mcPanel) mcPanel.classList.add("hidden");
+          menu.classList.remove("hidden");
+          if (btn) btn.setAttribute("aria-expanded", "true");
+          if (yearlyData) { renderYearlyMenu(); return; }
+          if (state.reportData && state.reportData.yearly && state.reportData.yearly.rows) {
+            yearlyData = state.reportData.yearly;
+            renderYearlyMenu();
+            return;
+          }
+          menu.innerHTML = '<button type="button" class="yearly-menu-item" disabled>正在加载年份…</button>';
+          if (yearlyLoading) return;
+          yearlyLoading = true;
+          var p = reportParams();
+          apiGet("report", { type: "yearly", start: p.start, end: p.end, sessionToken: p.sessionToken }).then(function (res) {
+            yearlyLoading = false;
+            if (!res || res.ok !== true) {
+              closeYearlyMenu();
+              handleAdminError(res, "历年年报加载失败");
+              return;
+            }
+            yearlyData = res;
+            state.reportData = Object.assign({}, state.reportData || {}, { yearly: res });
+            if (!menu.classList.contains("hidden")) renderYearlyMenu();
+          }).catch(function () {
+            yearlyLoading = false;
+            closeYearlyMenu();
+            showError("网络异常，历年年报没能加载出来，请重试。");
+          });
+        }
+        $("page-toggle-yearly").addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          toggleYearlyMenu();
+        });
+        document.addEventListener("click", function (ev) {
+          var menu = $("yearly-menu");
+          if (!menu || menu.classList.contains("hidden")) return;
+          if (!menu.contains(ev.target)) closeYearlyMenu();
+        });
+        document.addEventListener("keydown", function (ev) {
+          if (ev.key === "Escape") closeYearlyMenu();
         });
         /* v148：月预约数下拉面板——点按钮弹出（再点收起；切页面也收起），面板绝对定位在切换栏下方，不占位、不推页面；
            fetch 逻辑（调 monthlyCount、带 sessionToken、成功/失败文案）与 v146 一字不动，只改结果写到下拉面板里。 */
@@ -2343,6 +2440,7 @@
           });
         }
         function toggleMonthlyCount() {
+          closeYearlyMenu();
           var panel = $("monthly-count-result");
           if (panel && !panel.classList.contains("hidden")) { panel.classList.add("hidden"); return; }
           fetchMonthlyCount();
@@ -17370,43 +17468,91 @@
           setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
         }
 
-        /* 2026-12-17：历年年度报表直达——已有年度表直接滚过去；没有则只拉 yearly 一张表渲染并滚动到表位。
-           年度对比不按日期范围筛（后端忽略 start/end）；CSV 复用现有 wireReportSection。 */
-        function loadYearlyOnly() {
-          if (!getSession()) { askLogin(); return; }
-          hideError();
-          var existing = $("report-sec-yearly");
-          if (existing && state.reportData && state.reportData.yearly) {
-            existing.scrollIntoView({ behavior: "smooth", block: "start" });
-            return;
+        /* 2026-12-17：单年年报——下拉点年份后出独立卡（不进统计分析）；指标口径与年度对比表同一行数据。
+           CSV 为「项目/数值」两列与页面一致；PDF 用英文标签（jsPDF 标准字体印不了中文，同病历 PDF 口径）。 */
+        function yearlyMetrics(row) {
+          function pct(v) { return v == null ? "—" : (v * 100).toFixed(1) + "%"; }
+          function m2(n) { return Number(n || 0).toFixed(2); } /* CSV 用原始数值，不带 $ */
+          return [
+            ["收入", fmtMoney(row.revenue), "Revenue", fmtMoney(row.revenue), m2(row.revenue)],
+            ["HST", fmtMoney(row.hst), "HST", fmtMoney(row.hst), m2(row.hst)],
+            ["预约数", String(row.appointments), "Appointments", String(row.appointments), row.appointments],
+            ["到诊", String(row.attended), "Attended", String(row.attended), row.attended],
+            ["取消", String(row.cancelled), "Cancelled", String(row.cancelled), row.cancelled],
+            ["爽约", String(row.noShow), "No-shows", String(row.noShow), row.noShow],
+            ["到诊率", pct(row.attendRate), "Attendance rate", pct(row.attendRate), pct(row.attendRate)],
+            ["收款合计", fmtMoney(row.paymentsTotal), "Total payments", fmtMoney(row.paymentsTotal), m2(row.paymentsTotal)],
+            ["礼品卡兑换", fmtMoney(row.redemptions), "Gift card redemptions", fmtMoney(row.redemptions), m2(row.redemptions)],
+            ["坏账", fmtMoney(row.writeOffs), "Write-offs", fmtMoney(row.writeOffs), m2(row.writeOffs)],
+            ["平均每到诊收入", fmtMoney(row.avgPerAttended), "Average revenue per attended visit", fmtMoney(row.avgPerAttended), m2(row.avgPerAttended)],
+            ["收入同比", pct(row.revGrowth), "Revenue growth (YoY)", pct(row.revGrowth), row.revGrowth == null ? "" : pct(row.revGrowth)],
+            ["预约同比", pct(row.apptGrowth), "Appointments growth (YoY)", pct(row.apptGrowth), row.apptGrowth == null ? "" : pct(row.apptGrowth)]
+          ];
+        }
+        function openYearlyReport(year) {
+          var rows = (yearlyData && yearlyData.rows) || [];
+          var row = rows.find(function (r) { return String(r.label) === String(year); });
+          closeYearlyMenu();
+          if (!row) { showError("没有 " + year + " 年的年报数据，请重试。"); return; }
+          yearlySelected = row;
+          $("yearly-report-title").textContent = row.label + " 年年报";
+          var h = '<table class="report-table"><thead><tr><th>项目</th><th class="num">数值</th></tr></thead><tbody>';
+          yearlyMetrics(row).forEach(function (m) {
+            h += "<tr><td>" + escHtml(m[0]) + '</td><td class="num">' + escHtml(m[1]) + "</td></tr>";
+          });
+          h += "</tbody></table>";
+          if (yearlyData && yearlyData.note) h += '<p class="report-note">' + escHtml(yearlyData.note) + "</p>";
+          if (String(row.label) === "2026") {
+            h += '<p class="report-note">2026 年行只含 1 月 1 日至 12 月 2 日的历史数据 + 之后的新系统预约；到诊/爽约两栏不含 12 月 2 日之后的部分。2026 年同比仅供参考。</p>';
           }
-          var btn = $("page-toggle-yearly");
+          $("yearly-report-body").innerHTML = h;
+          setPage("yearly");
+          var card = $("yearly-report-card");
+          if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        function downloadYearlyCsv() {
+          if (!yearlySelected) return;
+          var row = yearlySelected;
+          var rows = [["年份", row.label]].concat(yearlyMetrics(row).map(function (m) { return [m[0], m[4]]; }));
+          downloadCsv("yearly-" + row.label + ".csv", ["项目", "数值"], rows);
+        }
+        function downloadYearlyPdf() {
+          if (!yearlySelected) return;
+          var row = yearlySelected;
+          var btn = $("yearly-download-pdf");
           if (btn) btn.disabled = true;
-          $("report-status").textContent = "正在加载历年年度报表…";
-          $("report-results").innerHTML = '<p class="report-note">正在加载历年年度报表…</p>';
-          var p = reportParams();
-          apiGet("report", { type: "yearly", start: p.start, end: p.end, sessionToken: p.sessionToken }).then(function (res) {
-            if (btn) btn.disabled = false;
-            if (!res || res.ok !== true) {
-              $("report-status").textContent = "";
-              $("report-results").innerHTML = "";
-              handleAdminError(res, "历年年度报表加载失败");
-              return;
+          loadJsPdf().then(function () {
+            var doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter", compress: true });
+            var x = 54, y = 64, right = 612 - 54;
+            doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.setTextColor(34, 34, 34);
+            doc.text(notePdfSanitize(row.label + " Annual Report"), x, y); y += 22;
+            doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.setTextColor(85, 85, 85);
+            doc.text("Harmony TCM Wellness", x, y); y += 26;
+            doc.setDrawColor(153, 153, 153); doc.setLineWidth(0.75); doc.line(x, y, right, y); y += 22;
+            yearlyMetrics(row).forEach(function (m) {
+              doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.setTextColor(34, 34, 34);
+              doc.text(notePdfSanitize(m[2]), x, y);
+              doc.setFont("helvetica", "bold");
+              doc.text(notePdfSanitize(m[3]), right, y, { align: "right" });
+              y += 20;
+              doc.setDrawColor(220, 220, 220); doc.setLineWidth(0.5); doc.line(x, y - 6, right, y - 6);
+            });
+            if (String(row.label) === "2026") {
+              y += 12;
+              doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(85, 85, 85);
+              doc.splitTextToSize("Note: 2026 includes historical data from Jan 1 to Dec 2 plus new-system bookings after that; attended/no-show figures exclude the period after Dec 2. Year-over-year figures for 2026 are for reference only.", right - x)
+                .forEach(function (ln) { doc.text(ln, x, y); y += 13; });
             }
-            state.reportData = Object.assign({}, state.reportData || {}, { yearly: res });
-            var box = $("report-results");
-            box.innerHTML = renderYearly(res);
-            wireReportSection(box);
-            $("report-status").textContent = "历年年度报表（年度对比，不按日期范围筛）";
-            var sec = $("report-sec-yearly");
-            if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
-          }).catch(function () {
+            doc.save("yearly-" + row.label + ".pdf");
             if (btn) btn.disabled = false;
-            $("report-status").textContent = "";
-            $("report-results").innerHTML = "";
-            showError("网络异常，历年年度报表没能加载出来，请重试。");
+          }).catch(function (e) {
+            if (btn) btn.disabled = false;
+            showError("PDF 下载失败：" + (e && e.message ? e.message : "请检查网络后重试"));
           });
         }
+        $("yearly-download-csv").addEventListener("click", downloadYearlyCsv);
+        $("yearly-download-pdf").addEventListener("click", downloadYearlyPdf);
+        $("yearly-report-close").addEventListener("click", function () { setPage("appt"); });
         function loadReport() {
           yearlyShortcut = false;
           if (!getSession()) { askLogin(); return; }
