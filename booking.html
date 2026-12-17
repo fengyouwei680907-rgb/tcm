@@ -1094,7 +1094,7 @@
            键带版本号，格式一变旧缓存即丢弃；读写全包 try/catch，localStorage 不可用时
            静默走网络（fail-open）。v142：dates 回包带 hours（后端 handleDates_ 追加），
            旧缓存无 hours 时预告版时间表画不出、自动退回原有流程。 */
-        var CACHE_VERSION = "v150"; /* 2026-12-15 London 周二/三/四 20 分钟档、周日 30 分钟档（待确认未部署），清旧 slots 缓存 */
+        var CACHE_VERSION = "v151"; /* 2026-12-17 slots 缓存改先画后后台重拉校准，清旧缓存（营业时间延长后旧时段卡住、刷新也不变） */
         var DATES_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
         var DATES_CACHE_PREFIX = "hmtcm-booking-" + CACHE_VERSION + ":dates:";
         var LAST_CLINIC_KEY = "hmtcm-booking-" + CACHE_VERSION + ":last-clinic";
@@ -1378,8 +1378,9 @@
            否则旧时段会在新结果到来前短暂可点。 */
         var slotRequestSeq = 0;
         /* v76 slots 预取 + 缓存（预约页提速）：点日期/换服务时先查缓存——
-           5 分钟内的新鲜缓存直接渲染（秒出，不发请求）；缓存过期也先渲染旧的顶着、
-           再后台悄悄重拉一次；没缓存走现有流程。config 拉回来、默认诊所/医生定下来后，
+           5 分钟内的新鲜缓存直接渲染（秒出），同时后台重拉一次校准（v151：
+           营业时间延长/有人取消后，旧缓存不能卡满 5 分钟、刷新也清不掉）；
+           缓存过期走 loading 等服务器回包（2026-12-14 用户定）；没缓存走现有流程。config 拉回来、默认诊所/医生定下来后，
            后台逐个预取未来 7 天（今天起、不含休息日）两个默认服务
            （初诊首项、复诊首项）的 slots；v140：最近一天的 2 个服务并行先发，
            其余每次间隔一小会、不并发冲后端；预取失败静默跳过。
@@ -1691,9 +1692,11 @@
             }
           }
           apiGetDeduped("slots", params).then(function (res) {
-            if (seq !== slotRequestSeq) return;
             if (!res || res.ok !== true) { failOpen(); return; }
+            /* v151：就算用户已切走（seq 过期）也写缓存——切回来时是校准过的；
+               只有仍停在这一组时才重渲染，不盖掉当前画面。 */
             writeSlotCacheEntry(key, { at: Date.now(), res: res });
+            if (seq !== slotRequestSeq) return;
             if (params.clinic === state.clinic && params.doctor === state.doctor &&
                 params.date === state.dateISO && params.service === state.service) {
               renderSlots(res, true);
@@ -1721,8 +1724,12 @@
           }
           var params = { doctor: state.doctor, clinic: state.clinic, service: state.service, date: state.dateISO };
           if (cached && Date.now() - cached.at <= SLOT_CACHE_TTL) {
-            /* 缓存新鲜（5 分钟内）：直接渲染，不发请求；v175预览：新鲜缓存算已确认 */
+            /* 缓存新鲜（5 分钟内）：先直接渲染秒出；v151 再后台重拉一次校准——
+               营业时间刚延长/时段刚释放时旧缓存会把新时段藏掉（2026-12-17 实测：
+               评估+针灸只到 17:20 全满，服务器实际 17:40/18:00 可约，刷新仍是旧缓存，
+               因预取只刷默认服务、非默认服务缓存没人校准）。重拉与预取/连点同参去重。 */
             renderSlots(cached.res, true);
+            refreshSlotsInBackground(params, key, seq);
             return;
           }
           /* 2026-12-14 用户定：选日期后时间筛选完再显示——过期缓存/预告版都不先画，
