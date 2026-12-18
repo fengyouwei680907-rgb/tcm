@@ -2060,7 +2060,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v179";
+        var APP_VERSION = "v180";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -19027,6 +19027,12 @@
             btn.disabled = false;
             btn.textContent = "发送群发邮件";
             if (!res || res.ok !== true) {
+              /* 2026-12-18 第四批：已有群发在后台分批续发时后端拦截，友好提示不算失败 */
+              if (res && res.error === "bulk_mail_in_progress") {
+                okEl.textContent = "上一批群发还在后台续发中（已发 " + (res.sent || 0) + " 封，剩余 " + (res.pending || 0) + " 封），发完后才能再发新的一批。";
+                okEl.classList.add("show");
+                return;
+              }
               handleAdminError(res, "群发失败");
               return;
             }
@@ -19035,6 +19041,7 @@
               "名单共 " + res.total + " 人，实际收件 " + res.unique + " 封，跳过 " + res.skipped + " 人。",
               "已发 " + res.sent + " 封，失败 " + res.failed + " 封。"
             ];
+            if (!res.dryRun && res.pending > 0) lines.push("剩余 " + res.pending + " 封后台自动分批续发，不用守着。"); /* 2026-12-18 第四批：群发分批续发提示 */
             var summary = bulkFilterSummary(filters); /* v102：回显筛选，让管理员确认发给了哪群人 */
             if (summary) lines.splice(1, 0, "筛选：" + summary + "。");
             if (res.errors && res.errors.length) {
