@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Privacy Policy 隱私政策 — Harmony TCM Wellness</title>
+<title>Privacy Policy — Harmony TCM Wellness</title>
 <meta name="description" content="How Harmony TCM Wellness collects, uses and protects your personal health information — online assessment answers, tongue photos, imaging and lab reports — under Ontario's Personal Health Information Protection Act (PHIPA).">
 <link rel="canonical" href="https://www.harmonytcmwellness.com/privacy.html">
 <style>
@@ -45,7 +45,7 @@ html[lang="zh-Hant"] .en { display: none; }
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">Harmony TCM Wellness</a>
-  <button id="langToggle" type="button">繁體中文</button>
+  <button id="langToggle" type="button">Chinese</button>
 </header>
 <main class="wrap">
   <p class="crumb"><a href="index.html"><span class="en">&larr; Back to Harmony TCM Wellness</span><span class="zh">&larr; 回到 Harmony TCM Wellness</span></a></p>
@@ -119,7 +119,7 @@ html[lang="zh-Hant"] .en { display: none; }
     var zhs = document.querySelectorAll('.zh');
     for (var j = 0; j < zhs.length; j++) zhs[j].style.display = isZh ? '' : 'none';
     var btn = document.getElementById('langToggle');
-    if (btn) btn.textContent = isZh ? 'English' : '繁體中文';
+    if (btn) btn.textContent = isZh ? 'English' : 'Chinese';
     try { localStorage.setItem(KEY, lang); } catch (e) {}
   }
   var saved = null;

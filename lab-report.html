@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>A Normal Lab Report 一張正常的化驗單 — Harmony TCM Wellness</title>
+<title>A Normal Lab Report — Harmony TCM Wellness</title>
 <meta name="description" content="A Normal Lab Report — a traditional Chinese medicine case story about normal lab results and liver qi stagnation. General information from Harmony TCM Wellness, not a diagnosis or treatment recommendation.">
 <link rel="canonical" href="https://www.harmonytcmwellness.com/lab-report.html">
 <style>
@@ -45,7 +45,7 @@ html[lang="zh-Hant"] .en { display: none; }
 <body>
 <header class="topbar">
   <a class="brand" href="index.html">Harmony TCM Wellness</a>
-  <button id="langToggle" type="button">繁體中文</button>
+  <button id="langToggle" type="button">Chinese</button>
 </header>
 <main class="wrap">
   <p class="crumb"><a href="learn.html"><span class="en">&larr; Back to Learn About TCM</span><span class="zh">&larr; 回到中醫科普</span></a></p>
@@ -111,7 +111,7 @@ var I18N = {
       if (dict[k] !== undefined) els[i].innerHTML = dict[k];
     }
     var btn = document.getElementById('langToggle');
-    if (btn) btn.textContent = isZh ? 'English' : '繁體中文';
+    if (btn) btn.textContent = isZh ? 'English' : 'Chinese';
     try { localStorage.setItem(KEY, lang); } catch (e) {}
   }
   var saved = null;
