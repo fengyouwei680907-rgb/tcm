@@ -495,6 +495,7 @@
       .practitioner h2 { margin: 0 0 4px; font-size: 24px; }
       .practitioner .creds { color: var(--blue); font-weight: 600; font-size: 14.5px; margin: 0 0 12px; }
       .practitioner p { color: var(--ink-soft); margin: 0 0 12px; }
+      .practitioner figure.practitioner-photo { width: min(38%, 360px); margin: 6px 24px 14px 0; }
       .locs { display: grid; gap: 8px; font-size: 15px; margin-top: 4px; }
       .locs div { display: flex; gap: 10px; }
       .locs .city { font-weight: 700; min-width: 74px; }
@@ -552,6 +553,7 @@
         .cols { grid-template-columns: 1fr; }
         .services { grid-template-columns: 1fr; }
         .practitioner figure { float: none; width: 100%; margin: 0 0 16px; }
+        .practitioner figure.practitioner-photo { float: none; width: min(100%, 420px); margin: 0 auto 16px; }
         .q-card { padding: 24px 20px 20px; }
         .result-hero { padding: 26px 22px; }
         .seal { width: 50px; height: 50px; font-size: 24px; top: 20px; right: 20px; }
@@ -817,6 +819,9 @@
         <div class="card">
           <h2 data-i18n="t159">About your practitioner</h2>
           <p class="creds" data-i18n="t160">Youwei Feng — Registered Traditional Chinese Medicine Practitioner &amp; Registered Acupuncturist, Ontario, Canada</p>
+          <figure class="practitioner-photo">
+            <img src="youwei-feng-practitioner.jpg" alt="Youwei Feng, Registered Traditional Chinese Medicine Practitioner and Registered Acupuncturist" width="900" height="900" loading="lazy" decoding="async">
+          </figure>
           <p data-i18n="t161">
             Before practising in Canada, Youwei Feng spent over 30 years as a Chief Physician <span class="zh">（主任醫師）</span> at a
             Grade-A tertiary <span class="zh">（三甲）</span> hospital in China, with deep clinical and theoretical expertise in both
