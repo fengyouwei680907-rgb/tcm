@@ -2060,7 +2060,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v178";
+        var APP_VERSION = "v179";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -3353,7 +3353,11 @@
            本地变更之前、读的是旧表），直接丢弃（返回 null，调用方静默跳过），不再把本地新值
            冲回旧值。重试沿用发出时的同一代际。 */
         var adminGen_ = 0;
-        function bumpAdminGen_() { adminGen_++; }
+        /* 2026-12-18 大改：代际拆分——adminGen_ 只管 admin 拉取，detailGen_ 只管 patientDetail。
+           本地变更 bumpAdminGen_ 两边一起加（旧 admin/旧 detail 回包都丢弃）；
+           refreshAdminData 只加 adminGen_，不再作废在途 patientDetail 引发补发。 */
+        var detailGen_ = 0;
+        function bumpAdminGen_() { adminGen_++; detailGen_++; }
         /* v161：切日期竞态守卫——拉取发出时记下请求日期与视图，参数也按发出时
            的日期组装（重试沿用同一请求日期）；回包落地时当前 admin-date/apptView
            已变，说明用户已切到别的天（新的 loadAdmin 正在飞），旧回包直接丢弃
@@ -3425,10 +3429,21 @@
         }
         /* v36：操作后轻量刷新——不清空三个视图、不显示“正在加载…”、不丢滚动位置与展开状态；
            只重拉一次 admin 数据（参考数据一律不碰） */
+        /* 2026-12-18 大改：在途合并——同一时间只发一发 refreshAdminData，
+           在途期间再调只记 queued，当前发落地后补发一发（后到合并，不叠发）。 */
+        var refreshAdminInFlight_ = false;
+        var refreshAdminQueued_ = false;
         function refreshAdminData() {
           if (!getSession()) { askLogin(); return; }
-          bumpAdminGen_(); /* v101-fix4：本次刷新发出后，之前发出的 admin 回包一律过期 */
+          if (refreshAdminInFlight_) { refreshAdminQueued_ = true; return; }
+          refreshAdminInFlight_ = true;
+          adminGen_++; /* v101-fix4：本次刷新发出后，之前发出的 admin 回包一律过期（只加 adminGen_，不作废在途 patientDetail） */
+          function refreshDone_() {
+            refreshAdminInFlight_ = false;
+            if (refreshAdminQueued_) { refreshAdminQueued_ = false; refreshAdminData(); }
+          }
           adminFetchWithRetry_().then(function (res) {
+            refreshDone_();
             if (!res) return; /* v101-fix4：过期回包，静默丢弃 */
             if (res.ok !== true) {
               handleAdminError(res, "加载预约列表失败");
@@ -3439,8 +3454,16 @@
                （病人资料/合计区只读它），再重渲染面板；回包前乐观更新已先改过这里，两处口径一致。 */
             syncPanelPayFromAdmin_();
           }).catch(function () {
+            refreshDone_();
             showError("网络异常，预约列表没能加载出来，请刷新重试。");
           });
+        }
+        /* 2026-12-18 大改：只重画预约列表/日历/周视图（不重建统一页详情，
+           本地 patch 后更新列表徽章/色块用，详情区正在看的内容不被打断）。 */
+        function renderApptViewOnly_() {
+          if (apptView === "cal") renderCalendar();
+          else if (apptView === "week") renderWeek();
+          else renderBookings();
         }
         /* v123③：切日期时第三步调取预约规则（按周营业时间 + 按日营业时间），供日历底纹与代约时段用；
            登录那次 loadAdmin 回来时规则还没拉过（init 的 loadHours/loadDayHours 在 authStatus 回来后才调），
@@ -4047,7 +4070,7 @@
            修正（被约/封时段/满房变灰）。点“确认预约”才调现有 adminBook（idempotencyKey/notify/policyAgreed 口径与
            代约表单一致），成功后沿用 optimisticAdminBook_ 乐观插单 + refreshAdminData 确认。
            块状态放 qbState_，renderUnifiedDetail 每次重建 DOM 都按它恢复（日期/服务/已选/提示不丢）。 */
-        var qbState_ = { key: "", date: "", service: "", serviceSet: false, type: "", typeSource: "appointments", typeFetched: false,
+        var qbState_ = { key: "", date: "", service: "", serviceSet: false, type: "", typeSource: "appointments", typeFetched: false, activated: false, /* 2026-12-18 大改：快速预约区首次交互（点/聚焦/改日期服务）才拉 slots 与 patientType */
           notify: true, policyAgreed: true,
           fetchedFor: "", slotsSeq: 0, slotsByClinic: {}, slotsListByClinic: {}, slotsLoading: false, slotsReadyFor: "", slotsError: false, booked: {}, selected: null, pending: null, lastBooked: null, hint: "", err: "" };
         function qbCanUse_() { return state.role === "管理者" || state.role === "前台"; }
@@ -4259,6 +4282,14 @@
             el.appendChild(r);
             return;
           }
+          /* 2026-12-18 大改：还没点开快速预约区不拉 slots，时间区先给提示（点区内任意处即加载）。 */
+          if (!qbState_.activated) {
+            var hintLd = document.createElement("p");
+            hintLd.className = "empty";
+            hintLd.textContent = "点击快速预约区加载可用时间。";
+            el.appendChild(hintLd);
+            return;
+          }
           /* 2026-12-14 用户定：slots 筛选回来前不显示时间，只显示 loading（换日期/服务先清旧时间）。 */
           if (qbState_.slotsLoading || qbState_.slotsReadyFor !== date + "|" + service) {
             var ld = document.createElement("p");
@@ -4421,6 +4452,7 @@
               qbInsertHistory_(res, form);
               patientDetailCacheEvict(p.email, p.phone, p.name);
               refreshPatientPanel();
+              /* 2026-12-18 大改保留刷新：新单表单打勾（收费授权自动写入/既往表单状态）本地乐观行没有，靠回包补齐。 */
               refreshAdminData();
               qbFetchSlots_();
               qbRenderTimes_();
@@ -4464,6 +4496,7 @@
             qbState_.typeSource = "appointments";
             qbState_.service = qbDefaultService_(qbState_.type);
             qbState_.typeFetched = false;
+            qbState_.activated = false; /* 2026-12-18 大改：换病人后快速预约重新懒加载 */
             qbState_.fetchedFor = "";
             /* slotsSeq 不重置：重置后旧病人的在途回包 seq 与新请求撞号，会覆盖新病人的时间表。 */
             qbState_.slotsByClinic = {}; qbState_.slotsListByClinic = {};
@@ -4504,6 +4537,7 @@
           dateIn.setAttribute("aria-label", "选择日期");
           dateIn.addEventListener("change", function () {
             if (!dateIn.value) return;
+            qbState_.activated = true; /* 2026-12-18 大改：改日期即点开快速预约 */
             qbState_.date = dateIn.value;
             qbState_.slotsByClinic = {}; qbState_.slotsListByClinic = {};
             qbState_.selected = null; /* 日期换了，之前选的时间作废 */
@@ -4523,6 +4557,7 @@
           });
           svcSel.value = qbState_.service;
           svcSel.addEventListener("change", function () {
+            qbState_.activated = true; /* 2026-12-18 大改：改服务即点开快速预约 */
             qbState_.service = svcSel.value;
             qbState_.serviceSet = true;
             qbState_.slotsByClinic = {}; qbState_.slotsListByClinic = {};
@@ -4566,13 +4601,31 @@
           qbRenderTimes_(times);
           qbRenderConfirm_(confirm);
           qbRenderMsg_(msg);
-          /* 修正：日期/服务就位后拉 slots（同病人+日期+服务只拉一次，重渲染不重复拉）。 */
-          var fetchedFor = qbState_.key + "|" + qbState_.date + "|" + qbState_.service;
-          if (qbState_.fetchedFor !== fetchedFor) {
-            qbState_.fetchedFor = fetchedFor;
-            qbFetchSlots_();
+          /* 2026-12-18 大改：快速预约懒加载——打开病人不拉 slots×2 与 patientType
+             （patientType 只定快速预约默认服务、不是首屏徽章，一并懒加载；
+             默认服务先按预约记录就地推断）。首次点/聚焦区内才激活拉取。 */
+          function qbActivate_() {
+            if (qbState_.activated) return;
+            qbState_.activated = true;
+            var fetchedFor2 = qbState_.key + "|" + qbState_.date + "|" + qbState_.service;
+            if (qbState_.fetchedFor !== fetchedFor2) {
+              qbState_.fetchedFor = fetchedFor2;
+              qbFetchSlots_();
+            }
+            qbConfirmType_();
+            qbRenderTimes_();
           }
-          qbConfirmType_();
+          wrap.addEventListener("pointerdown", qbActivate_);
+          wrap.addEventListener("focusin", qbActivate_);
+          if (qbState_.activated) {
+            /* 修正：日期/服务就位后拉 slots（同病人+日期+服务只拉一次，重渲染不重复拉）。 */
+            var fetchedFor = qbState_.key + "|" + qbState_.date + "|" + qbState_.service;
+            if (qbState_.fetchedFor !== fetchedFor) {
+              qbState_.fetchedFor = fetchedFor;
+              qbFetchSlots_();
+            }
+            qbConfirmType_();
+          }
           return wrap;
         }
         function renderUnifiedDetail() {
@@ -4647,6 +4700,8 @@
         /* v165：病历区预览 + 预约记录段缓存（保存/定稿/改回编辑后清掉对应条目） */
         var unifiedNotePreviewCache = {};
         var unifiedNotesListCache = {};
+        var unifiedNotesListInFlight_ = {}; /* 2026-12-18 大改：listNotes 在途合并，竞态重渲染不重复发 */
+        var unifiedNotePreviewInFlight_ = {}; /* 2026-12-18 大改：病历预览在途合并 */
         /* 2026-12-18 第三批：getNote 共享缓存+在途合并——详情区治疗记录只需 note.treatmentNotes，
            与预览缓存（{note, consent}）字段一致、可直接复用；但详情先拉到时只有治疗记录、
            没有 consent，写进预览缓存会让预览跳过 noteDraft 丢授权摘要，故详情另存一份
@@ -4729,6 +4784,9 @@
             });
             el.appendChild(nb);
           }
+          /* 2026-12-18 大改：病历区没点开不拉 listNotes/getNote/noteDraft，
+             只画标题/状态/编辑按钮；点开病历区（setUnifiedSection）才拉预览与记录段。 */
+          if (!unifiedOpenedSections_.note) return;
           /* v165：病历只读预览（含四授权摘要）+ 预约记录段 */
           var preview = document.createElement("div");
           preview.id = "unified-note-preview";
@@ -4771,12 +4829,18 @@
           var cached = unifiedNotesListCache[key];
           if (cached) { paint(cached); return; }
           paint({});
-          apiGet("listNotes", { name: b.name || "", email: b.email || patientPanel.email || "", sessionToken: getSession() }).then(function (res) {
-            var byId = {};
-            ((res && res.ok === true && res.notes) || []).forEach(function (n) { byId[n.bookingId] = n; });
-            unifiedNotesListCache[key] = byId;
-            if (hist.isConnected) paint(byId);
-          }).catch(function () { /* 治疗记录摘要拉不到不挡预约记录段 */ });
+          if (!unifiedNotesListInFlight_[key]) {
+            unifiedNotesListInFlight_[key] = apiGet("listNotes", { name: b.name || "", email: b.email || patientPanel.email || "", sessionToken: getSession() }).then(function (res) {
+              delete unifiedNotesListInFlight_[key];
+              var byId = {};
+              ((res && res.ok === true && res.notes) || []).forEach(function (n) { byId[n.bookingId] = n; });
+              unifiedNotesListCache[key] = byId;
+              return byId;
+            }).catch(function () { delete unifiedNotesListInFlight_[key]; return null; /* 治疗记录摘要拉不到不挡预约记录段 */ });
+          }
+          unifiedNotesListInFlight_[key].then(function (byId) {
+            if (byId && hist.isConnected) paint(byId);
+          });
         }
         function fillUnifiedNotePreview_(preview, b, stEl) {
           var bookingId = b.bookingId || b.id || "";
@@ -4824,14 +4888,23 @@
           var cached = unifiedNotePreviewCache[bookingId];
           if (cached) { paint(cached); return; }
           preview.textContent = "正在加载病历预览…";
-          fetchNoteOnce_(bookingId).then(function (note) { /* 2026-12-18 第三批：与详情区共用在途 getNote */
-            var data = { note: note || null, consent: "" };
-            return apiGet("noteDraft", { bookingId: bookingId, sessionToken: getSession() }).then(function (dr) {
+          /* 2026-12-18 大改：getNote 与 noteDraft 互不依赖，并行发（原串行）；
+             同单在途合并，竞态重渲染不重复发。 */
+          if (!unifiedNotePreviewInFlight_[bookingId]) {
+            unifiedNotePreviewInFlight_[bookingId] = Promise.all([
+              fetchNoteOnce_(bookingId).catch(function () { return null; }),
+              apiGet("noteDraft", { bookingId: bookingId, sessionToken: getSession() }).catch(function () { return null; })
+            ]).then(function (pair) {
+              delete unifiedNotePreviewInFlight_[bookingId];
+              var data = { note: pair[0] || null, consent: "" };
+              var dr = pair[1];
               if (dr && dr.ok === true && dr.draft) data.consent = dr.draft.consent || "";
               unifiedNotePreviewCache[bookingId] = data;
-              paint(data);
-            }).catch(function () { unifiedNotePreviewCache[bookingId] = data; paint(data); });
-          }).catch(function () { if (preview.isConnected) preview.textContent = ""; });
+              return data;
+            });
+          }
+          unifiedNotePreviewInFlight_[bookingId].then(function (data) { paint(data); })
+            .catch(function () { if (preview.isConnected) preview.textContent = ""; });
         }
         function renderUnifiedBilling() {
           var el = $("unified-billing");
@@ -5040,6 +5113,7 @@
            送达回执提示均照搬）；点开该区时才拉（lazy-load），按病人身份缓存；权限与
            邮件记录一致（管理者+前台，canDo("smsLog")；医生看不到时按钮藏掉、不拉数据）。 */
         var unifiedSmsRows = null, unifiedSmsTotal = 0, unifiedSmsFor = "";
+        var unifiedSmsLoadingFor = ""; /* 2026-12-18 大改：短信记录在途守卫，竞态重渲染不重复发 */
         function renderUnifiedSmsLog() {
           var el = $("unified-sms");
           if (!el) return;
@@ -5072,12 +5146,16 @@
           }
           if (unifiedSmsFor === myKey && unifiedSmsRows) { renderUnifiedSmsLogRows(box, unifiedSmsRows, unifiedSmsTotal, myName); return; }
           box.innerHTML = '<p class="empty">正在查…</p>';
+          if (unifiedSmsLoadingFor === myKey) return; /* 已在拉，等等 */
+          unifiedSmsLoadingFor = myKey;
           apiGet("smsLog", { q: myPhone || myEmail, limit: 50, sessionToken: getSession() }) /* 2026-12-18：100→50，只看最新 */.then(function (res) {
+            unifiedSmsLoadingFor = "";
             if (patientCacheKey((patientPanel.data && patientPanel.data.patient || {}).email || patientPanel.email, (patientPanel.data && patientPanel.data.patient || {}).phone || patientPanel.phone, (patientPanel.data && patientPanel.data.patient || {}).name || patientPanel.name) !== myKey) return; /* v112：病人已换人，丢弃旧响应 */
             if (!res || res.ok !== true) { box.innerHTML = '<p class="empty">加载失败，请重试。</p>'; return; }
             unifiedSmsRows = res.rows || []; unifiedSmsTotal = res.total || 0; unifiedSmsFor = myKey;
             renderUnifiedSmsLogRows(box, unifiedSmsRows, unifiedSmsTotal, myName);
           }).catch(function () {
+            unifiedSmsLoadingFor = "";
             if (patientCacheKey((patientPanel.data && patientPanel.data.patient || {}).email || patientPanel.email, (patientPanel.data && patientPanel.data.patient || {}).phone || patientPanel.phone, (patientPanel.data && patientPanel.data.patient || {}).name || patientPanel.name) !== myKey) return; /* v112 */
             box.innerHTML = '<p class="empty">网络异常，短信记录没能加载出来，请刷新重试。</p>';
           });
@@ -5502,6 +5580,7 @@
           });
           if (key === "email") renderUnifiedEmailLog(); /* 2026-12-18：懒加载触发 */
           if (key === "sms") renderUnifiedSmsLog();
+          if (key === "note") renderUnifiedNote(); /* 2026-12-18 大改：点开病历区才拉预览/记录段 */
         }
         function renderCalendar() {
           var cal = $("appt-cal");
@@ -6242,6 +6321,7 @@
             if (res && res.ok === true) {
               $("wb-ok").classList.add("show");
               lastRulesRefreshAt = 0; /* 2026-12-18 第三批：封时段保存后失效规则去重，下次切日期重拉营业规则 */
+              /* 2026-12-18 大改保留刷新：新建/改封时段的行号（row）由后端生成，解除/改时间靠它，本地造不出。 */
               refreshAdminData();
               setTimeout(closeWeekBlock, 800);
             } else if (res && (isSessionError(res) || res.error === "forbidden")) {
@@ -6668,6 +6748,7 @@
               }
               /* v101-fix3（漂移③）：先乐观插单、名字立即出现，再全量刷新确认/纠正。 */
               optimisticAdminBook_(res, { clinic: $("ab-clinic").value, doctor: $("ab-doctor").value, date: $("ab-date").value, start: abStart, service: $("ab-service").value, name: name, phone: phone, email: email, complaint: $("ab-complaint").value });
+              /* 2026-12-18 大改保留刷新：新单表单打勾本地乐观行没有，靠回包补齐（同快速预约）。 */
               refreshAdminData();
               /* v158：有车程警告时不自动关闭（见上），工作人员看完警告再手动关。 */
               if (!(res.travelWarning && res.travelWarning.message)) setTimeout(closeAdminBook, 800);
@@ -7066,6 +7147,7 @@
           var ptPhone = String(pt.phone || "").trim();
           if (ptPhone) patientPanel.phone = ptPhone;
         }
+        var patientDetailInFlight_ = {}; /* 2026-12-18 大改：patientDetail 在途合并（同身份+同代际只发一发） */
         function refreshPatientPanel(opts) {
           var email = patientPanel.email;
           var phone = patientPanel.phone;
@@ -7083,12 +7165,16 @@
              refreshAdminData 等都会 bump），说明本回包读的是变更前的旧表，落地时
              丢弃（不 patch、不渲染、不写缓存），并补发一次新鲜拉取确认服务端状态。
              此前只有换人守卫，慢回包会在改约存完后把新时间冲回原时间、需改两次。 */
-          var detailGen = adminGen_;
+          var detailGen = detailGen_; /* 2026-12-18 大改：patientDetail 只认 detailGen_，refreshAdminData 不再作废它 */
+          var detailKey_ = [email, phone, name, detailGen].join("|");
+          if (patientDetailInFlight_[detailKey_]) return; /* 同一病人同代际已在拉，不重复发 */
+          patientDetailInFlight_[detailKey_] = true;
           apiGet("patientDetail", params).then(function (res) {
+            delete patientDetailInFlight_[detailKey_];
             /* v112：竞态守卫——连着点开两单时，先点的响应晚到不许盖掉后点的面板（线上 patientDetail 回来要 10–30 秒）；
                当前病人已换人（或已关页面）就直接丢弃，什么都不写、不渲染、不 patch。 */
             if (patientPanel.email !== email || patientPanel.phone !== phone || patientPanel.name !== name) return;
-            if (detailGen !== adminGen_) { refreshPatientPanel(opts); return; }
+            if (detailGen !== detailGen_) { refreshPatientPanel(opts); return; }
             if (!res || res.ok !== true) {
               if (silentOnError && patientPanel.data) return;
               $("pp-sub").textContent = "";
@@ -7112,8 +7198,9 @@
             patchBookingsFromPanel(res.appointments || []);
             renderCurrentView();
           }).catch(function () {
+            delete patientDetailInFlight_[detailKey_];
             if (patientPanel.email !== email || patientPanel.phone !== phone || patientPanel.name !== name) return; /* v112：竞态守卫——当前病人已换人时不写错误信息 */
-            if (detailGen !== adminGen_) { refreshPatientPanel(opts); return; } /* 2026-12-16：旧请求失败也不报错，补发新鲜拉取 */
+            if (detailGen !== detailGen_) { refreshPatientPanel(opts); return; } /* 2026-12-16：旧请求失败也不报错，补发新鲜拉取 */
             if (silentOnError && patientPanel.data) return;
             $("pp-sub").textContent = "";
             var err = document.createElement("p");
@@ -9500,9 +9587,8 @@
                 if (r.status != null) fields.status = r.status;
                 if (r.payStatus != null) fields.payStatus = r.payStatus;
                 applyReschedLocal_(b.bookingId || b.id, fields);
-                /* v101-fix4：改约成功后补发一次 refreshAdminData 确认服务端状态；它在入口加代际，
-                   之前在途的旧 admin 回包落地时会被守卫丢弃，不再把新时间冲回旧时间。 */
-                refreshAdminData();
+                /* 2026-12-18 大改：改约回包字段已本地 patch 全部副本（applyReschedLocal_ 带代际），
+                   不再补发 refreshAdminData 纯确认；另一台设备手动刷新才看到（用户已接受）。 */
                 saveBtn.textContent = "已保存";
                 setTimeout(rerenderAfterReschedLocal_, 600);
               } else if (r && r.error === "conflict") {
@@ -9636,9 +9722,7 @@
                 } else {
                   changePatientStickyWarn = null;
                 }
-                /* v101-fix4：换病人成功后补发一次 refreshAdminData 确认服务端状态（同改约；
-                   之前在途的旧 admin 回包落地时会被代际守卫丢弃，不再把新病人冲回旧病人）。 */
-                refreshAdminData();
+                /* 2026-12-18 大改：换病人已本地 patch（姓名/电话/邮箱+清表单状态），不再补发纯确认刷新。 */
                 setTimeout(rerenderAfterReschedLocal_, 2000);
               } else if (r && r.error === "same_patient") {
                 patShowWarn(["已经是这位病人，不用换。"]);
@@ -9799,7 +9883,8 @@
               }
               closeInlineEdit_();
               renderBookings();
-              refreshAdminData();
+              /* 2026-12-18 大改：行内改约回包已本地 patch，不再纯确认刷新；日历/周视图同步重画。 */
+              renderApptViewOnly_();
             } else if (r && r.error === "conflict") {
               ui.setBusy(false);
               var list = Array.isArray(r.conflictWith) ? r.conflictWith : [];
@@ -10049,7 +10134,8 @@
                   if (r.typeMismatch) msgs.push("注意：新病人新老类型与已订服务组不符。");
                   warn.textContent = msgs.join(" ");
                   warn.classList.remove("hidden");
-                  refreshAdminData();
+                  /* 2026-12-18 大改：行内换病人已本地 patch，不再纯确认刷新。 */
+                  renderApptViewOnly_();
                   setTimeout(function () { closeInlineEdit_(); renderBookings(); }, (r.receiptNameWarning || r.typeMismatch) ? 2500 : 800);
                 } else if (r && r.error === "same_patient") {
                   warn.textContent = "已经是这位病人，不用换。";
@@ -10830,7 +10916,9 @@
                     if (patientPanel.data) patientDetailCacheSet(patientPanel.email, patientPanel.data, patientPanel.phone, patientPanel.name);
                   }
                   bumpAdminGen_();
-                  refreshAdminData();
+                  /* 2026-12-18 大改：联系方式已本地 patch 全部副本，只重画列表/侧栏，不再纯确认刷新（详情区已保存提示不被打断）。 */
+                  renderApptViewOnly_();
+                  renderUnifiedSide();
                 } else {
                   bkContactMsg.textContent = "保存失败" + (res && res.error ? "：" + res.error : "，请再试一次。");
                 }
@@ -10989,7 +11077,13 @@
                 apiPost({ action: "markUnpaid", bookingId: b.bookingId, sessionToken: getSession() })
                   .then(function (res) {
                     delete paySubmitLock_[b.bookingId];
-                    if (res && res.ok === true) { delete detPayDraft_[b.bookingId || b.id || ""]; refreshAdminData(); }
+                    if (res && res.ok === true) {
+                      delete detPayDraft_[b.bookingId || b.id || ""];
+                      /* 2026-12-18 大改：撤销已付按回包/后端口径本地 patch（U/V/明细/中药清空），不再纯确认刷新。 */
+                      applyReschedLocal_(b.bookingId, { payStatus: res.payStatus || "未付", payMethod: "", payments: [], paidTotal: 0, herbAmount: 0, herbHst: 0 });
+                      renderPanelLocal_();
+                      renderCurrentView();
+                    }
                     else { undo.disabled = false; undo.textContent = "撤销已付"; handleAdminError(res, "撤销失败"); }
                   })
                   .catch(function () {
@@ -11263,7 +11357,7 @@
                       delete detPayDraft_[b.bookingId || b.id || ""];
                       renderPanelLocal_();
                       renderCurrentView();
-                      refreshAdminData();
+                      /* 2026-12-18 大改：收款回包已乐观 patch 全部副本，不再纯确认刷新；收据号由预取回填。 */
                       prefetchReceipt_(b.bookingId); /* 2026-12-18：后台预取收据，打印不用等校准 */
                     }
                     else { rollbackDetPay(); renderCurrentView(); mark.disabled = false; savePayBtn.disabled = false; btn.textContent = markText; handleAdminError(res, "付款保存失败，已恢复，请先刷新确认再重试"); }
@@ -11351,6 +11445,15 @@
                   feeChoiceLabel.textContent = action === "waive" ? "已豁免，收据已生成" : "invoice 已生成";
                   feeInvoiceBtn.classList.add("hidden"); feeWaiveBtn.classList.add("hidden");
                   feeMailBtn.classList.remove("hidden");
+                  /* 2026-12-18 大改：状态/取消费本地 patch，只重画列表与发票区，保住详情区“寄给病人”按钮，不再纯确认刷新。 */
+                  applyReschedLocal_(b.bookingId, {
+                    status: pendingFeeKind === "noshow" ? "未到诊" : "已取消",
+                    cancelFee: (res.cancelFee != null ? res.cancelFee : cancelFeeAmount_()),
+                    cancelFeeStatus: res.cancelFeeStatus || (action === "waive" ? "豁免" : "未收"),
+                    cancelType: res.cancelType || (pendingFeeKind === "noshow" ? "爽约" : b.cancelType)
+                  });
+                  renderApptViewOnly_();
+                  renderUnifiedBilling();
                   feeMailBtn.onclick = function () {
                     feeMailBtn.disabled = true; feeMailBtn.textContent = "寄送中…";
                     apiPost({ action: "emailCancelFeeDoc", bookingId: b.bookingId, sessionToken: getSession() })
@@ -11360,7 +11463,6 @@
                         if (!r2 || !r2.ok) handleAdminError(r2, "寄送失败");
                       }).catch(function () { feeMailBtn.disabled = false; feeMailBtn.textContent = "寄给病人"; showError("网络异常，寄送没有成功。"); });
                   };
-                  refreshAdminData();
                 } else {
                   feeInvoiceBtn.disabled = false; feeWaiveBtn.disabled = false;
                   feeChoiceLabel.textContent = feeChoiceLabelText_(pendingFeeKind);
@@ -11405,7 +11507,15 @@
               apiPost({ action: "adminCancel", bookingId: b.bookingId, sessionToken: getSession(), notify: udCancelNotify.cb.checked })
                 .then(function (res) {
                   if (res && res.ok === true) {
-                    refreshAdminData();
+                    /* 2026-12-18 大改：取消已乐观 patch 状态，取消费按回包本地 patch，不再纯确认刷新。 */
+                    applyReschedLocal_(b.bookingId, {
+                      status: "已取消",
+                      cancelFee: (res.cancelFee != null ? res.cancelFee : b.cancelFee),
+                      cancelFeeStatus: res.cancelFeeStatus || b.cancelFeeStatus,
+                      cancelType: res.cancelType || b.cancelType
+                    });
+                    renderPanelLocal_();
+                    renderCurrentView();
                     showCancelWaitlistHint(b, res.waitlist || [], res.cancelFee, res.cancelFeeStatus);
                   } else {
                     applyReschedLocal_(b.bookingId, { status: detOldStatus }); renderCurrentView();
@@ -11439,7 +11549,12 @@
               nsBtn.disabled = true;
               apiPost({ action: "markNoShow", bookingId: b.bookingId, sessionToken: getSession() })
                 .then(function (res) {
-                  if (res && res.ok === true) { refreshAdminData(); }
+                  if (res && res.ok === true) {
+                    /* 2026-12-18 大改：爽约按回包本地 patch（此分支现为死代码，口径与取消费选择一致）。 */
+                    applyReschedLocal_(b.bookingId, { status: res.status || "未到诊", cancelType: res.cancelType || "爽约",
+                      cancelFee: (res.cancelFee != null ? res.cancelFee : b.cancelFee), cancelFeeStatus: res.cancelFeeStatus || b.cancelFeeStatus });
+                    renderCurrentView();
+                  }
                   else { nsBtn.disabled = false; nsBtn.textContent = "标记爽约"; handleAdminError(res, "标记爽约失败"); }
                 })
                 .catch(function () {
@@ -11480,7 +11595,13 @@
                   waiveBtn.textContent = "已豁免，保存中…"; feeTag.textContent = "取消费 " + fmtMoney(b.cancelFee) + " · 豁免（保存中…）"; /* v193 */
                   apiPost({ action: "waiveCancelFee", bookingId: b.bookingId, reason: reasonInput.value, sessionToken: getSession() })
                     .then(function (res) {
-                      if (res && res.ok === true) { refreshAdminData(); }
+                      if (res && res.ok === true) {
+                        /* 2026-12-18 大改：豁免按回包本地 patch 标志位，不再纯确认刷新。 */
+                        applyReschedLocal_(b.bookingId, { cancelFeeStatus: res.cancelFeeStatus || "豁免",
+                          cancelFee: (res.cancelFee != null ? res.cancelFee : b.cancelFee) });
+                        renderPanelLocal_();
+                        renderCurrentView();
+                      }
                       else { waiveBtn.disabled = false; feePaidBtn.disabled = false; reasonInput.disabled = false; waiveBtn.textContent = "改为0（豁免）"; feeTag.textContent = "取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收"); handleAdminError(res, "豁免失败，已恢复，请先刷新确认再重试"); }
                     })
                     .catch(function () {
@@ -11499,7 +11620,14 @@
                 feePaidBtn.disabled = true; feePaidBtn.textContent = "已收，保存中…"; feeTag.textContent = "取消费 " + fmtMoney(b.cancelFee) + " · 已收（保存中…）"; /* v193 */
                 apiPost({ action: "markCancelFeePaid", bookingId: b.bookingId, sessionToken: getSession() })
                   .then(function (res) {
-                    if (res && res.ok === true) { refreshAdminData(); prefetchReceipt_(b.bookingId); }
+                    if (res && res.ok === true) {
+                      /* 2026-12-18 大改：取消费已收按回包本地 patch 标志位，不再纯确认刷新。 */
+                      applyReschedLocal_(b.bookingId, { cancelFeeStatus: res.cancelFeeStatus || "已收",
+                        cancelFee: (res.cancelFee != null ? res.cancelFee : b.cancelFee) });
+                      renderPanelLocal_();
+                      renderCurrentView();
+                      prefetchReceipt_(b.bookingId);
+                    }
                     else { feePaidBtn.disabled = false; feePaidBtn.textContent = "收到款，标记已付"; feeTag.textContent = "取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收"); handleAdminError(res, "标记已收失败，已恢复，请先刷新确认再重试"); }
                   })
                   .catch(function () {
@@ -11517,7 +11645,13 @@
                 feeUndoBtn.disabled = true;
                 apiPost({ action: "unmarkCancelFee", bookingId: b.bookingId, sessionToken: getSession() })
                   .then(function (res) {
-                    if (res && res.ok === true) { refreshAdminData(); }
+                    if (res && res.ok === true) {
+                      /* 2026-12-18 大改：改回未收按回包本地 patch 标志位，不再纯确认刷新。 */
+                      applyReschedLocal_(b.bookingId, { cancelFeeStatus: res.cancelFeeStatus || "未收",
+                        cancelFee: (res.cancelFee != null ? res.cancelFee : b.cancelFee) });
+                      renderPanelLocal_();
+                      renderCurrentView();
+                    }
                     else { feeUndoBtn.disabled = false; handleAdminError(res, "改回未收失败"); }
                   })
                   .catch(function () {
@@ -11664,7 +11798,8 @@
                       } else if (!$("unified-page").classList.contains("hidden")) {
                         refreshPanelAndCalendar();
                       }
-                      refreshAdminData();
+                      /* 2026-12-18 大改：改付款方式已本地 patch（或回落重拉面板），不再纯确认刷新。 */
+                      renderApptViewOnly_();
                     }
                     else { handleAdminError(res, "改付款方式失败"); }
                   })
@@ -11702,7 +11837,13 @@
               bdBtn.disabled = true;
               apiPost({ action: "markBadDebt", bookingId: b.bookingId, sessionToken: getSession() })
                 .then(function (res) {
-                  if (res && res.ok === true) { refreshAdminData(); }
+                  if (res && res.ok === true) {
+                    /* 2026-12-18 大改：坏账按后端口径本地 patch（已付/坏账/$0 明细），不再纯确认刷新。 */
+                    applyReschedLocal_(b.bookingId, { payStatus: "已付", payMethod: "坏账",
+                      payments: [{ method: "坏账", amount: 0 }], paidTotal: 0 });
+                    renderPanelLocal_();
+                    renderCurrentView();
+                  }
                   else { bdBtn.disabled = false; bdBtn.textContent = "记坏账（收不回，置 0）"; handleAdminError(res, "记坏账失败"); }
                 })
                 .catch(function () {
@@ -11845,7 +11986,12 @@
                 .then(function (res) {
                   if (res && res.ok === true) {
                     lastRulesRefreshAt = 0; /* 2026-12-18 第三批：解除封时段后失效规则去重 */
-                    refreshAdminData();
+                    /* 2026-12-18 大改：解除封时段本地移除该行（按 row 匹配），不再纯确认刷新。 */
+                    state.blocks = (state.blocks || []).filter(function (x) { return x.row !== bl.row; });
+                    state.weekBlocks = (state.weekBlocks || []).filter(function (x) { return x.row !== bl.row; });
+                    bumpAdminGen_();
+                    renderBlocks();
+                    renderApptViewOnly_();
                   } else {
                     btn.disabled = false;
                     handleAdminError(res, "解除失败");
@@ -14489,7 +14635,10 @@
             delete unifiedNotePreviewCache[noteState.booking.bookingId]; unifiedNotesListCache = {}; /* v165 */
             noteDetailCache[noteState.booking.bookingId] = d.treatmentNotes || ""; /* 2026-12-18 第三批：保存病历同步详情缓存 */
             applyNoteLock();
-            refreshAdminData();
+            /* 2026-12-18 大改：保存病历只为 hasNote 徽章本地 patch，不再全量刷新；病历区点开过才重拉预览。 */
+            applyReschedLocal_(noteState.booking.bookingId, { hasNote: true });
+            renderApptViewOnly_();
+            if (unifiedOpenedSections_.note) renderUnifiedNote();
           }).catch(function () {
             btn.disabled = false;
             $("note-ok").classList.remove("show");
@@ -14571,7 +14720,10 @@
             delete unifiedNotePreviewCache[noteState.booking.bookingId];
             delete noteDetailCache[noteState.booking.bookingId];
             unifiedNotesListCache = {};
-            refreshAdminData();
+            /* 2026-12-18 大改：定稿只本地 patch hasNote 徽章，不再全量刷新；病历区点开过才重拉预览。 */
+            applyReschedLocal_(noteState.booking.bookingId, { hasNote: true });
+            renderApptViewOnly_();
+            if (unifiedOpenedSections_.note) renderUnifiedNote();
           }).catch(function () {
             noteState.finalized = false;
             applyNoteLock();
@@ -14605,7 +14757,10 @@
             $("note-ok").textContent = "已改回编辑 ✓";
             $("note-ok").classList.add("show");
             delete unifiedNotePreviewCache[noteState.booking.bookingId]; /* 2026-12-18 第三批：改回编辑后预览定稿状态失效重拉 */
-            refreshAdminData();
+            /* 2026-12-18 大改：改回编辑只本地 patch hasNote 徽章，不再全量刷新；病历区点开过才重拉预览。 */
+            applyReschedLocal_(noteState.booking.bookingId, { hasNote: true });
+            renderApptViewOnly_();
+            if (unifiedOpenedSections_.note) renderUnifiedNote();
           }).catch(function () {
             noteState.finalized = true;
             noteState.finalizedAt = prevAt;
@@ -17141,7 +17296,8 @@
             .then(function (res) {
               if (res && res.ok === true) {
                 if (onOk) onOk(res.sentTo || rc.phone);
-                refreshAdminData();
+                /* 2026-12-18 大改：收据短信不改预约字段（备注随发已存），本地 patch 备注即可，不再纯确认刷新。 */
+                if (body.receiptNote !== undefined) applyReschedLocal_(bookingId, { receiptNote: body.receiptNote });
               } else if (res && res.error && SMS_RECEIPT_ERRORS[res.error]) {
                 if (onFail) onFail();
                 showError(SMS_RECEIPT_ERRORS[res.error]);
@@ -17378,7 +17534,7 @@
               var no = (res.receiptNo != null && String(res.receiptNo).trim())
                 ? String(res.receiptNo).trim() : (m ? m[1] : "");
               if (no && no !== "生成中…") {
-                [state.bookings, (patientPanel.data && patientPanel.data.appointments) || []].forEach(function (list) {
+                [state.bookings, state.weekBookings, (patientPanel.data && patientPanel.data.appointments) || []].forEach(function (list) { /* 2026-12-18 大改：收据号回填补周视图副本 */
                   (list || []).forEach(function (x) {
                     if ((x.bookingId || x.id || "") === bookingId) x.receiptNo = no;
                   });
@@ -17516,7 +17672,7 @@
                   payments: res.payments || payments
                 });
                 renderCurrentView();
-                refreshAdminData();
+                /* 2026-12-18 大改：收据改金额回包已乐观 patch，不再纯确认刷新。 */
                 if (res.payStatus === "已付") {
                   /* 仍已付：重取收据，弹窗里显示改后的数与方式。 */
                   openReceiptDoc(receiptBookingId, "receipt");
@@ -17635,7 +17791,10 @@
                 if (res.html) $("receipt-body").innerHTML = res.html;
                 receiptNoteLoaded = $("receipt-note").value;
                 $("receipt-status").textContent = (isInvoice ? "发票" : "收据") + "已发到 " + (res.emailedTo || "病人邮箱") + "。";
-                refreshAdminData();
+                /* 2026-12-18 大改：发收据邮件本地 patch 已发送标志与备注，只重画发票区/列表（弹窗不打断），不再纯确认刷新。 */
+                applyReschedLocal_(receiptBookingId, { receiptEmailed: "是", receiptNote: $("receipt-note").value });
+                renderUnifiedBilling();
+                renderApptViewOnly_();
               } else {
                 handleAdminError(res, isInvoice ? "发票邮件发送失败" : "收据邮件发送失败");
               }
@@ -18759,6 +18918,7 @@
                 $("block-end").disabled = false;
               }
               lastRulesRefreshAt = 0; /* 2026-12-18 第三批：封时段保存后失效规则去重，下次切日期重拉营业规则 */
+              /* 2026-12-18 大改保留刷新：批量封多天行号由后端生成，本地造不出。 */
               refreshAdminData();
             } else {
               handleAdminError(res, "封时段失败");
