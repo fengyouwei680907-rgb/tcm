@@ -1629,7 +1629,7 @@
       </div><!-- /#settings-page -->
 
       <footer>
-        Harmony TCM Wellness · London: 279 Wharncliffe Rd N #220 · Goderich: 62A West St<br />
+        Harmony TCM Wellness · London: 279 Wharncliffe Rd N, Unit 220 · Goderich: 62A West St<br />
         仅限诊所内部使用。 <span class="app-version" id="app-version"></span>
       </footer>
     </div>
@@ -2060,7 +2060,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v175";
+        var APP_VERSION = "v176";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -2075,10 +2075,25 @@
         var $ = function (id) { return document.getElementById(id); };
 
         function todayToronto() {
-          return new Intl.DateTimeFormat("en-CA", {
+          /* 2026-12-18：用 formatToParts 拼接，不依赖 en-CA 区域格式恰好输出 YYYY-MM-DD */
+          var parts = new Intl.DateTimeFormat("en-CA", {
             timeZone: "America/Toronto", year: "numeric", month: "2-digit", day: "2-digit"
-          }).format(new Date());
+          }).formatToParts(new Date());
+          var m = {}; parts.forEach(function (x) { m[x.type] = x.value; });
+          return m.year + "-" + m.month + "-" + m.day;
         }
+        /* 2026-12-18：后台页开着跨午夜时，若日期还停在“昨天那个今天”，切回页面自动进到新的一天；
+           用户手动翻到别的日期则不动（与 v173 登录回今天同口径）。 */
+        var adminDateWasToday_ = todayToronto();
+        document.addEventListener("visibilitychange", function () {
+          if (document.hidden) return;
+          var t = todayToronto();
+          if (t === adminDateWasToday_) return;
+          var dateEl = $("admin-date");
+          var wasOnToday = dateEl && dateEl.value === adminDateWasToday_;
+          adminDateWasToday_ = t;
+          if (wasOnToday) { dateEl.value = t; loadAdmin(); }
+        });
         function shiftDate(iso, days) {
           var d = new Date(iso + "T12:00:00");
           d.setDate(d.getDate() + days);
@@ -2222,7 +2237,7 @@
         ];
         var settingsSection = null; /* 当前打开的设置分类；null 时默认第一个可见分类 */
         var yearlyShortcut = false; /* 2026-12-17：历年年报已改独立卡+年份下拉，此标记保留兼容旧高亮逻辑，恒 false */
-        var waitlistLoadedOnce = false, accountsLoadedOnce = false; /* v96 F3：候补名单/后台账号首次打开分类时才拉 */
+        var waitlistLoadedOnce = false, accountsLoadedOnce = false, servicesLoadedOnce = false; /* v96 F3：候补名单/后台账号首次打开分类时才拉；2026-12-18 服务项目同理（config 已有启用中服务，设置页编辑才需全量） */
         function settingsVisibleSections() {
           return SETTINGS_SECTIONS.filter(function (s) { return !s.perm || canDo(s.perm); });
         }
@@ -2268,6 +2283,7 @@
           /* v96 F3：候补名单与后台账号只在首次打开对应分类时拉（首屏不发这两个请求）；
              失败时不记已加载，下次打开再试 */
           if (id === "waitlist-card" && !$("settings-page").classList.contains("hidden") && !waitlistLoadedOnce) loadWaitlist();
+          if (id === "services-card" && !$("settings-page").classList.contains("hidden") && !servicesLoadedOnce) loadServices(); /* 2026-12-18：服务项目首次打开分类才拉 */
           if (id === "accounts-card" && canDo("accounts") && !$("settings-page").classList.contains("hidden") && !accountsLoadedOnce) loadAccounts();
           /* v158：切到预约设置时把 radio 同步成当前缓冲值（config 回来后 state.settings 才有值） */
           if (id === "booking-settings-card") syncTravelBuffer_();
@@ -2763,8 +2779,8 @@
               $("admin-date").value = todayToronto();
               clearAdminData_(true);
               loadAdmin();
-              /* v96 F3：候补名单与后台账号不在登录时拉，首次打开对应设置分类时再拉 */
-              loadServices();
+              /* v96 F3：候补名单与后台账号不在登录时拉，首次打开对应设置分类时再拉；
+                 2026-12-18 服务项目同理（config 已带启用中服务） */
               loadHours(); /* v26：营业时间 */
               loadDayHours(); /* v109：按日营业时间 */
             } else if (res && res.error === "bad_credentials") {
@@ -2833,8 +2849,8 @@
               state.userAccount = res.account;
               applyRoleUI();
               if (state.adminLoaded && state.bookingsDate === $("admin-date").value) { renderCurrentView(); renderBlocks(); } /* v173：数据日期与标题不一致不重渲染 */
-              /* v96 F3：候补名单与后台账号不在登录时拉，首次打开对应设置分类时再拉 */
-              loadServices();
+              /* v96 F3：候补名单与后台账号不在登录时拉，首次打开对应设置分类时再拉；
+                 2026-12-18 服务项目同理（config 已带启用中服务） */
               loadHours(); /* v26：营业时间 */
               loadDayHours(); /* v109：按日营业时间 */
             } else {
@@ -3290,7 +3306,7 @@
           state.adminLoaded = true;
           renderCurrentView();
           renderBlocks();
-          prefetchPatientDetails(); /* v143：预约表渲染完后发一次 patientSummary 批量预取当天病人名字/电话/邮箱（轻量缓存）；点名开统一页面仍走全量 patientDetail */
+          /* 2026-12-18：停掉 patientSummary 预取——摘要缓存只写不读（见 v143 注释审计），每次刷新白发一次后端扫描 */
         }
         /* v143：admin 加载失败自动重试一次——只走 loadAdmin / refreshAdminData 的 admin 调用，
            1 秒后重发一次；重试成功正常渲染（只渲染一次、只发一次预取），重试仍失败才显示原有报错。
@@ -3585,6 +3601,15 @@
             del.className = "mini-btn del";
             del.textContent = "删除";
             del.addEventListener("click", function () {
+              /* 2026-12-18：删按日设置改两段确认（与删营业时间行一致，防单点误删放出可约时段） */
+              if (!del.dataset.armed) {
+                del.dataset.armed = "1";
+                del.textContent = "再点一次确认删除";
+                setTimeout(function () { if (del.dataset.armed) { delete del.dataset.armed; del.textContent = "删除"; } }, 5000);
+                return;
+              }
+              delete del.dataset.armed;
+              del.textContent = "删除";
               del.disabled = true;
               apiPost({ action: "deleteDayHours", date: first.date, clinic: first.clinic, doctor: first.doctor, sessionToken: getSession() }).then(function (res) {
                 if (res && res.ok === true) {
@@ -4830,6 +4855,7 @@
         /* ---------- v120：统一页面——病人邮件记录（第 6 区；只看这一个病人） ----------
            每次打开统一页面重新拉（不走 patientDetail 缓存；patientDetail 回来后重渲染时
            用缓存行补“关联预约”那一列，不重拉）。医生看不到：按钮藏掉、不拉数据。 */
+        var unifiedOpenedSections_ = {}; /* 2026-12-18：统一页各区点开过才拉数据（邮件/短信区懒加载，打开病人不再八区全拉） */
         var unifiedEmailRows = null; /* 最近一次拉回的邮件行（重渲染时复用） */
         var unifiedEmailTotal = 0;
         var unifiedEmailFor = ""; /* 已加载的行属于哪个邮箱 */
@@ -4850,6 +4876,10 @@
             return;
           }
           if (btn) btn.classList.remove("hidden");
+          if (!unifiedOpenedSections_.email) { /* 2026-12-18：没点开邮件区不拉数据 */
+            el.innerHTML = "<h3>邮件记录</h3>";
+            return;
+          }
           var email = unifiedEmailAddress_();
           if (!email) {
             el.innerHTML = "";
@@ -4876,7 +4906,7 @@
           loading.className = "pp-totals sub";
           loading.textContent = "正在查…";
           el.appendChild(loading);
-          apiGet("emailLog", { q: email, limit: 500, sessionToken: getSession() }).then(function (res) {
+          apiGet("emailLog", { q: email, limit: 100, sessionToken: getSession() }) /* 2026-12-18：500→100，只看最新 */.then(function (res) {
             unifiedEmailLoadingFor = "";
             if (unifiedEmailAddress_() !== email) return; /* v112：病人已换人，丢弃旧响应（按解析后邮箱比，预约行没邮箱的病人也守得住） */
             if (!res || res.ok !== true) {
@@ -4966,6 +4996,10 @@
           var btn = document.querySelector('#unified-page .unified-nav-item[data-section="sms"]');
           if (!canDo("smsLog")) { if (btn) btn.classList.add("hidden"); el.innerHTML = ""; return; }
           if (btn) btn.classList.remove("hidden");
+          if (!unifiedOpenedSections_.sms) { /* 2026-12-18：没点开短信区不拉数据 */
+            el.innerHTML = "<h3>短信记录</h3>";
+            return;
+          }
           el.innerHTML = "";
           var d = patientPanel.data;
           var pt = (d && d.patient) || null;
@@ -4988,7 +5022,7 @@
           }
           if (unifiedSmsFor === myKey && unifiedSmsRows) { renderUnifiedSmsLogRows(box, unifiedSmsRows, unifiedSmsTotal, myName); return; }
           box.innerHTML = '<p class="empty">正在查…</p>';
-          apiGet("smsLog", { q: myPhone || myEmail, limit: 100, sessionToken: getSession() }).then(function (res) {
+          apiGet("smsLog", { q: myPhone || myEmail, limit: 50, sessionToken: getSession() }) /* 2026-12-18：100→50，只看最新 */.then(function (res) {
             if (patientCacheKey((patientPanel.data && patientPanel.data.patient || {}).email || patientPanel.email, (patientPanel.data && patientPanel.data.patient || {}).phone || patientPanel.phone, (patientPanel.data && patientPanel.data.patient || {}).name || patientPanel.name) !== myKey) return; /* v112：病人已换人，丢弃旧响应 */
             if (!res || res.ok !== true) { box.innerHTML = '<p class="empty">加载失败，请重试。</p>'; return; }
             unifiedSmsRows = res.rows || []; unifiedSmsTotal = res.total || 0; unifiedSmsFor = myKey;
@@ -5409,12 +5443,15 @@
         }
         /* v79：四区导航切换（只切显示，不动数据） */
         function setUnifiedSection(key) {
+          unifiedOpenedSections_[key] = true; /* 2026-12-18：点开哪区拉哪区 */
           document.querySelectorAll("#unified-page .unified-nav-item").forEach(function (btn) {
             btn.classList.toggle("active", btn.dataset.section === key);
           });
           document.querySelectorAll("#unified-page .unified-section").forEach(function (sec) {
             sec.classList.toggle("hidden", sec.dataset.section !== key);
           });
+          if (key === "email") renderUnifiedEmailLog(); /* 2026-12-18：懒加载触发 */
+          if (key === "sms") renderUnifiedSmsLog();
         }
         function renderCalendar() {
           var cal = $("appt-cal");
@@ -6858,6 +6895,7 @@
           var newFocus = booking ? (booking.bookingId || booking.id || "") : "";
           /* 从病历/代客预约弹窗回来时（统一页面还开着），保留之前点开的那单与已展开的区 */
           var isReturn = samePatient && !$("unified-page").classList.contains("hidden");
+          if (!samePatient) unifiedOpenedSections_ = {}; /* 2026-12-18：换病人后邮件/短信区重新懒加载 */
           patientPanel.email = email;
           patientPanel.name = name || "";
           patientPanel.phone = phone;
@@ -6888,13 +6926,18 @@
                没缓存才走现有流程。 */
             var cacheEntry = patientDetailCache[patientCacheKey(email, phone, name)];
             var cached = cacheEntry ? cacheEntry.data : null;
+            /* 2026-12-18：共用邮箱/电话时缓存可能是家人的——姓名对不上不渲染缓存，防串号看错病历 */
+            if (cached && name && cached.patient && cached.patient.name &&
+                String(cached.patient.name).trim().toLowerCase().replace(/\s+/g, " ") !==
+                String(name).trim().toLowerCase().replace(/\s+/g, " ")) cached = null;
             if (cached) {
               patientPanel.data = cached;
               syncPatientPanelIdentity_(cached); /* 2026-12-17：缓存里资料已有邮箱/电话，身份立即跟上 */
               renderPatientPanel(cached);
               patchBookingsFromPanel(cached.appointments || []);
               renderCurrentView();
-              refreshPatientPanel({ silentOnError: true });
+              /* 2026-12-18：缓存 60 秒内够新，不再无条件后台重拉全量 patientDetail */
+              if (Date.now() - cacheEntry.at >= 60 * 1000) refreshPatientPanel({ silentOnError: true });
             } else {
               refreshPatientPanel();
             }
@@ -10086,7 +10129,7 @@
             "<td style=\"text-align:right\">" + escHtml(fmtMoney(totals.totalBilled)) + "</td>" +
             "<td style=\"text-align:right\">" + escHtml(fmtMoney(totals.totalPaid)) + "</td>" +
             "<td>" + (totals.outstanding > 0 ? "Outstanding " + escHtml(fmtMoney(totals.outstanding)) : "Settled") + "</td></tr>" +
-            "</tbody></table><p>Harmony TCM Wellness (Youwei Feng Acupuncture &amp; TCM Clinic) · (226) 503-7258</p>" +
+            "</tbody></table><p>Harmony TCM Wellness (Youwei Feng Acupuncture &amp; TCM Clinic)<br>London: 279 Wharncliffe Rd N, Unit 220 · Goderich: 62A West St · (226) 503-7258<br>Practitioner: Youwei Feng, License: 6371</p>" +
             "</body></html>";
         }
         /* v139：对账单打印改走页面内打印区（与病历 #note-print-area / printing-note 同口径）——v137 的 Blob URL
@@ -11039,13 +11082,15 @@
               payRow.appendChild(invBtn2);
             }
             /* v187（用户 2026-12-12 定）：取消/爽约收费与收费功能合二为一——收费区一行
-               “取消费 $50 [发 invoice] [豁免]”，24小时内取消/爽约时显示并高亮，点一个完成。 */
+               “取消费 [发 invoice] [豁免]”，24小时内取消/爽约时显示并高亮，点一个完成。
+               2026-12-18（用户定）：取消费按同意书口径收预约费的 50%（折后价为准，
+               $150→$75、$100→$50、$80→$40），不再固定 $50。 */
             var feeChoiceRow = document.createElement("div");
             feeChoiceRow.className = "pay-row hidden";
             feeChoiceRow.style.cssText = "outline:2px solid var(--accent);border-radius:8px;padding:8px;";
             var feeChoiceLabel = document.createElement("span");
             feeChoiceLabel.className = "pay-done";
-            feeChoiceLabel.textContent = "取消费 $50";
+            feeChoiceLabel.textContent = "取消费";
             feeChoiceRow.appendChild(feeChoiceLabel);
             var feeInvoiceBtn = document.createElement("button");
             feeInvoiceBtn.type = "button"; feeInvoiceBtn.className = "pay-btn"; feeInvoiceBtn.textContent = "发 invoice";
@@ -11058,19 +11103,36 @@
             feeChoiceRow.appendChild(feeMailBtn);
             payRow.appendChild(feeChoiceRow);
             var pendingFeeKind = null; /* "cancel" | "noshow" */
+            function cancelFeeAmount_() { /* 2026-12-18：同意书口径——预约费（折后价）50% */
+              var base = Number(b.finalPrice);
+              if (!(base > 0)) base = Number(b.originalPrice) || 0;
+              return Math.round(base * 50) / 100;
+            }
+            function feeChoiceLabelText_(kind) {
+              return (kind === "noshow" ? "爽约费 " : "取消费 ") + fmtMoney(cancelFeeAmount_()) + "（预约费50%）";
+            }
             function within24h_() {
-              var t = new Date((b.date || "") + "T" + (b.start || "00:00") + ":00");
-              return !isNaN(t) && (t - new Date()) < 24 * 3600 * 1000;
+              /* 2026-12-18：按多伦多时间判定，不用设备本地时区（设备时区不对时判定整体错位） */
+              var p = String(b.date || "").split("-"), s = String(b.start || "00:00").split(":");
+              if (p.length < 3) return false;
+              var appt = Date.UTC(+p[0], +p[1] - 1, +p[2], +s[0] || 0, +s[1] || 0);
+              var parts = new Intl.DateTimeFormat("en-CA", {
+                timeZone: "America/Toronto", year: "numeric", month: "2-digit", day: "2-digit",
+                hour: "2-digit", minute: "2-digit", hour12: false
+              }).formatToParts(new Date());
+              var m = {}; parts.forEach(function (x) { m[x.type] = x.value; });
+              var now = Date.UTC(+m.year, +m.month - 1, +m.day, (+m.hour) % 24, +m.minute);
+              return (appt - now) < 24 * 3600 * 1000;
             }
             function showFeeChoice(kind) {
               pendingFeeKind = kind;
-              feeChoiceLabel.textContent = (kind === "noshow" ? "爽约费 $50" : "取消费 $50");
+              feeChoiceLabel.textContent = feeChoiceLabelText_(kind);
               feeChoiceRow.classList.remove("hidden");
               feeChoiceRow.scrollIntoView({ behavior: "smooth", block: "center" });
             }
             function submitFeeChoice(action) {
               var body = { action: pendingFeeKind === "noshow" ? "markNoShow" : "adminCancel",
-                bookingId: b.bookingId, sessionToken: getSession(), feeAction: action, cancelFee: 50 };
+                bookingId: b.bookingId, sessionToken: getSession(), feeAction: action, cancelFee: cancelFeeAmount_() };
               if (pendingFeeKind !== "noshow") body.notify = udCancelNotify.cb.checked;
               if (feeInvoiceBtn.disabled) return;
               feeInvoiceBtn.disabled = true; feeWaiveBtn.disabled = true;
@@ -11092,12 +11154,12 @@
                   refreshAdminData();
                 } else {
                   feeInvoiceBtn.disabled = false; feeWaiveBtn.disabled = false;
-                  feeChoiceLabel.textContent = (pendingFeeKind === "noshow" ? "爽约费 $50" : "取消费 $50");
+                  feeChoiceLabel.textContent = feeChoiceLabelText_(pendingFeeKind);
                   handleAdminError(res, "操作失败，已恢复，请先刷新确认再重试");
                 }
               }).catch(function () {
                 feeInvoiceBtn.disabled = false; feeWaiveBtn.disabled = false;
-                feeChoiceLabel.textContent = (pendingFeeKind === "noshow" ? "爽约费 $50" : "取消费 $50");
+                feeChoiceLabel.textContent = feeChoiceLabelText_(pendingFeeKind);
                 showError("网络异常，操作可能已成功，请先刷新确认，不要连点。");
               });
             }
@@ -11731,12 +11793,26 @@
             }
           }).catch(function () { if (!quiet) showError("网络异常，营业时间没有读到，请再试一次。"); });
         }
+        var hoursDoctorPrev_ = "", hoursClinicPrev_ = ""; /* 2026-12-18：切换医生/诊所前未保存确认用 */
         function renderHours() {
           var list = $("hours-list");
           if (!list) return;
-          list.innerHTML = "";
           var doctor = $("hours-doctor") ? $("hours-doctor").value : "";
           var clinic = $("hours-clinic") ? $("hours-clinic").value : "";
+          hoursDoctorPrev_ = doctor; hoursClinicPrev_ = clinic;
+          /* 2026-12-18：重渲染前暂存未保存行草稿，渲染后恢复——保存一行不再抹掉其他行
+             未存改动，后台规则刷新也不冲掉正在改的时间。只恢复当前医生+诊所的草稿。 */
+          var drafts = [];
+          list.querySelectorAll(".hours-row").forEach(function (el) {
+            if (el._hoursDraft && el.dataset.dirty &&
+                el._hoursDraft.doctor === doctor && el._hoursDraft.clinic === clinic) {
+              var d = el._hoursDraft.get();
+              drafts.push({ weekday: el._hoursDraft.weekday, row: el._hoursDraft.row,
+                start: d.start, end: d.end, closed: d.closed });
+            }
+          });
+          list.innerHTML = "";
+          var dayEls = {};
           HOURS_WEEKDAYS.forEach(function (wd) {
             var day = document.createElement("div");
             day.className = "hours-day";
@@ -11762,6 +11838,24 @@
             });
             day.appendChild(addBtn);
             list.appendChild(day);
+            dayEls[wd] = { day: day, addBtn: addBtn };
+          });
+          drafts.forEach(function (d) {
+            var slot = dayEls[d.weekday];
+            if (!slot) return;
+            var target = null;
+            if (d.row != null) {
+              slot.day.querySelectorAll(".hours-row").forEach(function (el) {
+                if (el._hoursDraft && el._hoursDraft.row === d.row) target = el;
+              });
+            }
+            if (!target) {
+              target = hoursRowEl(d.row != null
+                ? { row: d.row, start: d.start, end: d.end, closed: d.closed } : null,
+                doctor, clinic, d.weekday);
+              slot.day.insertBefore(target, slot.addBtn);
+            }
+            target._hoursDraft.apply(d);
           });
         }
         /* 一行营业时间：已有行带 row（保存调 updateHours）；新行 row 为空（保存调 addHours） */
@@ -11790,6 +11884,32 @@
           saveBtn.type = "button";
           saveBtn.className = "mini-btn save";
           saveBtn.textContent = "保存";
+          /* 2026-12-18：未保存标记——改了没存的行按钮显示“保存（未存）”，
+             草稿供 renderHours 重渲染时恢复（保存一行不抹其他行）。 */
+          var origStart = r ? toTimeInput(r.start) : "09:00";
+          var origEnd = r ? toTimeInput(r.end) : "18:00";
+          var origClosed = !!(r && r.closed);
+          function markDirty_() {
+            var dirty = !r || startInput.value !== origStart ||
+              endInput.value !== origEnd || restBox.checked !== origClosed;
+            wrap.dataset.dirty = dirty ? "1" : "";
+            saveBtn.textContent = dirty ? "保存（未存）" : "保存";
+            if (dirty) { var okEl2 = $("hours-ok"); if (okEl2) okEl2.classList.remove("show"); }
+          }
+          wrap.addEventListener("change", markDirty_);
+          wrap._hoursDraft = {
+            weekday: weekday, row: r ? r.row : null, doctor: doctor, clinic: clinic,
+            get: function () {
+              return { start: startInput.value, end: endInput.value, closed: restBox.checked };
+            },
+            apply: function (d) {
+              startInput.value = d.start; endInput.value = d.end;
+              restBox.checked = !!d.closed; syncDisabled();
+              wrap.dataset.dirty = "1";
+              saveBtn.textContent = "保存（未存）";
+            }
+          };
+          if (!r) { wrap.dataset.dirty = "1"; saveBtn.textContent = "保存（未存）"; }
           saveBtn.addEventListener("click", function () {
             var errEl = $("hours-err");
             var okEl = $("hours-ok");
@@ -11815,6 +11935,11 @@
             req.then(function (res) {
               saveBtn.disabled = false;
               if (res && res.ok === true) {
+                /* 2026-12-18：先存后端成功才算生效；清未保存标记再重拉（草稿恢复不会带上本行） */
+                origStart = start; origEnd = end; origClosed = closed;
+                wrap.dataset.dirty = "";
+                wrap.style.outline = "";
+                saveBtn.textContent = "保存";
                 okEl.classList.add("show");
                 loadHours();
               } else if (res && isSessionError(res)) {
@@ -11822,11 +11947,13 @@
               } else if (res && res.error === "forbidden") {
                 handleAdminError(res, "保存失败");
               } else {
+                wrap.style.outline = "2px solid #c0392b"; /* 保存失败标红：框里是未存的新值 */
                 errEl.textContent = hoursErrText(res);
                 errEl.classList.add("show");
               }
             }).catch(function () {
               saveBtn.disabled = false;
+              wrap.style.outline = "2px solid #c0392b";
               showError("网络异常，营业时间没有保存，请再试一次。");
             });
           });
@@ -11870,8 +11997,21 @@
           }
           return wrap;
         }
-        $("hours-doctor").addEventListener("change", renderHours);
-        $("hours-clinic").addEventListener("change", renderHours);
+        function hoursHasDirty_() {
+          return !!document.querySelector("#hours-list .hours-row[data-dirty='1']");
+        }
+        $("hours-doctor").addEventListener("change", function () {
+          if (hoursHasDirty_() && !confirm("营业时间有未保存的改动，切换医生后会丢掉。确定切换吗？")) {
+            this.value = hoursDoctorPrev_; return;
+          }
+          renderHours();
+        });
+        $("hours-clinic").addEventListener("change", function () {
+          if (hoursHasDirty_() && !confirm("营业时间有未保存的改动，切换诊所后会丢掉。确定切换吗？")) {
+            this.value = hoursClinicPrev_; return;
+          }
+          renderHours();
+        });
 
         /* ---------- v10：候补名单 ---------- */
 
@@ -12140,6 +12280,7 @@
               return;
             }
             state.servicesAll = res.services || [];
+            servicesLoadedOnce = true;
             syncServiceState();
             renderServices();
           }).catch(function () {
@@ -12391,10 +12532,22 @@
                 toggleBtn.textContent = a.status === "启用" ? "停用" : "启用";
                 toggleBtn.addEventListener("click", function () {
                   var next = a.status === "启用" ? "停用" : "启用";
+                  /* 2026-12-18：账号启停改两段确认，防单点误停（与删除一致） */
+                  if (!toggleBtn.dataset.armed) {
+                    toggleBtn.dataset.armed = "1";
+                    toggleBtn.textContent = "再点一次确认" + next;
+                    setTimeout(function () {
+                      if (toggleBtn.dataset.armed) { delete toggleBtn.dataset.armed; toggleBtn.textContent = next; }
+                    }, 5000);
+                    return;
+                  }
+                  delete toggleBtn.dataset.armed;
+                  toggleBtn.textContent = next;
+                  toggleBtn.disabled = true;
                   apiPost({ action: "updateAccount", sessionToken: getSession(), account: a.account, status: next }).then(function (r) {
                     if (r && r.ok === true) { loadAccounts(); }
-                    else { handleAdminError(r, "更新账号失败"); }
-                  }).catch(function () { showError("网络异常，请再试一次。"); });
+                    else { toggleBtn.disabled = false; handleAdminError(r, "更新账号失败"); }
+                  }).catch(function () { toggleBtn.disabled = false; showError("网络异常，请再试一次。"); });
                 });
                 row.appendChild(toggleBtn);
                 var delBtn = document.createElement("button");
