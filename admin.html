@@ -2060,7 +2060,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v174";
+        var APP_VERSION = "v175";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -8588,6 +8588,7 @@
                 if (patientPanel.data) renderPatientPanel(patientPanel.data);
                 renderCurrentView();
                 refreshPanelAndCalendar();
+                prefetchReceipt_(b.bookingId); /* 2026-12-18：后台预取收据，打印不用等校准 */
               }
               else {
                 rollbackPaid();
@@ -11011,6 +11012,7 @@
                       if (patientPanel.data) renderPatientPanel(patientPanel.data);
                       renderCurrentView();
                       refreshAdminData();
+                      prefetchReceipt_(b.bookingId); /* 2026-12-18：后台预取收据，打印不用等校准 */
                     }
                     else { rollbackDetPay(); renderCurrentView(); mark.disabled = false; savePayBtn.disabled = false; btn.textContent = markText; handleAdminError(res, "付款保存失败，已恢复，请先刷新确认再重试"); }
                   })
@@ -11226,7 +11228,7 @@
                 feePaidBtn.disabled = true; feePaidBtn.textContent = "已收，保存中…"; feeTag.textContent = "取消费 " + fmtMoney(b.cancelFee) + " · 已收（保存中…）"; /* v193 */
                 apiPost({ action: "markCancelFeePaid", bookingId: b.bookingId, sessionToken: getSession() })
                   .then(function (res) {
-                    if (res && res.ok === true) { refreshAdminData(); }
+                    if (res && res.ok === true) { refreshAdminData(); prefetchReceipt_(b.bookingId); }
                     else { feePaidBtn.disabled = false; feePaidBtn.textContent = "收到款，标记已付"; feeTag.textContent = "取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收"); handleAdminError(res, "标记已收失败，已恢复，请先刷新确认再重试"); }
                   })
                   .catch(function () {
@@ -16683,6 +16685,7 @@
         var receiptPayMethodLoaded = ""; /* v149：同上，当前单的付款方式汇总（预付/坏账不显示改入口） */
         var receiptSeq_ = 0; /* 2026-12-15 收据提速：开单代际，过期回包不覆盖新单 */
         var receiptCalibrating_ = false; /* 先锁定显示、后台校准中：打印/发邮件/短信/备注先锁，校准后解锁 */
+        var receiptPrintEarly_ = false; /* 2026-12-18：本地已有收据号时预显版完整，校准中也可先打印/新窗口查看 */
         var receiptHtmlCache_ = {}; /* bookingId|kind -> {fp, html}：同单重开先出已校准版，仍后台校准 */
         /* v98：某预约的收发联系方式——预约行优先；统一页当前病人同名时用病人资料兜底
            （预约行电话/邮箱为空、资料库里有的情况，如 Julia/Isabelle）。
@@ -16778,9 +16781,12 @@
         }
         function setReceiptCalibrating_(on) {
           receiptCalibrating_ = !!on;
-          ["receipt-print", "receipt-open-new", "receipt-email", "receipt-sms",
+          /* 2026-12-18 打印提速：打印按钮不锁（校准中点击由打印处理决定直接印预显版
+             还是给提示，见 receiptPrintEarly_）；新窗口查看在本地已有收据号时也不锁。 */
+          ["receipt-open-new", "receipt-email", "receipt-sms",
            "receipt-note-save", "receipt-edit-toggle"].forEach(function (id) {
-            var el = $(id); if (el) el.disabled = !!on;
+            var el = $(id);
+            if (el) el.disabled = !!on && !(id === "receipt-open-new" && receiptPrintEarly_);
           });
           var note = $("receipt-note"); if (note) note.disabled = !!on;
         }
@@ -16912,8 +16918,11 @@
           $("receipt-body").innerHTML = instantHtml ||
             (isInvoice ? "正在生成发票…" : "正在生成收据…");
           $("receipt-note").value = localBk ? String(localBk.receiptNote || "") : "";
+          /* 2026-12-18：本地已有收据号（付款后预取或此前已生成）时预显版完整，
+             校准中也可直接打印，不再等后台。 */
+          receiptPrintEarly_ = !!(instantHtml && localBk && String(localBk.receiptNo || "").trim());
           $("receipt-status").textContent = instantHtml
-            ? "已先显示，正在与后台校准…" : "";
+            ? (receiptPrintEarly_ ? "已先显示，后台校准中，可直接打印。" : "已先显示，正在与后台校准…") : "";
           /* v98/v99 联系方式按钮显隐口径不变（见 bookingContact_ 注释） */
           var rcOpen = bookingContact_(bookingId);
           $("receipt-sms").style.display = (!isInvoice && !rcOpen.definitelyNoPhone) ? "" : "none";
@@ -16958,6 +16967,30 @@
             });
         }
         function openReceipt(bookingId) { openReceiptDoc(bookingId, "receipt"); }
+        /* 2026-12-18 收据打印提速：付款成功后后台预取收据——提前让后端分配收据号并缓存
+           服务端 HTML，用户点开收据时本地已有号、打印不用等校准。失败静默，
+           打开收据时仍走原校准流程。 */
+        function prefetchReceipt_(bookingId) {
+          if (!bookingId || !getSession()) return;
+          apiPost({ action: "getReceipt", bookingId: bookingId, sessionToken: getSession() })
+            .then(function (res) {
+              if (!res || res.ok !== true || !res.html) return;
+              var m = /RECEIPT\s*#\s*([^\s<]+)/.exec(res.html);
+              var no = (res.receiptNo != null && String(res.receiptNo).trim())
+                ? String(res.receiptNo).trim() : (m ? m[1] : "");
+              if (no && no !== "生成中…") {
+                [state.bookings, (patientPanel.data && patientPanel.data.appointments) || []].forEach(function (list) {
+                  (list || []).forEach(function (x) {
+                    if ((x.bookingId || x.id || "") === bookingId) x.receiptNo = no;
+                  });
+                });
+              }
+              var bk = receiptLocalBooking_(bookingId);
+              var fp = receiptFingerprint_(bk, "receipt");
+              if (fp) receiptHtmlCache_[bookingId + "|receipt"] = { fp: fp, html: res.html };
+            })
+            .catch(function () { /* 静默：预取失败不影响付款与打开收据 */ });
+        }
         function openInvoice(bookingId) { openReceiptDoc(bookingId, "invoice"); }
         /* v149：收据改金额 / 付款方式——当前单的付款明细与方式（回包优先、本地副本兜底）。 */
         function receiptCurrentPayments_() {
@@ -17140,7 +17173,11 @@
            （保存失败时 saveReceiptNote 自己报错）。取舍：刚改的备注要等保存回来才刷新收据正文，这次印出的
            可能是改备注前的正文，备注行本身打印时是隐藏的；保存完的备注下次打印/发邮件即带上。 */
         $("receipt-print").addEventListener("click", function () {
-          if (receiptCalibrating_) return; /* 校准中不印预显版 */
+          if (receiptCalibrating_ && !receiptPrintEarly_) {
+            /* 收据号还没生成好：不印无号版，给明确提示（不再点了没反应） */
+            $("receipt-status").textContent = "收据号还在生成，好了就能打，一般几秒…";
+            return;
+          }
           if ($("receipt-note").value !== receiptNoteLoaded) {
             saveReceiptNote();
           }
