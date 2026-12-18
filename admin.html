@@ -2060,7 +2060,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v176";
+        var APP_VERSION = "v177";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -18020,28 +18020,33 @@
             $("report-status").textContent = "正在生成报表…";
             $("report-results").innerHTML = "";
           }
-          /* v15：年度对比不按日期范围筛，后端忽略 start/end 与筛选条件。 */
-          var types = ["summary", "revenue", "actualRevenue", "appointments", "payments", "receivables", "promo", "yearly"];
-          Promise.all(types.map(function (t) {
-            var q = { type: t, start: p.start, end: p.end, sessionToken: p.sessionToken };
-            if (p.clinic) q.clinic = p.clinic;
-            if (p.doctor) q.doctor = p.doctor;
-            if (p.service) q.service = p.service;
-            /* v27：实收收入表按时间维度分组（按月 / 按年；v103：“自选时间段”已删）。 */
-            /* v31：实收收入表按分组方式拉数（按诊所/医生 / 按服务项目）。 */
-            /* v103：实收按月/按年时只拉所选月/年的数（actualRevenueRange；其他表仍用顶部日期范围）。 */
-            if (t === "actualRevenue") { var ar = actualRevenueRange(); q.start = ar ? ar.start : p.start; q.end = ar ? ar.end : p.end; q.granularity = ar ? ar.granularity : (p.granularity || "month"); q.groupBy = p.groupBy || "clinicDoctor"; }
-            if (t === "appointments") { q.status = p.status; q.clientType = p.clientType; }
-            return apiGet("report", q).catch(function () { return { ok: false, type: t, error: "network" }; });
-          })).then(function (results) {
-            var bad = results.find(function (r) { return !r || r.ok !== true; });
+          /* 2026-12-18 报表合并（v177）：八种报表一发 type=all，后端预约表
+             只全读一遍（此前 8 个并行请求读 9–11 遍）。参数与旧 8 个请求
+             一一对应：start/end/clinic/doctor/service 为公共范围与筛选；
+             status/clientType 只给 appointments；实收收入的独立范围走
+             arStart/arEnd（v103：按月/按年时只拉所选月/年的数），分组
+             granularity/groupBy（v27/v31）；年度对比不按日期范围筛，
+             后端忽略 start/end 与筛选条件（v15）。 */
+          var ar = actualRevenueRange();
+          var q = { type: "all", start: p.start, end: p.end, sessionToken: p.sessionToken,
+            status: p.status, clientType: p.clientType,
+            arStart: ar ? ar.start : p.start, arEnd: ar ? ar.end : p.end,
+            granularity: ar ? ar.granularity : (p.granularity || "month"),
+            groupBy: p.groupBy || "clinicDoctor" };
+          if (p.clinic) q.clinic = p.clinic;
+          if (p.doctor) q.doctor = p.doctor;
+          if (p.service) q.service = p.service;
+          apiGet("report", q).catch(function () { return { ok: false, error: "network" }; })
+          .then(function (res) {
+            var types = ["summary", "revenue", "actualRevenue", "appointments", "payments", "receivables", "promo", "yearly"];
+            var byType = (res && res.ok === true && res.reports) ? res.reports : null;
+            var bad = !byType ? res : types.map(function (t) { return byType[t]; })
+              .find(function (r) { return !r || r.ok !== true; });
             if (bad) {
               $("report-status").textContent = "";
               handleAdminError(bad, "报表生成失败");
               return;
             }
-            var byType = {};
-            results.forEach(function (r) { byType[r.type] = r; });
             state.reportData = byType;
             state.reportCache = { key: reportCacheKey, byType: byType, at: Date.now() }; /* v176预览 */
             renderReports(byType, p);
