@@ -2060,7 +2060,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v177";
+        var APP_VERSION = "v178";
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -2238,6 +2238,17 @@
         var settingsSection = null; /* 当前打开的设置分类；null 时默认第一个可见分类 */
         var yearlyShortcut = false; /* 2026-12-17：历年年报已改独立卡+年份下拉，此标记保留兼容旧高亮逻辑，恒 false */
         var waitlistLoadedOnce = false, accountsLoadedOnce = false, servicesLoadedOnce = false; /* v96 F3：候补名单/后台账号首次打开分类时才拉；2026-12-18 服务项目同理（config 已有启用中服务，设置页编辑才需全量） */
+        /* 2026-12-18 第三批：设置页邮件/反馈/客户资料库三分类新鲜度——5 分钟内切回不重拉；
+           邮件按查询条件记键（改了筛选条件不算新鲜），客户资料库复用 pdbCache 的条目时间；
+           手动刷新/搜索/分页直调 load 函数不受此限，保存类操作失效对应标记（见各保存点）。 */
+        var SETTINGS_FRESH_MS = 5 * 60 * 1000;
+        var emailLogFresh_ = { key: "", at: 0 };
+        var feedbackFreshAt_ = 0;
+        function emailLogKey_() {
+          var df = $("el-date-from"), dt = $("el-date-to");
+          return [df ? df.value : "", dt ? dt.value : "", $("el-q") ? $("el-q").value.trim() : "",
+            $("el-status") ? $("el-status").value : ""].join("|");
+        }
         function settingsVisibleSections() {
           return SETTINGS_SECTIONS.filter(function (s) { return !s.perm || canDo(s.perm); });
         }
@@ -2274,12 +2285,24 @@
           if (yrBtn) yrBtn.classList.toggle("active", adminPage === "yearly");
           if (setBtn) setBtn.classList.toggle("active", adminPage === "settings" && id !== "patient-db-card" && id !== "report-card");
           /* v49：切到邮件时拉一次邮件记录（设置页可见时才拉；登录时默认分类不是它，不会多请求） */
-          if (id === "mail-card" && !$("settings-page").classList.contains("hidden")) loadEmailLog();
+          if (id === "mail-card" && !$("settings-page").classList.contains("hidden") &&
+              !(emailLogFresh_.at && Date.now() - emailLogFresh_.at < SETTINGS_FRESH_MS && emailLogFresh_.key === emailLogKey_())) loadEmailLog(); /* 2026-12-18 第三批：5 分钟内同条件切回不重拉 */
           /* v169：切到病人反馈时拉一次列表 */
-          if (id === "feedback-card" && !$("settings-page").classList.contains("hidden")) loadFeedback();
+          if (id === "feedback-card" && !$("settings-page").classList.contains("hidden") &&
+              !(feedbackFreshAt_ && Date.now() - feedbackFreshAt_ < SETTINGS_FRESH_MS)) loadFeedback(); /* 2026-12-18 第三批：5 分钟内切回不重拉 */
           /* v57：切到客户资料库时拉一次数据（设置页可见时才拉）；
              v96 F2：首次打开时先从 URL hash 恢复分页与筛选，再拉数据 */
-          if (id === "patient-db-card" && !$("settings-page").classList.contains("hidden")) { patientDbRestoreFromHash(); loadPatientDb(); }
+          if (id === "patient-db-card" && !$("settings-page").classList.contains("hidden")) {
+            patientDbRestoreFromHash();
+            /* 2026-12-18 第三批：同筛选/分页的客户列表缓存 5 分钟内直接渲染、不重拉；
+               筛选/分页按钮与写操作仍直调 loadPatientDb（写操作先清 pdbCache）。 */
+            var pdbHit = (typeof pdbCache !== "undefined" && pdbCache) ? pdbCache[pdbCacheKey()] : null;
+            if (pdbHit && Date.now() - pdbHit.at < SETTINGS_FRESH_MS) {
+              patientDb.total = pdbHit.total || 0;
+              renderPatientDb(pdbHit.patients || []);
+              patientDbWriteHash();
+            } else loadPatientDb();
+          }
           /* v96 F3：候补名单与后台账号只在首次打开对应分类时拉（首屏不发这两个请求）；
              失败时不记已加载，下次打开再试 */
           if (id === "waitlist-card" && !$("settings-page").classList.contains("hidden") && !waitlistLoadedOnce) loadWaitlist();
@@ -2555,6 +2578,7 @@
               note.textContent = "加载失败，请重试。";
               return;
             }
+            emailLogFresh_ = { key: emailLogKey_(), at: Date.now() }; /* 2026-12-18 第三批：记新鲜度（同条件 5 分钟内切回不重拉） */
             renderEmailLog(res.rows || [], res.total || 0);
           }).catch(function () {
             note.textContent = "网络异常，邮件记录没能加载出来，请刷新重试。";
@@ -2615,6 +2639,7 @@
               note.textContent = "加载失败，请重试。";
               return;
             }
+            feedbackFreshAt_ = Date.now(); /* 2026-12-18 第三批：记新鲜度（5 分钟内切回不重拉） */
             renderFeedback(res);
           }).catch(function () {
             note.textContent = "网络异常，病人反馈没能加载出来，请刷新重试。";
@@ -3419,12 +3444,12 @@
         }
         /* v123③：切日期时第三步调取预约规则（按周营业时间 + 按日营业时间），供日历底纹与代约时段用；
            登录那次 loadAdmin 回来时规则还没拉过（init 的 loadHours/loadDayHours 在 authStatus 回来后才调），
-           这时跳过、等 init 自己拉，避免登录时多拉一次（v36：参考数据各只拉 1 次）；之后切日期再按 10 秒去重刷新。
+           这时跳过、等 init 自己拉，避免登录时多拉一次（v36：参考数据各只拉 1 次）；之后切日期再按 5 分钟去重刷新（2026-12-18 第三批）。
            安静模式，失败不弹错、沿用已有的规则或兜底时间。 */
         function refreshBookingRules() {
           if (!getSession()) return;
           if (!state.hoursLoaded && !state.dayHoursLoaded) return;
-          if (Date.now() - lastRulesRefreshAt < 10000) return;
+          if (Date.now() - lastRulesRefreshAt < 5 * 60 * 1000) return; /* 2026-12-18 第三批：去重窗 10 秒→5 分钟 */
           loadHours({ quiet: true });
           loadDayHours({ quiet: true });
         }
@@ -3561,10 +3586,11 @@
               renderDayHoursList();
               /* v38 同理：按日设置刚拉到，日历/周视图的底纹立即跟着变 */
               if (apptView === "cal" || apptView === "week") renderCurrentView();
-            } else if (res && !quiet) {
-              handleAdminError(res, "读取按日营业时间失败");
+            } else {
+              lastRulesRefreshAt = 0; /* 2026-12-18 第三批：拉取失败失效去重，下次切日期重试（不被 5 分钟窗挡住） */
+              if (res && !quiet) handleAdminError(res, "读取按日营业时间失败");
             }
-          }).catch(function () { if (!quiet) showError("网络异常，按日营业时间没有读到，请再试一次。"); });
+          }).catch(function () { lastRulesRefreshAt = 0; if (!quiet) showError("网络异常，按日营业时间没有读到，请再试一次。"); });
         }
         /* v109：设置页「营业时间」区下面的按日设置列表（按 key 分组：一天多段合成一行） */
         function renderDayHoursList() {
@@ -3613,6 +3639,7 @@
               del.disabled = true;
               apiPost({ action: "deleteDayHours", date: first.date, clinic: first.clinic, doctor: first.doctor, sessionToken: getSession() }).then(function (res) {
                 if (res && res.ok === true) {
+                  lastRulesRefreshAt = 0; /* 2026-12-18 第三批：保存/删除工作时间后失效去重并立即重拉 */
                   loadDayHours();
                 } else if (res && (isSessionError(res) || res.error === "forbidden")) {
                   del.disabled = false;
@@ -3765,6 +3792,7 @@
             btn.disabled = false;
             if (res && res.ok === true) {
               $("dh-ok").classList.add("show");
+              lastRulesRefreshAt = 0; /* 2026-12-18 第三批：保存/删除工作时间后失效去重并立即重拉 */
               loadDayHours();
               setTimeout(closeDayHoursModal, 800);
             } else if (res && (isSessionError(res) || res.error === "forbidden")) {
@@ -4619,6 +4647,28 @@
         /* v165：病历区预览 + 预约记录段缓存（保存/定稿/改回编辑后清掉对应条目） */
         var unifiedNotePreviewCache = {};
         var unifiedNotesListCache = {};
+        /* 2026-12-18 第三批：getNote 共享缓存+在途合并——详情区治疗记录只需 note.treatmentNotes，
+           与预览缓存（{note, consent}）字段一致、可直接复用；但详情先拉到时只有治疗记录、
+           没有 consent，写进预览缓存会让预览跳过 noteDraft 丢授权摘要，故详情另存一份
+           noteDetailCache（bookingId→treatmentNotes），预览拉到全量时顺带回填它。
+           同一 bookingId 在途请求合并为一个 Promise；失败不缓存、下次重试。
+           新鲜度与预览缓存同口径（无 TTL）：保存治疗记录/病历/定稿/改回编辑时同步更新或失效。 */
+        var noteDetailCache = {};
+        var noteFetchInFlight_ = {};
+        function fetchNoteOnce_(bookingId) {
+          var prev = unifiedNotePreviewCache[bookingId];
+          if (prev) return Promise.resolve(prev.note || null);
+          if (noteFetchInFlight_[bookingId]) return noteFetchInFlight_[bookingId];
+          var pr = apiGet("getNote", { bookingId: bookingId, sessionToken: getSession() }).then(function (res) {
+            delete noteFetchInFlight_[bookingId];
+            if (!res || res.ok !== true) throw new Error("getNote");
+            var note = res.note || null;
+            noteDetailCache[bookingId] = (note && note.treatmentNotes) || "";
+            return note;
+          }, function (err) { delete noteFetchInFlight_[bookingId]; throw err; });
+          noteFetchInFlight_[bookingId] = pr;
+          return pr;
+        }
         function apptStatusLabel_(b) {
           var st = String((b && b.status) || "");
           if (st === "已取消" || st.toLowerCase() === "cancelled") return "已取消";
@@ -4774,8 +4824,8 @@
           var cached = unifiedNotePreviewCache[bookingId];
           if (cached) { paint(cached); return; }
           preview.textContent = "正在加载病历预览…";
-          apiGet("getNote", { bookingId: bookingId, sessionToken: getSession() }).then(function (res) {
-            var data = { note: (res && res.ok === true && res.note) || null, consent: "" };
+          fetchNoteOnce_(bookingId).then(function (note) { /* 2026-12-18 第三批：与详情区共用在途 getNote */
+            var data = { note: note || null, consent: "" };
             return apiGet("noteDraft", { bookingId: bookingId, sessionToken: getSession() }).then(function (dr) {
               if (dr && dr.ok === true && dr.draft) data.consent = dr.draft.consent || "";
               unifiedNotePreviewCache[bookingId] = data;
@@ -6191,6 +6241,7 @@
             btn.disabled = false;
             if (res && res.ok === true) {
               $("wb-ok").classList.add("show");
+              lastRulesRefreshAt = 0; /* 2026-12-18 第三批：封时段保存后失效规则去重，下次切日期重拉营业规则 */
               refreshAdminData();
               setTimeout(closeWeekBlock, 800);
             } else if (res && (isSessionError(res) || res.error === "forbidden")) {
@@ -6675,7 +6726,7 @@
         var PATIENT_CACHE_TTL = 5 * 60 * 1000;
         var prefetchPatientRunning = false;
         /* v123：切日期的代数——新一天加载开始就加一，旧一天没跑完的病人预取立即停掉，不再占后端。
-           lastRulesRefreshAt：上次成功拉到营业规则（按周/按日）的时间戳，10 秒内不重复拉（登录时 init 已拉过一次）。 */
+           lastRulesRefreshAt：上次成功拉到营业规则（按周/按日）的时间戳，5 分钟内不重复拉（2026-12-18 第三批由 10 秒放宽；保存工作时间/封时段后失效，见各保存点）。 */
         var prefetchGen = 0;
         var lastRulesRefreshAt = 0;
         /* v154：缓存键——有邮箱用邮箱；无邮箱用电话后 10 位；都没用名字（只有名字的病人不串号）。 */
@@ -7074,6 +7125,95 @@
         }
         /* v36：面板里做完一项后只刷新面板数据（patientDetail 一次），日历色块由面板数据就地更新，不再另拉 admin */
         function refreshPanelAndCalendar() { refreshPatientPanel(); }
+        /* 2026-12-18 第三批：小开关本地 patch——提交成功后用提交值/回包值就地更新
+           patientPanel.data 与 patientDetailCache 里同一病人的副本，不再全量重拉 patientDetail
+           （仿打折区范本）。只 patch 本次提交/回包确认的字段：病人行未改字段在面板里可能是
+           intake 兜底值，回包 patient 只含资料表列值，整行覆盖会把兜底值冲空，故不整行替换。
+           patch 时 bumpAdminGen_：在途的旧 patientDetail/admin 回包落地时按代际丢弃并补拉，
+           不会把新值冲回旧值。客户资料库列表缓存一并失效（管控/联系方式列会变）。 */
+        /* 本地重渲染面板时保留正在编辑未存的输入（与 refreshPatientPanel 的 keepEdits 同口径，
+           否则 patch 后重渲染会冲掉其他区未保存的输入）。 */
+        function renderPanelLocal_() {
+          if (patientPanel.data) renderPatientPanel(patientPanel.data, ppDirtyContactEdits_(patientPanel.data));
+        }
+        function panelDataCopies_() {
+          var out = [];
+          if (patientPanel.data) out.push(patientPanel.data);
+          var cur = patientPanel.data && patientPanel.data.patient;
+          Object.keys(patientDetailCache).forEach(function (k) {
+            var d = patientDetailCache[k] && patientDetailCache[k].data;
+            if (!d || out.indexOf(d) >= 0) return;
+            var pt = d.patient;
+            if (cur && pt && String(pt.name || "").trim().toLowerCase() === String(cur.name || "").trim().toLowerCase() &&
+                String(pt.email || "").trim().toLowerCase() === String(cur.email || "").trim().toLowerCase()) out.push(d);
+          });
+          return out;
+        }
+        function patchPanelPatient_(fields) {
+          if (!fields) return;
+          panelDataCopies_().forEach(function (d) {
+            if (!d.patient) d.patient = {};
+            Object.keys(fields).forEach(function (k) { if (fields[k] !== undefined) d.patient[k] = fields[k]; });
+          });
+          if (typeof pdbCache !== "undefined") pdbCache = {};
+          bumpAdminGen_();
+        }
+        /* 保险 patch：fields 为提交值（hasInsurance/directBilling 长文案在此归一成 Yes/No，
+           与后端 insurancePublic_ 同口径）；formId 有值时同步 FORMS 区保险行状态。 */
+        function patchPanelInsurance_(fields, formId) {
+          var ins = {};
+          Object.keys(fields || {}).forEach(function (k) {
+            if (fields[k] === undefined) return;
+            if (k === "hasInsurance" || k === "directBilling") {
+              var v = String(fields[k] || "").trim();
+              ins[k] = /^yes/i.test(v) ? "Yes" : /^no/i.test(v) ? "No" : v;
+            } else ins[k] = fields[k];
+          });
+          ins.hasInsuranceForm = true;
+          panelDataCopies_().forEach(function (d) {
+            if (!d.insurance) d.insurance = {};
+            Object.keys(ins).forEach(function (k) { d.insurance[k] = ins[k]; });
+            (d.appointments || []).forEach(function (b) {
+              if (!b.forms) b.forms = {};
+              var old = b.forms.insurance || {};
+              b.forms.insurance = { done: true, formId: formId || old.formId || "",
+                submittedAt: old.submittedAt || todayToronto() };
+            });
+            /* 病人本人持有人时生日兜底（后端 patientDetail 同口径）：面板生日为空才补 */
+            if (d.patient && !String(d.patient.dob || d.patient.dateOfBirth || "").trim() &&
+                String(ins.policyholderRelationship || "").trim() === "Self" && ins.policyholderDob) {
+              d.patient.dob = ins.policyholderDob;
+              d.patient.dateOfBirth = ins.policyholderDob;
+            }
+          });
+          bumpAdminGen_();
+        }
+        /* 联系方式 patch 到预约副本：匹配口径与后端 syncBookingsContact_ 一致
+           （姓名相同，且邮箱/电话不冲突才算同一人，防共用邮箱家人串号）。 */
+        function patchBookingsContact_(oldName, oldEmail, oldPhone, fields) {
+          var on = String(oldName || "").trim().toLowerCase();
+          if (!on || !fields) return;
+          var oe = String(oldEmail || "").trim().toLowerCase();
+          var opTail = String(oldPhone || "").replace(/\D/g, "").slice(-10);
+          if (opTail.length < 7) opTail = "";
+          var seen = [];
+          function scan(arr) {
+            (arr || []).forEach(function (b) {
+              if (seen.indexOf(b) >= 0) return;
+              seen.push(b);
+              if (String(b.name || "").trim().toLowerCase() !== on) return;
+              var be = String(b.email || "").trim().toLowerCase();
+              if (be && be !== oe) return;
+              var bt = String(b.phone || "").replace(/\D/g, "").slice(-10);
+              if (bt.length < 7) bt = "";
+              if (bt && bt !== opTail) return;
+              Object.keys(fields).forEach(function (k) { if (fields[k] !== undefined) b[k] = fields[k]; });
+            });
+          }
+          scan(state.bookings);
+          scan(state.weekBookings);
+          panelDataCopies_().forEach(function (d) { scan(d.appointments); });
+        }
         /* v79：点预约标题跳到当天：回到当天并打开该单的统一页面 */
         function ppJumpToDay(b) {
           closeUnifiedPage();
@@ -7307,7 +7447,17 @@
                 applyReschedLocal_(b.bookingId, { status: "已取消" }); renderCurrentView(); /* v193 乐观显示已取消 */
                 apiPost({ action: "adminCancel", bookingId: b.bookingId, sessionToken: getSession(), notify: ppCancelNotify.cb.checked })
                   .then(function (r) {
-                    if (r && r.ok === true) { refreshPanelAndCalendar(); }
+                    if (r && r.ok === true) {
+                      /* 2026-12-18 第三批：回包带取消费派生字段，用回包本地 patch 不重拉；
+                         预付单取消会退余额（回包不带新余额），该情形保留重拉确认余额。 */
+                      if (b.payMethod === "预付" || r.cancelFee === undefined) { refreshPanelAndCalendar(); }
+                      else {
+                        applyReschedLocal_(b.bookingId, { status: "已取消",
+                          cancelType: r.cancelType, cancelFee: r.cancelFee, cancelFeeStatus: r.cancelFeeStatus });
+                        renderPanelLocal_();
+                        renderCurrentView();
+                      }
+                    }
                     else { applyReschedLocal_(b.bookingId, { status: oldStatus }); renderCurrentView(); done(); handleAdminError(r, "取消失败，已恢复，请先刷新确认再重试"); }
                   })
                   .catch(function () { applyReschedLocal_(b.bookingId, { status: oldStatus }); renderCurrentView(); done(); showError("网络异常，取消可能已成功，请先刷新确认，不要连点。"); });
@@ -7324,7 +7474,16 @@
                 applyReschedLocal_(b.bookingId, { status: "未到诊" }); renderCurrentView();
                 apiPost({ action: "markNoShow", bookingId: b.bookingId, sessionToken: getSession() })
                   .then(function (r) {
-                    if (r && r.ok === true) { refreshPanelAndCalendar(); }
+                    if (r && r.ok === true) {
+                      /* 2026-12-18 第三批：同取消——回包带爽约费派生字段本地 patch；预付单退余额保留重拉。 */
+                      if (b.payMethod === "预付") { refreshPanelAndCalendar(); }
+                      else {
+                        applyReschedLocal_(b.bookingId, { status: r.status || "未到诊",
+                          cancelType: r.cancelType, cancelFee: r.cancelFee, cancelFeeStatus: r.cancelFeeStatus });
+                        renderPanelLocal_();
+                        renderCurrentView();
+                      }
+                    }
                     else { applyReschedLocal_(b.bookingId, { status: oldStatus2 }); renderCurrentView(); done(); handleAdminError(r, "标记爽约失败，已恢复，请先刷新确认再重试"); }
                   })
                   .catch(function () { applyReschedLocal_(b.bookingId, { status: oldStatus2 }); renderCurrentView(); done(); showError("网络异常，爽约可能已标记，请先刷新确认，不要连点。"); });
@@ -7572,38 +7731,33 @@
             btn.disabled = false;
             btn.textContent = "保存病人信息";
             if (res && res.ok === true) {
-              /* 面板身份跟新值走（邮箱改了下次就按新邮箱拉），800ms 后重拉显示新值（与保险保存同口径） */
+              /* 2026-12-18 第三批：本地 patch 不再 800ms 后全量重拉——只 patch 本次改动字段
+                 （回包 patient 只含资料表列值，整行覆盖会冲掉面板里 intake 兜底的未改字段）；
+                 姓名/电话/邮箱改动按后端 syncBookingsContact_ 同口径同步预约副本，缓存换键。 */
               var saved = (res && res.patient) || {};
+              var patchFields = {};
+              Object.keys(changed).forEach(function (k) {
+                patchFields[k] = saved[k] !== undefined ? saved[k] : changed[k];
+                if (PP_CONTACT_LEGACY[k]) patchFields[PP_CONTACT_LEGACY[k]] = patchFields[k];
+              });
+              patchPanelPatient_(patchFields);
+              var bkPatch = {};
+              if (changed.name !== undefined) bkPatch.name = patchFields.name;
+              if (changed.phone !== undefined) bkPatch.phone = patchFields.phone;
+              if (changed.email !== undefined) bkPatch.email = patchFields.email;
+              if (Object.keys(bkPatch).length) patchBookingsContact_(oldName, oldEmail, oldPhone, bkPatch);
               if (saved.name !== undefined) patientPanel.name = saved.name;
               if (saved.email !== undefined) patientPanel.email = saved.email;
               if (saved.phone !== undefined) patientPanel.phone = saved.phone;
-              /* v153：后端回了规范键才写回本地行（双写规范键与旧显示键），没回的不猜。 */
-              if (patientPanel.data && patientPanel.data.patient) {
-                PP_CONTACT_FIELDS.forEach(function (k) {
-                  if (saved[k] === undefined) return;
-                  patientPanel.data.patient[k] = saved[k];
-                  if (PP_CONTACT_LEGACY[k]) patientPanel.data.patient[PP_CONTACT_LEGACY[k]] = saved[k];
-                });
-              }
-              /* v150：邮箱/电话与另一位病人共用时行内提示（不拦截，已存上）。 */
+              patientDetailCacheEvict(oldEmail, oldPhone, oldName);
+              if (patientPanel.data) patientDetailCacheSet(patientPanel.email, patientPanel.data, patientPanel.phone, patientPanel.name);
+              var okText = (res.sharedEmail || res.sharedPhone)
+                ? "已保存 ✓（该" + (res.sharedEmail ? "邮箱" : "") + (res.sharedEmail && res.sharedPhone ? "、" : "") + (res.sharedPhone ? "电话" : "") + "已有另一位病人共用）"
+                : "已保存 ✓"; /* v150：共用提示保留 */
+              renderPanelLocal_();
+              renderCurrentView();
               var okEl = $("pp-contact-ok");
-              if (res.sharedEmail || res.sharedPhone) {
-                okEl.textContent = "已保存 ✓（该" + (res.sharedEmail ? "邮箱" : "") + (res.sharedEmail && res.sharedPhone ? "、" : "") + (res.sharedPhone ? "电话" : "") + "已有另一位病人共用）";
-              } else {
-                okEl.textContent = "已保存 ✓";
-              }
-              okEl.classList.add("show");
-              setTimeout(function () {
-                /* v154：邮箱/电话/名字任一有就能重拉（只有名字的病人也能拉）；三者都空才就地改本地行 */
-                if (patientPanel.email || patientPanel.phone || patientPanel.name) { refreshPatientPanel(); return; }
-                /* 没邮箱没电话没名字的病人 refreshPatientPanel 拉不到：就地改本地病人行再重渲染 */
-                if (patientPanel.data && patientPanel.data.patient) {
-                  if (saved.name !== undefined) patientPanel.data.patient.name = saved.name;
-                  if (saved.phone !== undefined) patientPanel.data.patient.phone = saved.phone;
-                  if (saved.email !== undefined) patientPanel.data.patient.email = saved.email;
-                  renderPatientPanel(patientPanel.data);
-                }
-              }, 800);
+              if (okEl) { okEl.textContent = okText; okEl.classList.add("show"); }
             } else if (res && (isSessionError(res) || res.error === "forbidden")) {
               handleAdminError(res, "保存失败");
             } else {
@@ -7622,7 +7776,7 @@
         /* v117：原地改保险信息的保存——读病人信息区六个输入框 + 授权勾选，走 updateInsurance
            （校验：公司必填；保险号管理端不卡——v145 起只填公司名就能存，新老病人同口径；
            已有表单可取消勾选撤销授权，无表单时新建仍须勾选）。
-           成功显示“已保存 ✓”，800ms 后重拉病人面板（保险区与保险授权表单都显示新值）。 */
+           成功显示“已保存 ✓”，本地 patch 保险区与 FORMS 状态（2026-12-18 第三批，不再 800ms 后重拉）。 */
         function savePatientInsurance() {
           var pt = (patientPanel.data && patientPanel.data.patient) || null;
           /* v155：保险旧值改读顶层 res.insurance（后端 v95.4 起 patient 里不再含保险键）。 */
@@ -7686,8 +7840,21 @@
             btn.disabled = false;
             btn.textContent = "保存保险信息";
             if (res && res.ok === true) {
-              $("pp-ins-ok").classList.add("show");
-              setTimeout(refreshPatientPanel, 800); /* 800ms 后重拉，保险区显示新值 */
+              /* 2026-12-18 第三批：回包只带 formId/created，保险字段用提交值本地 patch
+                 （含 FORMS 保险行与授权勾选状态），不再 800ms 后全量重拉。 */
+              var insPatch = {
+                insuranceCompany: company, memberNumber: member, groupNumber: group,
+                policyholderName: holderName, policyholderRelationship: holderRel,
+                policyholderDob: holderDob, authorized: authorized
+              };
+              if (postBody.hasInsurance !== undefined) insPatch.hasInsurance = postBody.hasInsurance;
+              if (postBody.directBilling !== undefined) insPatch.directBilling = postBody.directBilling;
+              if (postBody.planMemberFirstName !== undefined) insPatch.planMemberFirstName = postBody.planMemberFirstName;
+              if (postBody.planMemberLastName !== undefined) insPatch.planMemberLastName = postBody.planMemberLastName;
+              patchPanelInsurance_(insPatch, res.formId);
+              renderPanelLocal_();
+              var insOk = $("pp-ins-ok");
+              if (insOk) insOk.classList.add("show");
             } else if (res && (isSessionError(res) || res.error === "forbidden")) {
               handleAdminError(res, "保存失败");
             } else {
@@ -8131,7 +8298,10 @@
               toggleBtn.disabled = true;
               apiPost({ action: "setPatientFlags", email: pt.email, onlineBooking: next, sessionToken: getSession() })
                 .then(function (r) {
-                  if (r && r.ok === true) { refreshPatientPanel(); }
+                  if (r && r.ok === true) { /* 2026-12-18 第三批：本地 patch 不重拉（回包 patient 确认值优先） */
+                    patchPanelPatient_({ onlineBooking: (r.patient && r.patient.onlineBooking) || next });
+                    renderPanelLocal_();
+                  }
                   else { toggleBtn.disabled = false; handleAdminError(r, "操作失败"); }
                 })
                 .catch(function () { toggleBtn.disabled = false; showError("网络异常，操作没有成功，请再试一次。"); });
@@ -8146,7 +8316,10 @@
               prepayBtn.disabled = true;
               apiPost({ action: "setPatientFlags", email: pt.email, prepayRequired: next, sessionToken: getSession() })
                 .then(function (r) {
-                  if (r && r.ok === true) { refreshPatientPanel(); }
+                  if (r && r.ok === true) { /* 2026-12-18 第三批：本地 patch 不重拉 */
+                    patchPanelPatient_({ prepayRequired: (r.patient && r.patient.prepayRequired) || next });
+                    renderPanelLocal_();
+                  }
                   else { prepayBtn.disabled = false; handleAdminError(r, "操作失败"); }
                 })
                 .catch(function () { prepayBtn.disabled = false; showError("网络异常，操作没有成功，请再试一次。"); });
@@ -8173,7 +8346,13 @@
               topBtn.disabled = true;
               apiPost({ action: "addPrepaidBalance", email: pt.email, amount: amount, sessionToken: getSession() })
                 .then(function (r) {
-                  if (r && r.ok === true) { refreshPatientPanel(); }
+                  if (r && r.ok === true) { /* 2026-12-18 第三批：余额是派生值，用回包 prepaidBalance 本地 patch 不重拉 */
+                    var newBal = r.prepaidBalance !== undefined ? r.prepaidBalance
+                      : (r.patient && r.patient.prepaidBalance !== undefined ? r.patient.prepaidBalance
+                        : ppRound2((Number(pt.prepaidBalance) || 0) + amount));
+                    patchPanelPatient_({ prepaidBalance: newBal });
+                    renderPanelLocal_();
+                  }
                   else { topBtn.disabled = false; handleAdminError(r, "充值失败"); }
                 })
                 .catch(function () { topBtn.disabled = false; showError("网络异常，充值没有成功，请再试一次。"); });
@@ -8192,9 +8371,13 @@
             noteBtn.textContent = "保存备注";
             noteBtn.addEventListener("click", function () {
               noteBtn.disabled = true;
-              apiPost({ action: "setPatientFlags", email: pt.email, note: noteInput.value.trim(), sessionToken: getSession() })
+              var noteVal = noteInput.value.trim();
+              apiPost({ action: "setPatientFlags", email: pt.email, note: noteVal, sessionToken: getSession() })
                 .then(function (r) {
-                  if (r && r.ok === true) { refreshPatientPanel(); }
+                  if (r && r.ok === true) { /* 2026-12-18 第三批：本地 patch 不重拉 */
+                    patchPanelPatient_({ note: (r.patient && r.patient.note !== undefined) ? r.patient.note : noteVal });
+                    renderPanelLocal_();
+                  }
                   else { noteBtn.disabled = false; handleAdminError(r, "保存失败"); }
                 })
                 .catch(function () { noteBtn.disabled = false; showError("网络异常，保存没有成功，请再试一次。"); });
@@ -8630,7 +8813,9 @@
                 });
                 if (patientPanel.data) renderPatientPanel(patientPanel.data);
                 renderCurrentView();
-                refreshPanelAndCalendar();
+                /* 2026-12-18 第三批：回包派生字段（payStatus/paidTotal/payments/中药/HST）已由
+                   optimisticMarkPaid_ 写回全部本地副本并重算合计，不再全量重拉 patientDetail。 */
+                bumpAdminGen_();
                 prefetchReceipt_(b.bookingId); /* 2026-12-18：后台预取收据，打印不用等校准 */
               }
               else {
@@ -8689,7 +8874,13 @@
             var body = { action: "savePrescription", bookingId: b.bookingId, herbName: herbName, sessionToken: getSession() };
             if (herbInput.value.trim() !== "") body.herbAmount = ppRound2(herb);
             apiPost(body).then(function (r) {
-              if (r && r.ok === true) { refreshPanelAndCalendar(); }
+              if (r && r.ok === true) {
+                /* 2026-12-18 第三批：回包带 herbName/herbAmount/herbHst 派生值，本地 patch 全部副本并重算合计，不重拉 */
+                applyReschedLocal_(b.bookingId, { herbName: r.herbName !== undefined ? r.herbName : herbName,
+                  herbAmount: r.herbAmount, herbHst: r.herbHst });
+                renderPanelLocal_();
+                renderCurrentView();
+              }
               else { saveBtn.disabled = false; handleAdminError(r, "保存处方失败"); }
             }).catch(function () { saveBtn.disabled = false; showError("网络异常，处方没有保存，请再试一次。"); });
           });
@@ -8722,7 +8913,13 @@
               action: "changeService", bookingId: b.bookingId || b.id, service: newId,
               override: true, notify: notifyCb ? notifyCb.checked : true, sessionToken: getSession()
             }).then(function (r) {
-              if (r && r.ok === true) { refresh(); }
+              if (r && r.ok === true) {
+                /* 2026-12-18 第三批：回包带 type/end/finalPrice/payStatus 派生值（优惠码折后价、结束时间），
+                   用回包本地 patch 全部副本并本地重渲染，不再走 refresh 全量重拉。 */
+                applyReschedLocal_(b.bookingId || b.id, { type: r.type, end: r.end,
+                  finalPrice: r.finalPrice, payStatus: r.payStatus });
+                rerenderAfterReschedLocal_();
+              }
               else {
                 applyReschedLocal_(b.bookingId || b.id, svcOld);
                 sel.disabled = false; sel.value = curId;
@@ -9000,7 +9197,7 @@
           /* v101-fix(2)：侧栏表单状态（renderUnifiedSide）也要重渲染——换病人后本地 b.forms 已置空，
              不调它标签会一直显示旧病人的“✓”，点开仍是旧表；它只读本地 unifiedBooking()，不发请求。 */
           renderUnifiedSide();
-          if (patientPanel.data) renderPatientPanel(patientPanel.data);
+          renderPanelLocal_();
         }
         /* v144：快速改约表单（ClinicSense 预约编辑页式样，一次选好、一次保存；替代 v124 的
            createReschedControls 内联下拉与病人面板的 svcRow 服务行）。
@@ -10614,13 +10811,25 @@
                 bkContactSave.textContent = "保存联系方式";
                 if (res && res.ok === true) {
                   bkContactMsg.textContent = "已保存 ✓" + (res.patientSynced ? "（病人资料库已同步" + (res.syncedBookings ? "，其余 " + res.syncedBookings + " 单预约已跟随" : "") + "）" : "（病人资料未找到，未同步）");
-                  /* 本单就是当前面板的病人时，面板身份跟着新值走，再重拉 */
-                  if (patientPanel.name === (b.name || "") || patientPanel.email === (b.email || "")) {
-                    if (nn !== (b.name || "")) patientPanel.name = nn;
-                    if (np !== (b.phone || "")) patientPanel.phone = np;
-                    if (ne !== (b.email || "")) patientPanel.email = ne;
-                    refreshPatientPanel();
+                  /* 2026-12-18 第三批：本地 patch 不再重拉 patientDetail——预约副本按后端同步口径改，
+                     面板病人行只改本次字段（病人资料已同步时），面板身份跟新值走、缓存换键；
+                     预约列表仍走原有 refreshAdminData 确认。 */
+                  var bkFields = {};
+                  if (nn !== (b.name || "")) bkFields.name = nn;
+                  if (np !== (b.phone || "")) bkFields.phone = np;
+                  if (ne !== (b.email || "")) bkFields.email = ne;
+                  var panelMatchBk = patientPanel.name === (b.name || "") || patientPanel.email === (b.email || "");
+                  patchBookingsContact_(b.name || "", b.email || "", b.phone || "", bkFields);
+                  if (panelMatchBk) {
+                    if (res.patientSynced) patchPanelPatient_(bkFields);
+                    var oldPanelEmail = patientPanel.email, oldPanelPhone = patientPanel.phone, oldPanelName = patientPanel.name;
+                    if (bkFields.name !== undefined) patientPanel.name = bkFields.name;
+                    if (bkFields.phone !== undefined) patientPanel.phone = bkFields.phone;
+                    if (bkFields.email !== undefined) patientPanel.email = bkFields.email;
+                    patientDetailCacheEvict(oldPanelEmail, oldPanelPhone, oldPanelName);
+                    if (patientPanel.data) patientDetailCacheSet(patientPanel.email, patientPanel.data, patientPanel.phone, patientPanel.name);
                   }
+                  bumpAdminGen_();
                   refreshAdminData();
                 } else {
                   bkContactMsg.textContent = "保存失败" + (res && res.error ? "：" + res.error : "，请再试一次。");
@@ -11052,7 +11261,7 @@
                       });
                       /* v101-fix3（漂移①）：本次收款已提交，草稿作废——重建后表单按服务端新状态显示，不再恢复旧输入。 */
                       delete detPayDraft_[b.bookingId || b.id || ""];
-                      if (patientPanel.data) renderPatientPanel(patientPanel.data);
+                      renderPanelLocal_();
                       renderCurrentView();
                       refreshAdminData();
                       prefetchReceipt_(b.bookingId); /* 2026-12-18：后台预取收据，打印不用等校准 */
@@ -11362,6 +11571,11 @@
                     tnSaved.style.display = "inline";
                     setTimeout(function () { tnSaved.style.display = "none"; }, 1500);
                     b.hasNote = true;
+                    /* 2026-12-18 第三批：同步更新详情缓存；预览/记录段缓存失效
+                       （无病历时后端会新建带草稿主诉的病历行，预览只 patch 治疗记录会缺字段，故失效重拉） */
+                    noteDetailCache[bookingId] = tnTa.value;
+                    delete unifiedNotePreviewCache[bookingId];
+                    unifiedNotesListCache = {};
                   } else {
                     handleAdminError(res, "治疗记录保存失败");
                     tnSaved.textContent = "保存失败，请重试";
@@ -11382,11 +11596,17 @@
             detail.appendChild(tnWrap);
             var tnBid = b.bookingId || b.id;
             if (tnBid) {
-              apiGet("getNote", { bookingId: tnBid, sessionToken: getSession() }).then(function (res) {
-                if (res && res.ok === true && res.note && res.note.treatmentNotes && !tnEdited) {
-                  tnTa.value = res.note.treatmentNotes;
-                }
-              }).catch(function () { /* 取不到现值时留空，不挡写记录 */ });
+              /* 2026-12-18 第三批：先读缓存（预览全量或详情治疗记录），没有才发 getNote 且同单在途合并 */
+              var tnCached = unifiedNotePreviewCache[tnBid]
+                ? ((unifiedNotePreviewCache[tnBid].note && unifiedNotePreviewCache[tnBid].note.treatmentNotes) || "")
+                : (Object.prototype.hasOwnProperty.call(noteDetailCache, tnBid) ? noteDetailCache[tnBid] : null);
+              if (tnCached !== null) {
+                if (tnCached && !tnEdited) tnTa.value = tnCached;
+              } else {
+                fetchNoteOnce_(tnBid).then(function (note) {
+                  if (note && note.treatmentNotes && !tnEdited) tnTa.value = note.treatmentNotes;
+                }).catch(function () { /* 取不到现值时留空，不挡写记录 */ });
+              }
             }
           }
           /* 改付款方式：已付单（非预付、非坏账）可改方式，只改方式不改金额；写 AC 明细与 V 列，与实收口径一致。管理者+前台。 */
@@ -11434,13 +11654,17 @@
                        按钮也在这里恢复可用，免得重渲染没换掉表单时一直禁用。 */
                     savePm.disabled = false;
                     if (res && res.ok === true) {
-                      refreshAdminData();
-                      /* v150：没邮箱的病人按电话匹配（同上，电话后 10 位比对）。 */
-                      var panelMatch = (patientPanel.email && (b.email || "") && patientPanel.email === (b.email || "").trim().toLowerCase()) ||
-                        (patientPanel.phone && (b.phone || "") && String(patientPanel.phone).replace(/\D/g, "").slice(-10) === String(b.phone || "").replace(/\D/g, "").slice(-10));
-                      if (panelMatch && !$("unified-page").classList.contains("hidden")) {
+                      /* 2026-12-18 第三批：回包 booking 带 payMethod/payments 派生值，本地 patch 全部副本
+                         不再重拉 patientDetail（预约列表仍走原有 refreshAdminData 确认）；
+                         回包缺 booking（旧后端）时保留原重拉。 */
+                      if (res.booking && res.booking.payMethod !== undefined) {
+                        applyReschedLocal_(b.bookingId, { payMethod: res.booking.payMethod,
+                          payments: res.booking.payments || payments });
+                        renderPanelLocal_();
+                      } else if (!$("unified-page").classList.contains("hidden")) {
                         refreshPanelAndCalendar();
                       }
+                      refreshAdminData();
                     }
                     else { handleAdminError(res, "改付款方式失败"); }
                   })
@@ -11620,6 +11844,7 @@
               apiPost({ action: "unblock", row: bl.row, sessionToken: getSession() })
                 .then(function (res) {
                   if (res && res.ok === true) {
+                    lastRulesRefreshAt = 0; /* 2026-12-18 第三批：解除封时段后失效规则去重 */
                     refreshAdminData();
                   } else {
                     btn.disabled = false;
@@ -11788,10 +12013,11 @@
               renderHours();
               /* v38：营业时间刚拉到（或改完重拉），日历/周视图的底纹立即跟着变 */
               if (apptView === "cal" || apptView === "week") renderCurrentView();
-            } else if (res && !quiet) {
-              handleAdminError(res, "读取营业时间失败");
+            } else {
+              lastRulesRefreshAt = 0; /* 2026-12-18 第三批：拉取失败失效去重，下次切日期重试（不被 5 分钟窗挡住） */
+              if (res && !quiet) handleAdminError(res, "读取营业时间失败");
             }
-          }).catch(function () { if (!quiet) showError("网络异常，营业时间没有读到，请再试一次。"); });
+          }).catch(function () { lastRulesRefreshAt = 0; if (!quiet) showError("网络异常，营业时间没有读到，请再试一次。"); });
         }
         var hoursDoctorPrev_ = "", hoursClinicPrev_ = ""; /* 2026-12-18：切换医生/诊所前未保存确认用 */
         function renderHours() {
@@ -11941,6 +12167,7 @@
                 wrap.style.outline = "";
                 saveBtn.textContent = "保存";
                 okEl.classList.add("show");
+                lastRulesRefreshAt = 0; /* 2026-12-18 第三批：保存工作时间后失效去重并立即重拉（loadHours 直调本就绕过去重） */
                 loadHours();
               } else if (res && isSessionError(res)) {
                 handleAdminError(res, "保存失败");
@@ -11982,6 +12209,7 @@
               apiPost({ action: "deleteHours", row: r.row, sessionToken: getSession() })
                 .then(function (res) {
                   if (res && res.ok === true) {
+                    lastRulesRefreshAt = 0; /* 2026-12-18 第三批：保存/删除工作时间后失效去重并立即重拉 */
                     loadHours();
                   } else {
                     delBtn.disabled = false;
@@ -14259,6 +14487,7 @@
             $("note-title").textContent = "编辑病历";
             noteState.hasNote = true; /* v100：首次保存后有了病历，定稿按钮出现 */
             delete unifiedNotePreviewCache[noteState.booking.bookingId]; unifiedNotesListCache = {}; /* v165 */
+            noteDetailCache[noteState.booking.bookingId] = d.treatmentNotes || ""; /* 2026-12-18 第三批：保存病历同步详情缓存 */
             applyNoteLock();
             refreshAdminData();
           }).catch(function () {
@@ -14338,6 +14567,10 @@
             applyNoteLock();
             $("note-ok").textContent = "已定稿 ✓";
             $("note-ok").classList.add("show");
+            /* 2026-12-18 第三批：定稿前刚保存过病历，预览/详情缓存失效重拉（定稿状态与治疗记录以服务端为准） */
+            delete unifiedNotePreviewCache[noteState.booking.bookingId];
+            delete noteDetailCache[noteState.booking.bookingId];
+            unifiedNotesListCache = {};
             refreshAdminData();
           }).catch(function () {
             noteState.finalized = false;
@@ -14371,6 +14604,7 @@
             }
             $("note-ok").textContent = "已改回编辑 ✓";
             $("note-ok").classList.add("show");
+            delete unifiedNotePreviewCache[noteState.booking.bookingId]; /* 2026-12-18 第三批：改回编辑后预览定稿状态失效重拉 */
             refreshAdminData();
           }).catch(function () {
             noteState.finalized = true;
@@ -16809,7 +17043,19 @@
             btnB.textContent = "保存保险信息";
             if (res && res.ok === true) {
               if (res.formId) { currentViewForm.id = res.formId; currentViewForm.isNew = false; }
-              refreshPatientPanel(); /* 病人信息区保险字段显示新值 */
+              /* 2026-12-18 第三批：提交值本地 patch 保险区+FORMS 状态，不再全量重拉 */
+              var insPatch2 = {
+                insuranceCompany: merged.insuranceCompany, memberNumber: merged.memberNumber,
+                groupNumber: merged.groupNumber || "", policyholderName: merged.policyholderName || "",
+                policyholderRelationship: merged.policyholderRelationship || "",
+                policyholderDob: merged.policyholderDob || "", authorized: postBody.authorized
+              };
+              if (postBody.hasInsurance !== undefined) insPatch2.hasInsurance = postBody.hasInsurance;
+              if (postBody.directBilling !== undefined) insPatch2.directBilling = postBody.directBilling;
+              if (postBody.planMemberFirstName !== undefined) insPatch2.planMemberFirstName = postBody.planMemberFirstName;
+              if (postBody.planMemberLastName !== undefined) insPatch2.planMemberLastName = postBody.planMemberLastName;
+              patchPanelInsurance_(insPatch2, res.formId);
+              renderPanelLocal_();
               /* 改动合并进当前表单内容，原地重渲染编辑表单显示新值（后端已读回核对过，不用再拉一次） */
               Object.keys(diff).forEach(function (k) { currentViewForm.content[k] = diff[k]; });
               renderInsuranceEditForm(currentViewForm);
@@ -18512,6 +18758,7 @@
                 $("block-start").disabled = false;
                 $("block-end").disabled = false;
               }
+              lastRulesRefreshAt = 0; /* 2026-12-18 第三批：封时段保存后失效规则去重，下次切日期重拉营业规则 */
               refreshAdminData();
             } else {
               handleAdminError(res, "封时段失败");
@@ -18635,7 +18882,7 @@
             }
             okEl.textContent = lines.join(" ");
             okEl.classList.add("show");
-            if (!res.dryRun) { $("bulk-subject").value = ""; $("bulk-body").value = ""; }
+            if (!res.dryRun) { $("bulk-subject").value = ""; $("bulk-body").value = ""; emailLogFresh_.at = 0; } /* 2026-12-18 第三批：群发后邮件记录失效，下次切入重拉 */
           }).catch(function () {
             btn.disabled = false;
             btn.textContent = "发送群发邮件";
