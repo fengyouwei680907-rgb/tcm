@@ -1309,7 +1309,6 @@
             </div>
           </div>
           <button type="submit" class="submit-btn" id="pdb-apply-btn">应用</button>
-          <button type="button" class="submit-btn" id="pdb-clear-btn">清除</button>
           <button type="button" class="submit-btn" id="pdb-all-btn">显示全部</button>
           <p class="err" id="pdb-err"></p>
         </form>
@@ -2060,7 +2059,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v182"; /* v182（2026-12-19）：取消/爽约预约下方加收据/发票、打印、发送按钮（发送优先邮箱、没邮箱短信；含无取消费 $0 单） */
+        var APP_VERSION = "v183"; /* v182（2026-12-19）：取消/爽约预约下方加收据/发票、打印、发送按钮（发送优先邮箱、没邮箱短信；含无取消费 $0 单） */
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -13776,11 +13775,6 @@
         $("patient-db-form").addEventListener("submit", function (ev) {
           ev.preventDefault();
           patientDbReadFilters();
-          patientDb.page = 1;
-          loadPatientDb();
-        });
-        $("pdb-clear-btn").addEventListener("click", function () {
-          patientDbClearFilters();
           patientDb.page = 1;
           loadPatientDb();
         });
