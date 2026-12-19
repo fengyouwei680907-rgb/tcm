@@ -2073,7 +2073,24 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v185"; /* v182（2026-12-19）：取消/爽约预约下方加收据/发票、打印、发送按钮（发送优先邮箱、没邮箱短信；含无取消费 $0 单） */
+        var APP_VERSION = "v186";
+        /* v186：自动查新版（2026-12-19 用户手机缓存旧版刷不出来）——打开页面时
+           带时间戳拉一次 admin.html 比版本号，有新版自动跳到 ?v=新版 重载；
+           sessionStorage 按版本防循环。手机主屏图标/浏览器恢复旧页也生效。 */
+        (function () {
+          try {
+            fetch(location.pathname + "?vcheck=" + Date.now(), { cache: "no-store" })
+              .then(function (r) { return r.text(); })
+              .then(function (t) {
+                var m = t.match(/APP_VERSION = "(v[0-9]+)"/);
+                if (!m || m[1] === APP_VERSION) return;
+                var guard = "adminReloadedFor_" + m[1];
+                if (sessionStorage.getItem(guard)) return;
+                sessionStorage.setItem(guard, "1");
+                location.replace(location.pathname + "?v=" + m[1]);
+              }).catch(function () { /* 查不到新版就用当前版，不挡使用 */ });
+          } catch (e) { /* 忽略 */ }
+        })(); /* v182（2026-12-19）：取消/爽约预约下方加收据/发票、打印、发送按钮（发送优先邮箱、没邮箱短信；含无取消费 $0 单） */
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
