@@ -2060,7 +2060,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v181"; /* v181（2026-12-19）：预约记录显示已取消/未到诊分组，手机上也能找到取消单（如 Jingtao Su） */
+        var APP_VERSION = "v182"; /* v182（2026-12-19）：取消/爽约预约下方加收据/发票、打印、发送按钮（发送优先邮箱、没邮箱短信；含无取消费 $0 单） */
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -4936,26 +4936,11 @@
           /* v97：已取消/未到诊且有取消费 → 按取消费出单据（后端 handleGetReceipt_/handleGetInvoice_ 已改走取消费单据）：
              fee 已收/豁免显示“取消费收据”（openReceipt），fee 未收显示“取消费发票”（openInvoice）；
              汇总行显示取消费与费用状态而非原价。 */
-          if ((cancelled || noshow) && Number(b.cancelFee) > 0) {
-            sum.textContent = (noshow ? "爽约费 " : "取消费 ") + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收");
-            if (canDo("pay")) {
-              if (b.cancelFeeStatus === "已收" || b.cancelFeeStatus === "豁免") {
-                var feeRcBtn = document.createElement("button");
-                feeRcBtn.type = "button";
-                feeRcBtn.className = "pay-btn";
-                feeRcBtn.textContent = (b.receiptNo ? "取消费收据 #" + b.receiptNo : "取消费收据") + (b.receiptEmailed === "是" ? " · 已发送" : "");
-                feeRcBtn.addEventListener("click", function () { openReceipt(b.bookingId); });
-                el.appendChild(feeRcBtn);
-                /* v165：短信发送收据只留收据弹窗内一处，发票收据区只留收据#/发票#入口 */
-              } else {
-                var feeInvBtn = document.createElement("button");
-                feeInvBtn.type = "button";
-                feeInvBtn.className = "pay-btn";
-                feeInvBtn.textContent = b.receiptNo ? "取消费发票 #" + b.receiptNo : "取消费发票";
-                feeInvBtn.addEventListener("click", function () { openInvoice(b.bookingId); });
-                el.appendChild(feeInvBtn);
-              }
-            }
+          if (cancelled || noshow) {
+            /* v182：无取消费（提前取消）也出 $0 收据；三按钮与预约记录/详情同款 */
+            sum.textContent = (noshow ? "爽约费 " : "取消费 ") + fmtMoney(b.cancelFee) + " · " +
+              (Number(b.cancelFee) > 0 ? (b.cancelFeeStatus || "未收") : (b.cancelFeeStatus === "豁免" ? "豁免" : "无取消费"));
+            if (canDo("pay")) el.appendChild(buildVoidedReceiptRow(b));
           } else if (!cancelled && !noshow && canDo("pay")) {
             if (b.payStatus === "已付") {
               var rcBtn = document.createElement("button");
@@ -5336,6 +5321,88 @@
         /* v100：预约记录——以前的预约（已到诊/已完成，日期倒序）与未来预约（日期正序）分组；
            统计次数按已到诊/已发生的算（过去到诊 + 历史累计），未来预约只计单数；
            每条前面可勾选（多选进合并文件）、点开看全部内容（复用 buildBookingDetail，过去与未来功能一致）。 */
+
+        /* v182（2026-12-19 用户令）：取消/爽约预约下方直接放收据+打印+发送按钮，
+           不用再进发票收据区找。未收出取消费/爽约费发票，已收/豁免/无费用出收据（豁免、无费用 $0 注明）；
+           打印开单据弹窗校准完自动打印；发送优先邮箱、没邮箱发短信（发票也可短信）。 */
+        function voidedDocInfo_(b) {
+          var noshow = (b.status || "") === "未到诊" || b.cancelType === "爽约";
+          var fee = receiptMoney2_(b.cancelFee);
+          var feeStatus = String(b.cancelFeeStatus || "").trim();
+          var waived = feeStatus === "豁免";
+          var feePaid = feeStatus === "已收" || b.payMethod === "预付";
+          var origPaid = receiptMoney2_(b.paidTotal);
+          var applied = receiptMoney2_(Math.min(Math.max(origPaid, 0), fee));
+          var amountDue = (feePaid || waived || fee <= 0) ? 0 : receiptMoney2_(Math.max(0, fee - applied));
+          var kind = amountDue > 0 ? "invoice" : "receipt";
+          var prefix = noshow ? "爽约费" : "取消费";
+          return { noshow: noshow, fee: fee, feeStatus: feeStatus, waived: waived, feePaid: feePaid,
+            amountDue: amountDue, kind: kind, prefix: prefix,
+            label: prefix + (kind === "invoice" ? "发票" : "收据") };
+        }
+        function sendVoidedDoc_(b, btn, statusEl) {
+          var info = voidedDocInfo_(b);
+          var bookingId = b.bookingId || b.id || "";
+          if (!bookingId || btn.disabled) return;
+          var rc = bookingContact_(bookingId);
+          btn.disabled = true;
+          var oldText = btn.textContent;
+          btn.textContent = "发送中…";
+          function done(msg) { btn.disabled = false; btn.textContent = oldText; if (statusEl) statusEl.textContent = msg; }
+          function bySms() {
+            sendReceiptSms_(bookingId, function (sentTo) {
+              done("已短信发到 " + sentTo + " ✓");
+            }, function () { done(""); }, info.kind);
+          }
+          if (rc.definitelyNoEmail) {
+            if (rc.definitelyNoPhone) { done("没有邮箱和电话，无法发送"); return; }
+            bySms(); return;
+          }
+          apiPost({ action: info.kind === "invoice" ? "emailInvoice" : "emailReceipt",
+            bookingId: bookingId, sessionToken: getSession() })
+            .then(function (res) {
+              if (res && res.ok === true) {
+                applyReschedLocal_(bookingId, { receiptEmailed: "是" });
+                done("已发到 " + (res.emailedTo || "病人邮箱") + " ✓");
+                renderUnifiedBilling();
+              } else if (res && res.error === "no_email" && !rc.definitelyNoPhone) {
+                bySms(); /* 没邮箱改短信（邮件未发，不会双发） */
+              } else {
+                done("");
+                handleAdminError(res, info.label + "邮件发送失败");
+              }
+            })
+            .catch(function () {
+              done("");
+              showError("网络异常，邮件可能已发出，请先查邮件记录确认，不要连点重发。");
+            });
+        }
+        function buildVoidedReceiptRow(b) {
+          var info = voidedDocInfo_(b);
+          var row = document.createElement("div");
+          row.className = "pay-row voided-receipt-row";
+          row.style.cssText = "flex-wrap:wrap;gap:8px;margin:6px 0 2px;";
+          var docBtn = document.createElement("button");
+          docBtn.type = "button"; docBtn.className = "pay-btn";
+          docBtn.textContent = (b.receiptNo ? info.label + " #" + b.receiptNo : info.label) +
+            (b.receiptEmailed === "是" ? " · 已发送" : "");
+          docBtn.addEventListener("click", function () { openReceiptDoc(b.bookingId || b.id, info.kind); });
+          var printBtn = document.createElement("button");
+          printBtn.type = "button"; printBtn.className = "pay-btn";
+          printBtn.textContent = "打印";
+          printBtn.addEventListener("click", function () { openReceiptDoc(b.bookingId || b.id, info.kind, true); });
+          var sendBtn = document.createElement("button");
+          sendBtn.type = "button"; sendBtn.className = "pay-btn";
+          sendBtn.textContent = "发送";
+          var statusEl = document.createElement("span");
+          statusEl.className = "pay-done";
+          sendBtn.addEventListener("click", function () { sendVoidedDoc_(b, sendBtn, statusEl); });
+          row.appendChild(docBtn);
+          row.appendChild(printBtn);
+          row.appendChild(sendBtn);
+          row.appendChild(statusEl);
+          return row;
+        }
         function renderUnifiedHistory(data) {
           var el = $("unified-history");
           if (!el) return;
@@ -5351,7 +5418,16 @@
           var totals = (d && d.totals) || {};
           var today = todayToronto();
           var past = [], future = [], voided = [];
+          /* v182（2026-12-19 用户令）：所有预约合并按时间倒序（最新在上），
+             取消/爽约不再沉底分组；改约是同单改时间、按新时间排只出现一次。
+             先按预约号去重，防同一单多副本重复计数/重复收费显示。 */
+          var seenIds = {}, deduped = [];
           list.forEach(function (b) {
+            var bid = b.bookingId || b.id || "";
+            if (bid) { if (seenIds[bid]) return; seenIds[bid] = true; }
+            deduped.push(b);
+          });
+          deduped.forEach(function (b) {
             /* v181（2026-12-19，Jingtao Su 取消单找不到）：已取消/未到诊不再滤掉，
                单独成组显示在预约记录最下方（日历/周视图仍隐藏已取消，不占治疗室显示）；
                手机上没有列表视图，这是手机找取消单、看取消费的入口。 */
@@ -5360,9 +5436,9 @@
             if ((b.date || "") < today) past.push(b);
             else future.push(b);
           });
-          voided.sort(function (a, b) { return (a.date < b.date) ? 1 : (a.date > b.date) ? -1 : ((a.start || "") < (b.start || "") ? 1 : -1); });
-          past.sort(function (a, b) { return (a.date < b.date) ? 1 : (a.date > b.date) ? -1 : ((a.start || "") < (b.start || "") ? 1 : -1); });
-          future.sort(function (a, b) { return (a.date > b.date) ? 1 : (a.date < b.date) ? -1 : ((a.start || "") > (b.start || "") ? 1 : -1); });
+          var allSorted = deduped.slice().sort(function (a, b) {
+            return (a.date < b.date) ? 1 : (a.date > b.date) ? -1 : ((a.start || "") < (b.start || "") ? 1 : -1);
+          }); /* v182：全部倒序，最新在上 */
           historyEnsureSelected(past.concat(future));
           var historyTotal = (totals.historyVisits !== undefined && totals.historyVisits !== null) ? totals.historyVisits : null;
           var sum = document.createElement("div");
@@ -5403,6 +5479,7 @@
             gh.textContent = title;
             el.appendChild(gh);
             arr.forEach(function (b) {
+              var isVoided = (b.status || "") === "已取消" || (b.status || "").toLowerCase() === "cancelled" || (b.status || "") === "未到诊"; /* v182：逐行判状态 */
               var id = b.bookingId || b.id || "";
               var row = document.createElement("div");
               row.className = "appt" + (isVoided ? " cancelled" : "");
@@ -5431,9 +5508,12 @@
                 (isVoided
                   ? " · " + ((b.status || "") === "未到诊" ? "未到诊" : "已取消") +
                     (Number(b.cancelFee) > 0 ? " · 取消费 " + fmtMoney(b.cancelFee) + " · " + (b.cancelFeeStatus || "未收") : " · 无取消费")
-                  : " · 应付 " + fmtMoney(billed) + (b.payStatus === "已付" ? " · 已付" + (b.payMethod ? "（" + b.payMethod + "）" : "") : " · 未付"));
+                  : " · " + (b.rescheduledFrom ? "已改约（原 " + b.rescheduledFrom + "） · " : "") +
+                    "应付 " + fmtMoney(billed) + (b.payStatus === "已付" ? " · 已付" + (b.payMethod ? "（" + b.payMethod + "）" : "") : " · 未付"));
               head.appendChild(sumBtn);
               row.appendChild(head);
+              /* v182：已取消/未到诊行下方直接放收据/打印/发送（手机不用展开详情） */
+              if (isVoided && canDo("pay")) row.appendChild(buildVoidedReceiptRow(b));
               var detWrap = document.createElement("div");
               detWrap.className = "hidden";
               row.appendChild(detWrap);
@@ -5449,10 +5529,8 @@
               el.appendChild(row);
             });
           }
-          /* v149（用户 2026-12-09 定）：未来预约放第一位、以前的预约放后面（组内排序不动）。 */
-          renderGroup("未来预约", future);
-          renderGroup("以前的预约", past);
-          renderGroup("已取消 / 未到诊", voided, true); /* v181 */
+          /* v182：全部合并一列按时间倒序（最新在上），状态逐行标清 */
+          renderGroup("全部预约（按时间倒序，最新在上）", allSorted);
           if (!past.length && !future.length && !voided.length) {
             var empty = document.createElement("p");
             empty.className = "empty";
@@ -11675,6 +11753,8 @@
             }
             detail.appendChild(feeRow);
           }
+          /* v182：取消/爽约详情下方收据/打印/发送（无取消费单也出 $0 收据） */
+          if ((cancelled || noshow) && canDo("pay")) detail.appendChild(buildVoidedReceiptRow(b));
           /* ---------- v100：治疗记录 / 改付款方式 / 坏账（过去与未来预约功能一致） ---------- */
           /* 治疗记录：管理者+医生可写（不取消的单；过去与未来都能写，存病历表 AA 列；与病历编辑器里的是同一份）。
              打开详情时异步拉 getNote 取现值填入，无病历时为空。 */
@@ -17292,15 +17372,16 @@
           not_paid: "该预约尚未付款，不能发收据短信。",
           already_cancelled: "该预约已取消，不能发收据短信。",
           fee_unpaid: "取消费尚未付款，请先发取消费发票。",
+          fee_paid: "取消费已收/已豁免，请发收据。",
           sms_not_configured: "短信服务未配置，请联系管理者。",
           sms_failed: "短信发送失败，请再试一次。",
           not_found: "找不到这张预约。"
         };
-        function sendReceiptSms_(bookingId, onOk, onFail) { /* v193 */
+        function sendReceiptSms_(bookingId, onOk, onFail, kind) { /* v193；v182：kind=invoice 发取消费/爽约费发票短信 */
           var rc = bookingContact_(bookingId);
           /* v99：只在“确实无电话”时拦；其它情况（行上空、面板未加载/另一病人）都发请求、以后端为准。 */
           if (rc.definitelyNoPhone) { showError(SMS_RECEIPT_ERRORS.no_phone); return; }
-          var body = { action: "smsReceipt", bookingId: bookingId, sessionToken: getSession() };
+          var body = { action: "smsReceipt", bookingId: bookingId, kind: kind || "receipt", sessionToken: getSession() };
           if ($("receipt-modal") && $("receipt-modal").classList.contains("show") && $("receipt-note")) {
             body.receiptNote = $("receipt-note").value;
           }
@@ -17393,20 +17474,20 @@
           var footPaid = 'Practitioner: Youwei Feng, License: 6371<br>Thank you for visiting Harmony TCM Wellness.';
           /* 取消费/爽约费单（与后端 feeReceiptAmounts_ 同口径的本地预显） */
           var fee = receiptMoney2_(b.cancelFee);
-          if ((b.status === "已取消" || b.status === "未到诊") && fee > 0) {
+          if (b.status === "已取消" || b.status === "未到诊") { /* v182：无费用也预显 $0 收据 */
             var feeLabel = b.cancelType === "爽约" ? "No-show Fee" : "Cancellation Fee";
             var feeStatus = String(b.cancelFeeStatus || "").trim();
             var waived = feeStatus === "豁免";
             var feePaid = feeStatus === "已收" || b.payMethod === "预付";
             var origPaid = receiptMoney2_(b.paidTotal);
             var applied = receiptMoney2_(Math.min(Math.max(origPaid, 0), fee));
-            var amountDue = (feePaid || waived) ? 0 : receiptMoney2_(Math.max(0, fee - applied));
+            var amountDue = (feePaid || waived || fee <= 0) ? 0 : receiptMoney2_(Math.max(0, fee - applied));
             var creditDue = receiptMoney2_(Math.max(0, origPaid - fee));
             var feeIsInvoice = amountDue > 0;
             var frows = '<tr><td>' + esc(feeLabel + " — " + (b.type || "")) + '</td><td>' + appt +
               '</td><td style="text-align:right">$' + fee.toFixed(2) + '</td></tr>' +
-              '<tr><td colspan="2">Fee status: ' + (waived ? "Waived" : feePaid ? "Paid" : "Unpaid") +
-              '</td><td style="text-align:right">' + (waived ? "Waived" : feePaid ? "Paid" : "Unpaid") + '</td></tr>' +
+              '<tr><td colspan="2">Fee status: ' + (waived ? "Waived" : fee <= 0 ? "No fee" : feePaid ? "Paid" : "Unpaid") +
+              '</td><td style="text-align:right">' + (waived ? "Waived" : fee <= 0 ? "No fee" : feePaid ? "Paid" : "Unpaid") + '</td></tr>' +
               (origPaid > 0 ? '<tr><td colspan="2">Original appointment payment received</td><td style="text-align:right">$' + origPaid.toFixed(2) + '</td></tr>' : '') +
               (origPaid > 0 && applied > 0 ? '<tr><td colspan="2">Applied to ' + esc(feeLabel.toLowerCase()) + '</td><td style="text-align:right">-$' + applied.toFixed(2) + '</td></tr>' : '') +
               (creditDue > 0 ? '<tr><td colspan="2">Credit due to patient</td><td style="text-align:right">$' + creditDue.toFixed(2) + '</td></tr>' : '') +
@@ -17464,7 +17545,7 @@
           return docHtml("RECEIPT", b.date || "", rrows, "Total paid", totalPaid,
             '<div class="paid">PAID</div>', footPaid);
         }
-        function openReceiptDoc(bookingId, kind) {
+        function openReceiptDoc(bookingId, kind, autoPrint) { /* v182：autoPrint 校准完自动打印 */
           var seq = ++receiptSeq_;
           receiptBookingId = bookingId;
           receiptDocKind = kind;
@@ -17492,8 +17573,8 @@
             ? (receiptPrintEarly_ ? "已先显示，后台校准中，可直接打印。" : "已先显示，正在与后台校准…") : "";
           /* v98/v99 联系方式按钮显隐口径不变（见 bookingContact_ 注释） */
           var rcOpen = bookingContact_(bookingId);
-          $("receipt-sms").style.display = (!isInvoice && !rcOpen.definitelyNoPhone) ? "" : "none";
-          $("receipt-sms").textContent = "短信发送收据";
+          $("receipt-sms").style.display = !rcOpen.definitelyNoPhone ? "" : "none"; /* v182：发票也可短信 */
+          $("receipt-sms").textContent = isInvoice ? "短信发送发票" : "短信发送收据";
           $("receipt-email").style.display = rcOpen.definitelyNoEmail ? "none" : "";
           if (rcOpen.definitelyNoEmail && rcOpen.definitelyNoPhone) {
             $("receipt-status").textContent = "该病人没有邮箱和电话，无法发送收据。";
@@ -17515,6 +17596,7 @@
                 if (!isInvoice && res.receiptEmailed === "是") $("receipt-status").textContent = "这张收据已经发给病人了。";
                 else if (!(rcOpen.definitelyNoEmail && rcOpen.definitelyNoPhone)) $("receipt-status").textContent = "";
                 /* v149：改入口只对已出收据的单（发票不显示；预付/坏账不显示）。 */
+                if (autoPrint) printWithClass("printing-receipt"); /* v182 */
                 if (!isInvoice) {
                   receiptPaymentsLoaded = Array.isArray(res.payments) ? res.payments : [];
                   receiptPayMethodLoaded = String(res.payMethod || "");
@@ -17826,16 +17908,17 @@
           if (smsBtn.disabled) return;
           smsBtn.disabled = true; $("receipt-email").disabled = true; /* v193 回包前不解锁 */
           smsBtn.textContent = "已发送，保存中…";
-          $("receipt-status").textContent = "收据短信发送中…请勿连点";
+          var smsDocLabel = receiptDocKind === "invoice" ? "发票" : "收据"; /* v182 */
+          $("receipt-status").textContent = smsDocLabel + "短信发送中…请勿连点";
           sendReceiptSms_(receiptBookingId, function (sentTo) {
             smsBtn.disabled = false; $("receipt-email").disabled = false;
-            smsBtn.textContent = "短信发送收据";
-            $("receipt-status").textContent = "收据已短信发到 " + sentTo + "。";
+            smsBtn.textContent = "短信发送" + smsDocLabel;
+            $("receipt-status").textContent = smsDocLabel + "已短信发到 " + sentTo + "。";
           }, function () {
             smsBtn.disabled = false; $("receipt-email").disabled = false;
-            smsBtn.textContent = "短信发送收据";
+            smsBtn.textContent = "短信发送" + smsDocLabel;
             $("receipt-status").textContent = "";
-          });
+          }, receiptDocKind);
         });
 
         /* ---------- v9：统计分析 ---------- */
