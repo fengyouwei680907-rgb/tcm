@@ -1544,9 +1544,21 @@
             </label>
           </div>
           <button type="submit" class="submit-btn" id="bulk-submit">发送群发邮件</button>
+          <div class="field" style="margin-top:14px;">
+            <label for="bulk-test-to">测试邮箱（先发一封给自己看效果）</label>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <input type="email" id="bulk-test-to" value="zys09072616@gmail.com" style="max-width:280px;" />
+              <button type="button" class="submit-btn" id="bulk-test-btn">发测试给我</button>
+              <button type="button" class="submit-btn" id="bulk-draft-save-btn">存草稿</button>
+              <button type="button" class="submit-btn hidden" id="bulk-draft-new-btn">新建（清空表单）</button>
+            </div>
+            <p style="font-size:13px;color:var(--ink-soft);margin:6px 0 0;" id="bulk-draft-state"></p>
+          </div>
           <p class="ok-note" id="bulk-ok"></p>
           <p class="err" id="bulk-err"></p>
         </form>
+        <h3 style="margin:20px 0 8px;font-size:16px;">草稿</h3>
+        <div id="bulk-draft-list" style="font-size:14px;">（打开本页时自动加载）</div>
       </div>
 
       <!-- v49：邮件记录（发给病人的通知邮件日志：发送/打开/点击/退回） -->
@@ -2061,7 +2073,7 @@
         var BACKEND_URL = "https://script.google.com/macros/s/AKfycbxiPF62d6hK5-AaR4V6MIplkgeOIGWd7mfRoe1Po_zZndhgjKqMMliJACjB7sVa7cqPCQ/exec";
 
         /* v103：后台版本号（只改这一处常量，页脚显示跟着变；核对版本时看页脚）。v104：升版。 */
-        var APP_VERSION = "v184"; /* v182（2026-12-19）：取消/爽约预约下方加收据/发票、打印、发送按钮（发送优先邮箱、没邮箱短信；含无取消费 $0 单） */
+        var APP_VERSION = "v185"; /* v182（2026-12-19）：取消/爽约预约下方加收据/发票、打印、发送按钮（发送优先邮箱、没邮箱短信；含无取消费 $0 单） */
 
         var SESSION_KEY = "clinicAdminSession";
         var SESSION_KEY_REMEMBER = "clinicAdminSessionRemember";
@@ -2287,6 +2299,7 @@
           if (fbBtn) fbBtn.classList.toggle("active", adminPage === "settings" && id === "feedback-card");
           if (setBtn) setBtn.classList.toggle("active", adminPage === "settings" && id !== "patient-db-card" && id !== "report-card" && id !== "feedback-card");
           /* v49：切到邮件时拉一次邮件记录（设置页可见时才拉；登录时默认分类不是它，不会多请求） */
+          if (id === "mail-card" && canDo("bulkmail")) loadBulkDrafts(); /* v185：进邮件页拉群发草稿列表 */
           if (id === "mail-card" && !$("settings-page").classList.contains("hidden") &&
               !(emailLogFresh_.at && Date.now() - emailLogFresh_.at < SETTINGS_FRESH_MS && emailLogFresh_.key === emailLogKey_())) loadEmailLog(); /* 2026-12-18 第三批：5 分钟内同条件切回不重拉 */
           /* v169：切到病人反馈时拉一次列表 */
@@ -19156,6 +19169,126 @@
             btn.textContent = "发送群发邮件";
             showError("网络异常，群发没有成功，请再试一次。");
           });
+        });
+
+        /* ---------- v185：群发测试 + 草稿（第一批） ---------- */
+        var bulkDraftId = ""; /* 当前编辑的草稿 id；空 = 新邮件 */
+        function bulkDraftStateText() {
+          var el = $("bulk-draft-state");
+          if (el) el.textContent = bulkDraftId ? "正在编辑草稿（存草稿会覆盖这份）。" : "";
+          var nb = $("bulk-draft-new-btn");
+          if (nb) nb.classList.toggle("hidden", !bulkDraftId);
+        }
+        function bulkShowMsg(okText, errText) {
+          var okEl = $("bulk-ok"), errEl = $("bulk-err");
+          okEl.classList.remove("show"); errEl.classList.remove("show");
+          if (okText) { okEl.textContent = okText; okEl.classList.add("show"); }
+          if (errText) { errEl.textContent = errText; errEl.classList.add("show"); }
+        }
+        function loadBulkDrafts() {
+          var box = $("bulk-draft-list");
+          if (!box) return;
+          apiPost({ action: "bulkDraftList", sessionToken: getSession() }).then(function (res) {
+            if (!res || res.ok !== true) { box.textContent = "草稿加载失败，请刷新重试。"; return; }
+            if (!res.drafts.length) { box.textContent = "还没有草稿。写好主题正文后点「存草稿」。"; return; }
+            box.innerHTML = "";
+            res.drafts.forEach(function (d) {
+              var row = document.createElement("div");
+              row.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line,#e5e5e5);";
+              var label = document.createElement("span");
+              label.style.cssText = "flex:1;min-width:200px;";
+              label.textContent = (d.subject || "（无主题）") + " · " + d.status +
+                (d.scheduleAt ? " · 定时 " + d.scheduleAt : "") + " · 更新 " + d.updatedAt;
+              row.appendChild(label);
+              var editBtn = document.createElement("button");
+              editBtn.type = "button"; editBtn.className = "submit-btn"; editBtn.textContent = "编辑";
+              editBtn.addEventListener("click", function () { bulkLoadDraft(d); });
+              row.appendChild(editBtn);
+              var delBtn = document.createElement("button");
+              delBtn.type = "button"; delBtn.className = "submit-btn"; delBtn.textContent = "删除";
+              delBtn.addEventListener("click", function () {
+                if (!delBtn.dataset.armed) {
+                  delBtn.dataset.armed = "1"; delBtn.textContent = "再点一次确认删除";
+                  setTimeout(function () { if (delBtn.dataset.armed) { delete delBtn.dataset.armed; delBtn.textContent = "删除"; } }, 5000);
+                  return;
+                }
+                apiPost({ action: "bulkDraftDelete", id: d.id, sessionToken: getSession() }).then(function (r2) {
+                  if (r2 && r2.ok === true) {
+                    if (bulkDraftId === d.id) { bulkDraftId = ""; bulkDraftStateText(); }
+                    bulkShowMsg("草稿已删除。", "");
+                    loadBulkDrafts();
+                  } else handleAdminError(r2, "删除草稿失败");
+                }).catch(function () { showError("网络异常，删除草稿没有成功。"); });
+              });
+              row.appendChild(delBtn);
+              box.appendChild(row);
+            });
+          }).catch(function () { box.textContent = "草稿加载失败（网络异常），请刷新重试。"; });
+        }
+        function bulkLoadDraft(d) {
+          bulkDraftId = d.id;
+          $("bulk-subject").value = d.subject || "";
+          $("bulk-body").value = d.body || "";
+          var f = d.filters || {};
+          $("bulk-date-from").value = f.dateFrom || "";
+          $("bulk-date-to").value = f.dateTo || "";
+          $("bulk-month").value = ""; $("bulk-year").value = "";
+          $("bulk-clinic").value = f.clinic || "";
+          $("bulk-doctor").value = f.doctor || "";
+          $("bulk-min-visits").value = f.minVisits || "";
+          $("bulk-max-visits").value = f.maxVisits || "";
+          $("bulk-min-noshow").value = f.minNoShow || "";
+          $("bulk-max-noshow").value = f.maxNoShow || "";
+          $("bulk-min-cancel").value = f.minCancel || "";
+          $("bulk-max-cancel").value = f.maxCancel || "";
+          bulkDraftStateText();
+          bulkShowMsg("已载入草稿，可继续编辑。", "");
+          $("bulk-subject").scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+        $("bulk-test-btn").addEventListener("click", function () {
+          var subject = $("bulk-subject").value.trim();
+          var body = $("bulk-body").value.trim();
+          var to = $("bulk-test-to").value.trim();
+          if (!subject || !body) { bulkShowMsg("", "请先把主题和正文填好，再发测试。"); return; }
+          if (!to) { bulkShowMsg("", "请填测试邮箱。"); return; }
+          var btn = $("bulk-test-btn");
+          btn.disabled = true; btn.textContent = "正在发测试…";
+          apiPost({ action: "bulkTestSend", to: to, subject: subject, body: body, sessionToken: getSession() })
+            .then(function (res) {
+              btn.disabled = false; btn.textContent = "发测试给我";
+              if (res && res.ok === true) bulkShowMsg("测试邮件已发到 " + res.to + "，主题带 [测试] 前缀，去邮箱看看。", "");
+              else handleAdminError(res, "发测试失败");
+            }).catch(function () {
+              btn.disabled = false; btn.textContent = "发测试给我";
+              showError("网络异常，测试邮件没有发出去。");
+            });
+        });
+        $("bulk-draft-save-btn").addEventListener("click", function () {
+          var subject = $("bulk-subject").value.trim();
+          var body = $("bulk-body").value.trim();
+          if (!subject && !body) { bulkShowMsg("", "主题和正文都是空的，没什么可存。"); return; }
+          var btn = $("bulk-draft-save-btn");
+          btn.disabled = true; btn.textContent = "正在存…";
+          apiPost({
+            action: "bulkDraftSave", id: bulkDraftId, subject: subject, body: body,
+            filters: bulkReadFilters(), sessionToken: getSession()
+          }).then(function (res) {
+            btn.disabled = false; btn.textContent = "存草稿";
+            if (res && res.ok === true) {
+              bulkDraftId = res.id; bulkDraftStateText();
+              bulkShowMsg("草稿已保存（" + res.updatedAt + "）。", "");
+              loadBulkDrafts();
+            } else handleAdminError(res, "存草稿失败");
+          }).catch(function () {
+            btn.disabled = false; btn.textContent = "存草稿";
+            showError("网络异常，草稿没有存上。");
+          });
+        });
+        $("bulk-draft-new-btn").addEventListener("click", function () {
+          bulkDraftId = "";
+          $("bulk-subject").value = ""; $("bulk-body").value = "";
+          bulkClearFilters(); bulkDraftStateText();
+          bulkShowMsg("已清空表单，可写新邮件。", "");
         });
 
         init();
